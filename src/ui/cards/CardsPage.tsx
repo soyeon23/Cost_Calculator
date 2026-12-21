@@ -62,41 +62,43 @@ export function CardsPage() {
   const popCell = popover && grid.rows.find((x) => x.person.id === popover.personId)?.cells.find((c) => c.projectId === popover.projectId);
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
+    <div className="grid items-start gap-4 min-[1400px]:grid-cols-[minmax(0,1fr)_23rem]">
       <div className="min-w-0 space-y-0.5">
         <div className="mb-1.5 space-y-1.5 rounded-2xl border border-sage-200 bg-white px-4 py-2 shadow-sm">
-          <div className="flex flex-wrap items-center gap-1.5" aria-label="진행 과제 필터">
-            <span className="mr-1 text-xs text-slate-500">진행 과제 필터</span>
-            <Chip active={!filter} onClick={() => setFilter(undefined)}>
-              전체 과제 ({dataset.projects.length})
-            </Chip>
-            {dataset.projects.map((p) => {
-              const span = projectSpan(p);
-              return (
-                <Chip
-                  key={p.id}
-                  id={`chip-${p.id}`}
-                  active={filter === p.id}
-                  highlight={highlight?.kind === 'project' && highlight.projectId === p.id}
-                  onClick={() => setFilter(filter === p.id ? undefined : p.id)}
-                  title={`${p.name} · ${span ? `${span.start}~${span.end}` : '기간 없음'}\n한 번 더 누르면 필터 해제`}
-                >
-                  <span className="h-2 w-2 rounded-full" style={{ background: projectColor(dataset, p.id) }} />
-                  {p.name || '(과제명 없음)'}
-                  <span className="num text-[11px] opacity-70">{span ? `${span.start}~${span.end}` : ''}</span>
-                </Chip>
-              );
-            })}
+          <div className="flex items-center gap-1.5">
+            <span className="shrink-0 text-xs text-slate-500">진행 과제 필터</span>
+            {/* 칩이 많으면 가로 스크롤, '+ 과제'는 줄 끝에 고정 */}
+            <div data-chips className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:thin]" aria-label="진행 과제 필터">
+              <Chip active={!filter} onClick={() => setFilter(undefined)}>
+                전체 과제 ({dataset.projects.length})
+              </Chip>
+              {dataset.projects.map((p) => {
+                const span = projectSpan(p);
+                return (
+                  <Chip
+                    key={p.id}
+                    id={`chip-${p.id}`}
+                    active={filter === p.id}
+                    highlight={highlight?.kind === 'project' && highlight.projectId === p.id}
+                    onClick={() => setFilter(filter === p.id ? undefined : p.id)}
+                    title={`${p.name || '(과제명 없음)'}\n기간 ${span ? `${span.start}~${span.end}` : '없음'}\n한 번 더 누르면 필터 해제`}
+                  >
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: projectColor(dataset, p.id) }} />
+                    <span className="truncate">{p.name || '(과제명 없음)'}</span>
+                  </Chip>
+                );
+              })}
+            </div>
             <button
               type="button"
-              className="rounded-full border border-dashed border-sage-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-sage-50"
+              className="shrink-0 rounded-full border border-dashed border-sage-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-sage-50"
               onClick={() => navStore.getState().openPanel({ kind: 'project', id: NEW_PROJECT })}
             >
               + 과제
             </button>
             {filter && (
-              <button type="button" className="text-xs text-brand-700 hover:underline" onClick={() => navStore.getState().openPanel({ kind: 'project', id: filter })}>
-                과제 정보 수정 ›
+              <button type="button" className="shrink-0 text-xs text-brand-700 hover:underline" onClick={() => navStore.getState().openPanel({ kind: 'project', id: filter })}>
+                과제 정보 ›
               </button>
             )}
           </div>
@@ -147,7 +149,7 @@ export function CardsPage() {
         ))}
       </div>
 
-      <div className="lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-88px)] lg:overflow-y-auto lg:rounded-2xl">
+      <div className="min-[1400px]:sticky min-[1400px]:top-[76px] min-[1400px]:max-h-[calc(100vh-88px)] min-[1400px]:overflow-y-auto min-[1400px]:rounded-2xl">
         <SummaryPanel dataset={dataset} report={r} />
       </div>
 
@@ -176,7 +178,7 @@ function Chip(props: { children: React.ReactNode; active: boolean; onClick: () =
       aria-pressed={props.active}
       onClick={props.onClick}
       className={cx(
-        'flex items-center gap-1.5 rounded-full px-3 py-1 text-xs',
+        'flex max-w-[220px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs whitespace-nowrap',
         props.active ? 'bg-brand-700 font-medium text-white' : 'bg-sage-100 text-slate-700 hover:bg-sage-200',
         props.highlight && 'ring-2 ring-brand-500',
       )}

@@ -85,6 +85,7 @@ describe('카드 화면 금액 = 엔진 값 (전체 기간)', () => {
     expect(r.total.total).toBe(18_000_000);
     expect(screen.queryByText('미완성')).toBeNull();
     expect(screen.getByTestId('status-p1').textContent).toBe('합계 50%');
+    expect(screen.getByTestId('count-p1').textContent).toBe('산입 1/5');
   });
 
   it('슬라이더·숫자 입력 → 기본값 배정 생성, 금액이 바로 엔진 값으로 갱신', () => {
@@ -92,7 +93,7 @@ describe('카드 화면 금액 = 엔진 값 (전체 기간)', () => {
     render(<CardsPage />);
     fireEvent.click(screen.getByRole('button', { name: '모두 펼치기' }));
     fireEvent.click(screen.getByRole('button', { name: '⊕ 과제 배정 추가' }));
-    fireEvent.click(screen.getByRole('button', { name: '과제' }));
+    fireEvent.click(within(screen.getByTestId('card-p1')).getByRole('button', { name: '과제' }));
     expect(current().assignments).toEqual([]); // 0% 행은 저장 안 함
     fireEvent.change(screen.getByLabelText('가나다 과제 참여율'), { target: { value: '25.55' } });
     expect(current().assignments).toMatchObject([{ personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-12', role: 'member', rate: 25.55 }]);
@@ -184,6 +185,27 @@ describe('카드 펼침·필터·검색', () => {
     expect(groups[0]!.textContent).toContain('합계 110%');
     expect(within(dialog).getAllByRole('button', { name: '기간 수정' }).length).toBeGreaterThanOrEqual(2);
     expect(current()).toBe(before);
+  });
+
+  it('과제 수 배지: 미산입 과제만 있는 인원은 산입 0, 말풍선에 제외 사유', () => {
+    load(createSampleDataset());
+    render(<CardsPage />);
+    const d = current();
+    const c = d.projects.find((p) => !p.countsTowardLimit)!;
+    const only = d.persons.find((p) => d.assignments.filter((a) => a.personId === p.id).every((a) => a.projectId === c.id))!;
+    const badge = screen.getByTestId(`count-${only.id}`);
+    expect(badge.textContent).toBe('산입 0/5');
+    expect(badge.title.split('\n')[0]).toBe(`산입: 없음 / 제외: ${c.name}(3책5공 미산입)`);
+  });
+
+  it('과제 칩: 과제명만 표시, 기간은 말풍선', () => {
+    load(createSampleDataset());
+    render(<CardsPage />);
+    for (const p of current().projects) {
+      const chip = document.getElementById(`chip-${p.id}`)!;
+      expect(chip.textContent).toBe(p.name);
+      expect(chip.title).toContain(`기간 ${p.periods[0]!.start}~`);
+    }
   });
 
   it('급여는 기본 마스킹, 월 기준급여는 엔진 단가(연간총액÷12)', () => {

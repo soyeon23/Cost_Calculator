@@ -34,10 +34,7 @@ export function App() {
             </svg>
           </span>
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-lg font-bold leading-tight">
-              인건비 계산기
-              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-medium text-brand-800">연구과제 인건비 계상</span>
-            </h1>
+            <h1 className="text-lg font-bold leading-tight">인건비 계산기</h1>
             <p role="note" className="truncate text-xs text-slate-500">
               입력한 데이터는 이 브라우저에만 저장되며 서버로 전송되지 않습니다 · {ready && <SaveStatus />}
             </p>

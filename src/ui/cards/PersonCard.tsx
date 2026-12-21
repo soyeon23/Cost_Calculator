@@ -24,6 +24,7 @@ import {
   initials,
   personProjectTotal,
   projectColor,
+  countTitle,
   rateSummary,
   statusLabel,
   type RateSummary,
@@ -79,25 +80,28 @@ export function PersonCard(props: {
       className={cx('flex cursor-pointer items-center gap-2.5 px-3', props.expanded ? 'h-12' : 'h-8')}
       title={row.issues.length > 0 ? issueTitle(row.issues) : undefined}
     >
-      <span
-        className={cx(
-          'flex shrink-0 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-800',
-          props.expanded ? 'h-8 w-8 text-xs' : 'h-6 w-6 text-[10px]',
-        )}
-        aria-hidden
-      >
-        {initials(p.name)}
+      {/* 열 폭 고정: 이니셜 32 · 이름·직급 200 · 배지 104 → 막대 시작 위치가 모든 카드에서 같음 */}
+      <span className="flex w-8 shrink-0 justify-center" aria-hidden>
+        <span
+          className={cx(
+            'flex items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-800',
+            props.expanded ? 'h-8 w-8 text-sm' : 'h-6 w-6 text-xs',
+          )}
+        >
+          {initials(p.name)}
+        </span>
       </span>
-      <span className="flex w-44 min-w-0 shrink-0 items-baseline gap-1.5">
+      <span className="flex w-[200px] min-w-0 shrink-0 items-baseline gap-1.5">
         <span className={cx('truncate font-semibold', props.expanded && 'text-base')}>{p.name || '(이름 없음)'}</span>
         <span className="truncate text-xs text-slate-500">{p.position}</span>
       </span>
-      <span className="flex w-28 shrink-0 gap-1">
+      <span className="flex w-[104px] shrink-0 gap-1">
         {row.estimated && <Tag tone="orange" title={estimatedTitle}>추정</Tag>}
         {p.resignDate && <Tag title={`퇴사일 ${p.resignDate}`}>퇴사</Tag>}
         {onLeave && <Tag title={p.leaves.map((l) => `${l.type} ${l.start}~${l.end}`).join('\n')}>휴직</Tag>}
       </span>
       <RateBar d={d} s={s} over={over} thin={!props.expanded} />
+      <span className="ml-auto flex shrink-0 items-center gap-2.5">
       <span className={cx('num w-14 shrink-0 text-right', over ? 'font-semibold text-red-700' : 'text-slate-700')} data-testid={`max-rate-${p.id}`}>
         {bpToPct(s.maxBp)}
       </span>
@@ -105,10 +109,11 @@ export function PersonCard(props: {
         {fmtNum(row.total.total)}원
       </span>
       <span
-        className={cx('num hidden w-16 shrink-0 rounded-full px-1.5 py-0.5 text-center text-[11px] whitespace-nowrap xl:inline-block', countWarn ? 'bg-orange-100 text-orange-800' : 'bg-sage-100 text-slate-600')}
-        title="동시수행 과제 수 최대 / 상한 (외부 과제 포함, 3책5공 미산입·0% 제외)"
+        className={cx('num w-[72px] shrink-0 rounded-full px-1.5 py-0.5 text-center text-[11px] whitespace-nowrap', countWarn ? 'bg-orange-100 text-orange-800' : 'bg-sage-100 text-slate-600')}
+        title={countTitle(s)}
+        data-testid={`count-${p.id}`}
       >
-        {s.maxProjects}/{s.projectLimit}과제
+        산입 {s.maxProjects}/{s.projectLimit}
       </span>
       <span
         className={cx(
@@ -121,6 +126,7 @@ export function PersonCard(props: {
       </span>
       <span className="w-3 shrink-0 text-xs text-slate-400" aria-hidden>
         {props.expanded ? '▴' : '▾'}
+      </span>
       </span>
     </div>
   );
@@ -160,7 +166,7 @@ function Tag({ children, title, tone }: { children: ReactNode; title?: string; t
 function RateBar({ d, s, over, thin }: { d: Dataset; s: RateSummary; over: boolean; thin: boolean }) {
   const scale = Math.max(s.limitBp, s.maxBp, 1);
   return (
-    <span className={cx('flex min-w-16 flex-1 overflow-hidden rounded-full bg-sage-200', thin ? 'h-2' : 'h-2.5')} aria-hidden>
+    <span data-bar className={cx('flex min-w-16 max-w-[360px] flex-1 overflow-hidden rounded-full bg-sage-200', thin ? 'h-2' : 'h-2.5')} aria-hidden>
       {s.maxItems
         .filter((i) => i.rateBp > 0)
         .map((i, k) => (

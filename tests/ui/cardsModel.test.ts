@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeReport } from '../../src/engine/report';
 import { createSampleDataset } from '../../src/sample/sampleData';
-import { exceedGroups, fmtRange, initials, monthRanges, rateSummary, statusLabel } from '../../src/ui/cards/model';
+import { countTitle, exceedGroups, fmtRange, initials, monthRanges, rateSummary, statusLabel } from '../../src/ui/cards/model';
 import { dataset, person, project, salary } from '../engine/fixtures';
 
 describe('monthRanges / fmtRange', () => {
@@ -74,9 +74,43 @@ describe('rateSummary / statusLabel: 월 최대 참여율 기준, 사실만 표�
 });
 
 describe('initials', () => {
-  it('한글 이름은 뒤 두 글자', () => {
-    expect(initials('김가상')).toBe('가상');
-    expect(initials('Kim Lee')).toBe('KI');
+  it('성(첫 글자) 한 글자 — 이름 끝 글자가 배지처럼 보이지 않게', () => {
+    expect(initials('한퇴사')).toBe('한');
+    expect(initials(' 김가상')).toBe('김');
+    expect(initials('kim lee')).toBe('K');
     expect(initials('')).toBe('?');
+  });
+});
+
+describe('과제 수 배지: 산입 / 제외 (엔진 counted 값)', () => {
+  it('3책5공 미산입 과제와 0% 배정은 제외, 외부 과제는 산입', () => {
+    const d = dataset({
+      persons: [person({ id: 'p', name: '가', salaryByYear: { 2026: salary(36_000_000) } })],
+      projects: [
+        project({ id: 'a', name: '과제 A', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] }),
+        project({ id: 'b', name: '과제 B', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] }),
+        project({ id: 'c', name: '과제 C', countsTowardLimit: false, periods: [{ year: 1, start: '2026-01', end: '2026-12' }] }),
+      ],
+      assignments: [
+        { id: 'x1', personId: 'p', projectId: 'a', role: 'member', start: '2026-01', end: '2026-12', rate: 30 },
+        { id: 'x2', personId: 'p', projectId: 'b', role: 'member', start: '2026-01', end: '2026-12', rate: 0 },
+        { id: 'x3', personId: 'p', projectId: 'c', role: 'member', start: '2026-01', end: '2026-12', rate: 20 },
+      ],
+      externalParticipations: [{ id: 'e', personId: 'p', title: '외부 과제 X', organization: '가상대', role: 'member', start: '2026-06', end: '2026-08', rate: 10 }],
+    });
+    const s = rateSummary(d, computeReport(d), 'p');
+    expect(s.maxProjects).toBe(2);
+    expect(s.countedNames).toEqual(['과제 A', '[외부] 외부 과제 X']);
+    expect(s.excludedNames).toEqual(['과제 B(0%)', '과제 C(3책5공 미산입)']);
+    expect(countTitle(s).split('\n')[0]).toBe('산입: 과제 A, [외부] 외부 과제 X / 제외: 과제 B(0%), 과제 C(3책5공 미산입)');
+    expect(countTitle(s)).toContain('같은 달 최대 2개 (2026-06~08) · 상한 5개');
+  });
+
+  it('제외가 없으면 산입 목록만', () => {
+    const d = createSampleDataset();
+    const kim = d.persons.find((p) => p.name === '김가상')!;
+    const s = rateSummary(d, computeReport(d), kim.id);
+    expect(s.excludedNames).toEqual([]);
+    expect(countTitle(s).split('\n')[0]).not.toContain('제외');
   });
 });

@@ -57,6 +57,11 @@ export interface RateSummary {
   projectLimit: number;
   /** 막대 전체 폭 = 참여율 상한(bp) */
   limitBp: number;
+  /** 과제 수 산입 / 제외 (배정·외부 과제 기간 전체, 엔진의 counted 값) */
+  countedNames: string[];
+  excludedNames: string[];
+  /** 과제 수가 최대인 달의 구간 */
+  maxProjectRanges: { start: YearMonth; end: YearMonth }[];
 }
 
 export function rateSummary(d: Dataset, r: CostReport, personId: string): RateSummary {
@@ -66,13 +71,32 @@ export function rateSummary(d: Dataset, r: CostReport, personId: string): RateSu
   const overMonths = r.issues.filter((i) => i.code === 'RATE_OVER' && i.personId === personId && i.month).map((i) => i.month!);
   const counted = (m: PersonMonthRate) => new Set(m.items.filter((i) => i.counted).map((i) => `${i.kind}:${i.id}`)).size;
   const limits = personPresets(d, personId);
+  const maxProjects = months.reduce((s, m) => Math.max(s, counted(m)), 0);
+  const counted_ = new Map<string, string>();
+  const excluded = new Map<string, string>();
+  for (const m of months) {
+    for (const i of m.items) {
+      const key = `${i.kind}:${i.id}`;
+      const name = itemName(d, i);
+      if (i.counted) counted_.set(key, name);
+      else if (!excluded.has(key)) {
+        const p = i.kind === 'project' ? d.projects.find((x) => x.id === i.id) : undefined;
+        excluded.set(key, `${name}(${p && !p.countsTowardLimit ? '3책5공 미산입' : '0%'})`);
+      }
+    }
+  }
+  // 같은 과제가 다른 배정에서는 산입되면 제외 목록에서 뺀다
+  for (const k of counted_.keys()) excluded.delete(k);
   return {
+    countedNames: [...counted_.values()],
+    excludedNames: [...excluded.values()],
+    maxProjectRanges: maxProjects > 0 ? monthRanges(months.filter((m) => counted(m) === maxProjects).map((m) => m.month)) : [],
     maxBp,
     maxRanges: monthRanges(maxMonths.map((m) => m.month)),
     maxItems: maxMonths[0]?.items ?? [],
     varies: new Set(months.map((m) => m.totalBp)).size > 1,
     overRanges: monthRanges(overMonths),
-    maxProjects: months.reduce((s, m) => Math.max(s, counted(m)), 0),
+    maxProjects,
     projectLimit: Math.min(...limits.map((p) => p.maxConcurrentProjects)),
     limitBp: Math.round(Math.min(...limits.map((p) => p.maxTotalRate)) * 100),
   };
@@ -136,12 +160,10 @@ export function excludedByAssignment(r: CostReport): Map<string, ExcludedMonth[]
   return m;
 }
 
-/** 이름에서 이니셜 원에 넣을 글자 (한글 이름은 뒤 두 글자) */
+/** 이니셜 원 글자: 성(첫 글자) 한 글자. 영문은 대문자 */
 export function initials(name: string): string {
   const t = name.trim();
-  if (t === '') return '?';
-  if (/^[가-힣]{3,4}$/.test(t)) return t.slice(-2);
-  return t.slice(0, 2).toUpperCase();
+  return t === '' ? '?' : t[0]!.toUpperCase();
 }
 
 /** 인력·과제의 전체 기간 계상액 (엔진 값, 없으면 0) */
@@ -149,3 +171,16 @@ export function personProjectTotal(r: CostReport, personId: string, projectId: s
   return r.persons.find((p) => p.personId === personId)?.byProject.find((x) => x.projectId === projectId)?.total ?? { cash: 0, inKind: 0, total: 0 };
 }
 
+
+function itemName(d: Dataset, i: RateItem): string {
+  if (i.kind === 'external') return `[외부] ${d.externalParticipations.find((x) => x.id === i.id)?.title || '외부 과제'}`;
+  return d.projects.find((x) => x.id === i.id)?.name || '(과제명 없음)';
+}
+
+/** 과제 수 배지 말풍선: '산입: 과제 A / 제외: 과제 C(3책5공 미산입)' */
+export function countTitle(s: RateSummary): string {
+  const lines = [`산입: ${s.countedNames.join(', ') || '없음'}${s.excludedNames.length ? ` / 제외: ${s.excludedNames.join(', ')}` : ''}`];
+  if (s.maxProjects > 0) lines.push(`같은 달 최대 ${s.maxProjects}개 (${fmtRanges(s.maxProjectRanges)}) · 상한 ${s.projectLimit}개`);
+  lines.push('외부 과제 포함 · 3책5공 미산입 과제·0% 배정 제외');
+  return lines.join('\n');
+}
