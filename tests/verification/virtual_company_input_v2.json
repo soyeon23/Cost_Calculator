@@ -1,0 +1,2064 @@
+{
+  "company": "주식회사 가상컴퍼니",
+  "people": [
+    {
+      "id": "E01",
+      "name": "김도현",
+      "position": "대표이사",
+      "hireDate": "2015-03-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 120000000,
+            "allowances": 2400000,
+            "bonus": 12000000,
+            "insuranceEmployer": 14112000,
+            "severanceReserve": 11200000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 124800000,
+            "allowances": 2400000,
+            "bonus": 12480000,
+            "insuranceEmployer": 14666400,
+            "severanceReserve": 11640000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E02",
+      "name": "이준혁",
+      "position": "연구소장",
+      "hireDate": "2016-05-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 90120000,
+            "allowances": 2400000,
+            "bonus": 9010000,
+            "insuranceEmployer": 10660650,
+            "severanceReserve": 8460833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 93720000,
+            "allowances": 2400000,
+            "bonus": 9370000,
+            "insuranceEmployer": 11076450,
+            "severanceReserve": 8790833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E03",
+      "name": "박서연",
+      "position": "수석연구원",
+      "hireDate": "2017-01-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 72240000,
+            "allowances": 2400000,
+            "bonus": 7220000,
+            "insuranceEmployer": 8595300,
+            "severanceReserve": 6821667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 75120000,
+            "allowances": 2400000,
+            "bonus": 7510000,
+            "insuranceEmployer": 8928150,
+            "severanceReserve": 7085833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E04",
+      "name": "최민준",
+      "position": "수석연구원",
+      "hireDate": "2018-03-05",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 72360000,
+            "allowances": 2400000,
+            "bonus": 7230000,
+            "insuranceEmployer": 8608950,
+            "severanceReserve": 6832500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 75240000,
+            "allowances": 2400000,
+            "bonus": 7520000,
+            "insuranceEmployer": 8941800,
+            "severanceReserve": 7096667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E05",
+      "name": "정하은",
+      "position": "책임연구원",
+      "hireDate": "2019-07-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 62480000,
+            "allowances": 2400000,
+            "bonus": 6240000,
+            "insuranceEmployer": 7467600,
+            "severanceReserve": 5926667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 64960000,
+            "allowances": 2400000,
+            "bonus": 6490000,
+            "insuranceEmployer": 7754250,
+            "severanceReserve": 6154167,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E06",
+      "name": "강지호",
+      "position": "책임연구원",
+      "hireDate": "2019-09-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 62000000,
+            "allowances": 2400000,
+            "bonus": 6200000,
+            "insuranceEmployer": 7413000,
+            "severanceReserve": 5883333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 64480000,
+            "allowances": 2400000,
+            "bonus": 6440000,
+            "insuranceEmployer": 7698600,
+            "severanceReserve": 6110000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E07",
+      "name": "조유진",
+      "position": "책임연구원",
+      "hireDate": "2020-02-03",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 62120000,
+            "allowances": 2400000,
+            "bonus": 6210000,
+            "insuranceEmployer": 7426650,
+            "severanceReserve": 5894167,
+            "include": {
+              "allowances": true,
+              "bonus": false,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 64600000,
+            "allowances": 2400000,
+            "bonus": 6460000,
+            "insuranceEmployer": 7713300,
+            "severanceReserve": 6121667,
+            "include": {
+              "allowances": true,
+              "bonus": false,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-07",
+          "components": {
+            "baseSalary": 75000000,
+            "allowances": 2400000,
+            "bonus": 7500000,
+            "insuranceEmployer": 8914500,
+            "severanceReserve": 7075000,
+            "include": {
+              "allowances": true,
+              "bonus": false,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E08",
+      "name": "윤성민",
+      "position": "책임연구원",
+      "hireDate": "2020-06-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 62240000,
+            "allowances": 2400000,
+            "bonus": 6220000,
+            "insuranceEmployer": 7440300,
+            "severanceReserve": 5905000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": false
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 64720000,
+            "allowances": 2400000,
+            "bonus": 6470000,
+            "insuranceEmployer": 7726950,
+            "severanceReserve": 6132500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": false
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E09",
+      "name": "장예린",
+      "position": "선임연구원",
+      "hireDate": "2021-01-04",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 50360000,
+            "allowances": 2400000,
+            "bonus": 5030000,
+            "insuranceEmployer": 6067950,
+            "severanceReserve": 4815833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-04",
+          "components": {
+            "baseSalary": 52360000,
+            "allowances": 2400000,
+            "bonus": 5230000,
+            "insuranceEmployer": 6298950,
+            "severanceReserve": 4999167,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E10",
+      "name": "임태윤",
+      "position": "선임연구원",
+      "hireDate": "2021-03-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 50480000,
+            "allowances": 2400000,
+            "bonus": 5040000,
+            "insuranceEmployer": 6081600,
+            "severanceReserve": 4826667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E11",
+      "name": "한소율",
+      "position": "선임연구원",
+      "hireDate": "2021-08-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 50000000,
+            "allowances": 2400000,
+            "bonus": 5000000,
+            "insuranceEmployer": 6027000,
+            "severanceReserve": 4783333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 52000000,
+            "allowances": 2400000,
+            "bonus": 5200000,
+            "insuranceEmployer": 6258000,
+            "severanceReserve": 4966667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E12",
+      "name": "오건우",
+      "position": "선임연구원",
+      "hireDate": "2022-01-03",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 50120000,
+            "allowances": 2400000,
+            "bonus": 5010000,
+            "insuranceEmployer": 6040650,
+            "severanceReserve": 4794167,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 52120000,
+            "allowances": 2400000,
+            "bonus": 5210000,
+            "insuranceEmployer": 6271650,
+            "severanceReserve": 4977500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": [],
+      "resignDate": "2027-06-30"
+    },
+    {
+      "id": "E13",
+      "name": "서지안",
+      "position": "선임연구원",
+      "hireDate": "2022-04-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 50240000,
+            "allowances": 2400000,
+            "bonus": 5020000,
+            "insuranceEmployer": 6054300,
+            "severanceReserve": 4805000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 52240000,
+            "allowances": 2400000,
+            "bonus": 5220000,
+            "insuranceEmployer": 6285300,
+            "severanceReserve": 4988333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E14",
+      "name": "신동훈",
+      "position": "선임연구원",
+      "hireDate": "2022-07-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 50360000,
+            "allowances": 2400000,
+            "bonus": 5030000,
+            "insuranceEmployer": 6067950,
+            "severanceReserve": 4815833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 52360000,
+            "allowances": 2400000,
+            "bonus": 5230000,
+            "insuranceEmployer": 6298950,
+            "severanceReserve": 4999167,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E15",
+      "name": "권나연",
+      "position": "주임연구원",
+      "hireDate": "2023-01-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 42480000,
+            "allowances": 2400000,
+            "bonus": 4240000,
+            "insuranceEmployer": 5157600,
+            "severanceReserve": 4093333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 44160000,
+            "allowances": 2400000,
+            "bonus": 4410000,
+            "insuranceEmployer": 5351850,
+            "severanceReserve": 4247500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E16",
+      "name": "황준서",
+      "position": "주임연구원",
+      "hireDate": "2023-03-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 42000000,
+            "allowances": 2400000,
+            "bonus": 4200000,
+            "insuranceEmployer": 5103000,
+            "severanceReserve": 4050000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 43680000,
+            "allowances": 2400000,
+            "bonus": 4360000,
+            "insuranceEmployer": 5296200,
+            "severanceReserve": 4203333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E17",
+      "name": "안수빈",
+      "position": "주임연구원",
+      "hireDate": "2023-06-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 42120000,
+            "allowances": 2400000,
+            "bonus": 4210000,
+            "insuranceEmployer": 5116650,
+            "severanceReserve": 4060833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 43800000,
+            "allowances": 2400000,
+            "bonus": 4380000,
+            "insuranceEmployer": 5310900,
+            "severanceReserve": 4215000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": [
+        {
+          "start": "2027-02",
+          "end": "2027-07",
+          "type": "육아휴직"
+        }
+      ]
+    },
+    {
+      "id": "E18",
+      "name": "송현우",
+      "position": "주임연구원",
+      "hireDate": "2023-09-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 42240000,
+            "allowances": 2400000,
+            "bonus": 4220000,
+            "insuranceEmployer": 5130300,
+            "severanceReserve": 4071667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 43920000,
+            "allowances": 2400000,
+            "bonus": 4390000,
+            "insuranceEmployer": 5324550,
+            "severanceReserve": 4225833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E19",
+      "name": "류채원",
+      "position": "주임연구원",
+      "hireDate": "2024-01-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 42360000,
+            "allowances": 2400000,
+            "bonus": 4230000,
+            "insuranceEmployer": 5143950,
+            "severanceReserve": 4082500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 44040000,
+            "allowances": 2400000,
+            "bonus": 4400000,
+            "insuranceEmployer": 5338200,
+            "severanceReserve": 4236667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E20",
+      "name": "전승현",
+      "position": "연구원",
+      "hireDate": "2024-03-04",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 36480000,
+            "allowances": 2400000,
+            "bonus": 3640000,
+            "insuranceEmployer": 4464600,
+            "severanceReserve": 3543333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 37920000,
+            "allowances": 2400000,
+            "bonus": 3790000,
+            "insuranceEmployer": 4631550,
+            "severanceReserve": 3675833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E21",
+      "name": "홍다인",
+      "position": "연구원",
+      "hireDate": "2024-07-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 36000000,
+            "allowances": 2400000,
+            "bonus": 3600000,
+            "insuranceEmployer": 4410000,
+            "severanceReserve": 3500000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 37440000,
+            "allowances": 2400000,
+            "bonus": 3740000,
+            "insuranceEmployer": 4575900,
+            "severanceReserve": 3631667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E22",
+      "name": "고민재",
+      "position": "연구원",
+      "hireDate": "2025-01-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 36120000,
+            "allowances": 2400000,
+            "bonus": 3610000,
+            "insuranceEmployer": 4423650,
+            "severanceReserve": 3510833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 37560000,
+            "allowances": 2400000,
+            "bonus": 3750000,
+            "insuranceEmployer": 4589550,
+            "severanceReserve": 3642500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E23",
+      "name": "문서윤",
+      "position": "연구원",
+      "hireDate": "2025-03-26",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 36240000,
+            "allowances": 2400000,
+            "bonus": 3620000,
+            "insuranceEmployer": 4437300,
+            "severanceReserve": 3521667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 37680000,
+            "allowances": 2400000,
+            "bonus": 3760000,
+            "insuranceEmployer": 4603200,
+            "severanceReserve": 3653333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E24",
+      "name": "양재원",
+      "position": "연구원",
+      "hireDate": "2026-09-15",
+      "hireType": "new",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-09",
+          "components": {
+            "baseSalary": 36360000,
+            "allowances": 2400000,
+            "bonus": 3630000,
+            "insuranceEmployer": 4450950,
+            "severanceReserve": 3532500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 37800000,
+            "allowances": 2400000,
+            "bonus": 3780000,
+            "insuranceEmployer": 4617900,
+            "severanceReserve": 3665000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E25",
+      "name": "배지우",
+      "position": "연구원",
+      "hireDate": "2027-02-01",
+      "hireType": "new",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2027-02",
+          "components": {
+            "baseSalary": 36480000,
+            "allowances": 2400000,
+            "bonus": 3640000,
+            "insuranceEmployer": 4464600,
+            "severanceReserve": 3543333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E26",
+      "name": "백시우",
+      "position": "주임연구원",
+      "hireDate": "2027-05-03",
+      "hireType": "new",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2027-06",
+          "components": {
+            "baseSalary": 42000000,
+            "allowances": 2400000,
+            "bonus": 4200000,
+            "insuranceEmployer": 5103000,
+            "severanceReserve": 4050000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E27",
+      "name": "남궁하린",
+      "position": "연구원",
+      "hireDate": "2027-04-01",
+      "hireType": "new",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2027-04",
+          "components": {
+            "baseSalary": 36120000,
+            "allowances": 2400000,
+            "bonus": 3610000,
+            "insuranceEmployer": 4423650,
+            "severanceReserve": 3510833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E28",
+      "name": "유도경",
+      "position": "경영지원팀장",
+      "hireDate": "2017-04-03",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 60240000,
+            "allowances": 2400000,
+            "bonus": 6020000,
+            "insuranceEmployer": 7209300,
+            "severanceReserve": 5721667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 62640000,
+            "allowances": 2400000,
+            "bonus": 6260000,
+            "insuranceEmployer": 7486500,
+            "severanceReserve": 5941667,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E29",
+      "name": "노은비",
+      "position": "경영지원 주임",
+      "hireDate": "2022-02-07",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 40360000,
+            "allowances": 2400000,
+            "bonus": 4030000,
+            "insuranceEmployer": 4912950,
+            "severanceReserve": 3899167,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 41960000,
+            "allowances": 2400000,
+            "bonus": 4190000,
+            "insuranceEmployer": 5097750,
+            "severanceReserve": 4045833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E30",
+      "name": "하준영",
+      "position": "영업팀장",
+      "hireDate": "2018-11-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 64480000,
+            "allowances": 2400000,
+            "bonus": 6440000,
+            "insuranceEmployer": 7698600,
+            "severanceReserve": 6110000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 67040000,
+            "allowances": 2400000,
+            "bonus": 6700000,
+            "insuranceEmployer": 7994700,
+            "severanceReserve": 6345000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E31",
+      "name": "구예진",
+      "position": "영업 선임",
+      "hireDate": "2023-05-02",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 48000000,
+            "allowances": 2400000,
+            "bonus": 4800000,
+            "insuranceEmployer": 5796000,
+            "severanceReserve": 4600000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 49920000,
+            "allowances": 2400000,
+            "bonus": 4990000,
+            "insuranceEmployer": 6017550,
+            "severanceReserve": 4775833,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": [],
+      "resignDate": "2026-12-31"
+    },
+    {
+      "id": "E32",
+      "name": "탁민호",
+      "position": "생산팀장",
+      "hireDate": "2016-08-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 58120000,
+            "allowances": 2400000,
+            "bonus": 5810000,
+            "insuranceEmployer": 6964650,
+            "severanceReserve": 5527500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 60440000,
+            "allowances": 2400000,
+            "bonus": 6040000,
+            "insuranceEmployer": 7232400,
+            "severanceReserve": 5740000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "E33",
+      "name": "편가은",
+      "position": "생산 주임",
+      "hireDate": "2024-04-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 40240000,
+            "allowances": 2400000,
+            "bonus": 4020000,
+            "insuranceEmployer": 4899300,
+            "severanceReserve": 3888333,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 41840000,
+            "allowances": 2400000,
+            "bonus": 4180000,
+            "insuranceEmployer": 5084100,
+            "severanceReserve": 4035000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": [
+        {
+          "start": "2027-03",
+          "end": "2027-08",
+          "type": "병가"
+        }
+      ]
+    },
+    {
+      "id": "E34",
+      "name": "도윤석",
+      "position": "연구원",
+      "hireDate": "2025-11-03",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 36360000,
+            "allowances": 2400000,
+            "bonus": 3630000,
+            "insuranceEmployer": 4450950,
+            "severanceReserve": 3532500,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 37800000,
+            "allowances": 2400000,
+            "bonus": 3780000,
+            "insuranceEmployer": 4617900,
+            "severanceReserve": 3665000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    }
+  ],
+  "projects": [
+    {
+      "id": "P1",
+      "code": "RS-2026-90000001",
+      "name": "AI 기반 공정 이상탐지 플랫폼 개발",
+      "agency": "가상산업기술평가원",
+      "projectType": "rnd",
+      "countsTowardLimit": true,
+      "periods": [
+        {
+          "year": 1,
+          "start": "2026-04",
+          "end": "2027-03"
+        },
+        {
+          "year": 2,
+          "start": "2027-04",
+          "end": "2027-12"
+        }
+      ],
+      "rulePresetId": "default",
+      "laborCostCapByYear": {
+        "1": 381000000,
+        "2": 254000000
+      },
+      "cashRatioMin": 10
+    },
+    {
+      "id": "P2",
+      "code": "RS-2026-90000002",
+      "name": "자율제조 셀 공정 디지털트윈 기술개발",
+      "agency": "가상중소기업기술정보진흥원",
+      "projectType": "rnd",
+      "countsTowardLimit": true,
+      "periods": [
+        {
+          "year": 1,
+          "start": "2026-01",
+          "end": "2026-12"
+        },
+        {
+          "year": 2,
+          "start": "2027-01",
+          "end": "2027-12"
+        }
+      ],
+      "rulePresetId": "default",
+      "laborCostCapByYear": {
+        "1": 491000000
+      },
+      "cashRatioMin": 30
+    },
+    {
+      "id": "P3",
+      "code": "RS-2026-90000003",
+      "name": "설비 예지보전 경량 AI 모델 개발",
+      "agency": "가상정보통신기획평가원",
+      "projectType": "rnd",
+      "countsTowardLimit": true,
+      "periods": [
+        {
+          "year": 1,
+          "start": "2026-07",
+          "end": "2026-12"
+        },
+        {
+          "year": 2,
+          "start": "2027-01",
+          "end": "2027-12"
+        }
+      ],
+      "rulePresetId": "default",
+      "laborCostCapByYear": {
+        "1": 172000000,
+        "2": 342000000
+      }
+    },
+    {
+      "id": "P4",
+      "code": "RS-2027-90000004",
+      "name": "작업자 안전 영상분석 솔루션 실증",
+      "agency": "가상산업기술평가원",
+      "projectType": "rnd",
+      "countsTowardLimit": true,
+      "periods": [
+        {
+          "year": 1,
+          "start": "2027-05",
+          "end": "2027-12"
+        }
+      ],
+      "rulePresetId": "default",
+      "laborCostCapByYear": {
+        "1": 170000000
+      },
+      "cashRatioMin": 40
+    },
+    {
+      "id": "V1",
+      "code": "AXV-2027-0001",
+      "name": "AX 전환 지원 바우처(수요기업 공급)",
+      "agency": "가상정보통신산업진흥원",
+      "projectType": "voucher",
+      "countsTowardLimit": true,
+      "periods": [
+        {
+          "year": 1,
+          "start": "2027-03",
+          "end": "2027-11"
+        }
+      ],
+      "rulePresetId": "default",
+      "laborCostCapByYear": {
+        "1": 107000000
+      }
+    }
+  ],
+  "assignments": [
+    {
+      "id": "A001",
+      "personId": "E02",
+      "projectId": "P1",
+      "role": "PI",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A002",
+      "personId": "E02",
+      "projectId": "P2",
+      "role": "PI",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A003",
+      "personId": "E02",
+      "projectId": "P3",
+      "role": "PI",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A004",
+      "personId": "E02",
+      "projectId": "V1",
+      "role": "PI",
+      "start": "2027-03",
+      "end": "2027-11",
+      "rate": 10
+    },
+    {
+      "id": "A005",
+      "personId": "E03",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 30
+    },
+    {
+      "id": "A006",
+      "personId": "E03",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A007",
+      "personId": "E03",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A008",
+      "personId": "E03",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A009",
+      "personId": "E03",
+      "projectId": "V1",
+      "role": "member",
+      "start": "2027-03",
+      "end": "2027-11",
+      "rate": 10
+    },
+    {
+      "id": "A010",
+      "personId": "E04",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A011",
+      "personId": "E04",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A012",
+      "personId": "E04",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2027-01",
+      "end": "2027-06",
+      "rate": 25
+    },
+    {
+      "id": "A013",
+      "personId": "E05",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 33.33
+    },
+    {
+      "id": "A014",
+      "personId": "E05",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 33.33
+    },
+    {
+      "id": "A015",
+      "personId": "E05",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 33.34
+    },
+    {
+      "id": "A016",
+      "personId": "E06",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2026-06",
+      "rate": 50
+    },
+    {
+      "id": "A017",
+      "personId": "E06",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 70
+    },
+    {
+      "id": "A018",
+      "personId": "E06",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 30
+    },
+    {
+      "id": "A019",
+      "personId": "E07",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 60
+    },
+    {
+      "id": "A020",
+      "personId": "E07",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A021",
+      "personId": "E08",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 50
+    },
+    {
+      "id": "A022",
+      "personId": "E08",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 50
+    },
+    {
+      "id": "A023",
+      "personId": "E09",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-03",
+      "rate": 80
+    },
+    {
+      "id": "A024",
+      "personId": "E09",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2027-04",
+      "end": "2027-12",
+      "rate": 50
+    },
+    {
+      "id": "A025",
+      "personId": "E09",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 30
+    },
+    {
+      "id": "A026",
+      "personId": "E10",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 60
+    },
+    {
+      "id": "A027",
+      "personId": "E10",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A028",
+      "personId": "E11",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 50,
+      "fundType": "cash"
+    },
+    {
+      "id": "A029",
+      "personId": "E11",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 30
+    },
+    {
+      "id": "A030",
+      "personId": "E12",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 70
+    },
+    {
+      "id": "A031",
+      "personId": "E13",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 5
+    },
+    {
+      "id": "A032",
+      "personId": "E13",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 60
+    },
+    {
+      "id": "A033",
+      "personId": "E14",
+      "projectId": "V1",
+      "role": "member",
+      "start": "2027-03",
+      "end": "2027-11",
+      "rate": 50
+    },
+    {
+      "id": "A034",
+      "personId": "E14",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A035",
+      "personId": "E15",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-04",
+      "rate": 60
+    },
+    {
+      "id": "A036",
+      "personId": "E15",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 60
+    },
+    {
+      "id": "A037",
+      "personId": "E16",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 20
+    },
+    {
+      "id": "A038",
+      "personId": "E16",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 10
+    },
+    {
+      "id": "A039",
+      "personId": "E16",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 10
+    },
+    {
+      "id": "A040",
+      "personId": "E16",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 10
+    },
+    {
+      "id": "A041",
+      "personId": "E17",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 50
+    },
+    {
+      "id": "A042",
+      "personId": "E17",
+      "projectId": "V1",
+      "role": "member",
+      "start": "2027-03",
+      "end": "2027-11",
+      "rate": 30
+    },
+    {
+      "id": "A043",
+      "personId": "E18",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 80
+    },
+    {
+      "id": "A044",
+      "personId": "E19",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A045",
+      "personId": "E19",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "A046",
+      "personId": "E20",
+      "projectId": "V1",
+      "role": "member",
+      "start": "2027-03",
+      "end": "2027-11",
+      "rate": 80
+    },
+    {
+      "id": "A047",
+      "personId": "E21",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2026-01",
+      "end": "2027-12",
+      "rate": 60
+    },
+    {
+      "id": "A048",
+      "personId": "E21",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 30
+    },
+    {
+      "id": "A049",
+      "personId": "E22",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 50
+    },
+    {
+      "id": "A050",
+      "personId": "E22",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 30
+    },
+    {
+      "id": "A051",
+      "personId": "E22",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 0
+    },
+    {
+      "id": "A052",
+      "personId": "E23",
+      "projectId": "P3",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-12",
+      "rate": 50
+    },
+    {
+      "id": "A053",
+      "personId": "E23",
+      "projectId": "V1",
+      "role": "member",
+      "start": "2027-03",
+      "end": "2027-11",
+      "rate": 40
+    },
+    {
+      "id": "A054",
+      "personId": "E24",
+      "projectId": "P1",
+      "role": "member",
+      "start": "2026-09",
+      "end": "2027-12",
+      "rate": 80
+    },
+    {
+      "id": "A055",
+      "personId": "E25",
+      "projectId": "P2",
+      "role": "member",
+      "start": "2027-01",
+      "end": "2027-12",
+      "rate": 70
+    },
+    {
+      "id": "A056",
+      "personId": "E26",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-05",
+      "end": "2027-12",
+      "rate": 100
+    },
+    {
+      "id": "A057",
+      "personId": "E27",
+      "projectId": "P4",
+      "role": "member",
+      "start": "2027-04",
+      "end": "2027-12",
+      "rate": 90
+    }
+  ],
+  "externalParticipations": [
+    {
+      "id": "X01",
+      "personId": "E16",
+      "title": "스마트물류 로봇 제어 기술개발",
+      "organization": "가상대학교 산학협력단",
+      "role": "member",
+      "start": "2027-01",
+      "end": "2027-12",
+      "rate": 10
+    },
+    {
+      "id": "X02",
+      "personId": "E16",
+      "title": "공정 데이터 표준화 연구",
+      "organization": "가상기술연구원",
+      "role": "member",
+      "start": "2027-01",
+      "end": "2027-12",
+      "rate": 10
+    },
+    {
+      "id": "X03",
+      "personId": "E19",
+      "title": "제조 AI 인력양성 과제",
+      "organization": "가상대학교 산학협력단",
+      "role": "member",
+      "start": "2027-07",
+      "end": "2027-09",
+      "rate": 30
+    }
+  ]
+}

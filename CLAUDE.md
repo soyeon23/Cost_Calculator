@@ -17,7 +17,7 @@
 - 상태관리: Zustand
 - 로컬 저장: IndexedDB (idb 라이브러리)
 - 스키마 검증: Zod (가져오기 JSON 검증에 필수)
-- 엑셀 출력: SheetJS(xlsx 0.18.5, npm 패키지 번들, 버전 고정) — 브라우저에서 파일 생성. '엑셀 내려받기'를 누를 때만 같은 출처의 별도 파일로 불러옴(동적 import). 앱은 엑셀을 쓰기만 하고 읽지 않음(D29)
+- 엑셀 출력: SheetJS(xlsx 0.20.3, 공식 배포 파일 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz 를 설치 시점에만 받아 번들, package-lock에 주소·무결성 고정) — 브라우저에서 파일 생성. '엑셀 내려받기'를 누를 때만 같은 출처의 별도 파일로 불러옴(동적 import). 실행 중 외부 통신 없음. 앱은 엑셀을 쓰기만 하고 읽지 않음(읽기는 테스트에서만, D29)
 - UI: Tailwind CSS, Pretendard(npm `pretendard` 로컬 번들, 동적 서브셋 — CDN 금지) + 시스템 폰트 대체, 숫자는 tabular-nums
 - 테스트: Vitest (계산 엔진 단위 테스트), 화면 테스트는 jsdom + Testing Library (개발용만, 빌드 결과물에 포함 안 됨), Playwright (주요 화면 E2E, 선택)
 - 배포: 정적 호스팅 (GitHub Pages / Cloudflare Pages / Vercel 중 택1)
@@ -49,6 +49,7 @@ tests/engine/      # 계산 엔진 테스트
 tests/store/       # 스토어 저장·불러오기 (fake-indexeddb)
 tests/sample/      # 예시 데이터 의도 확인
 tests/io/          # 백업 JSON 파싱, 이전 버전 백업 변환, 엑셀(내려받은 파일을 다시 읽어 엔진 값과 대조)
+tests/verification/ # M6 가상컴퍼니 34명 검증 데이터(가상)와 예상값 엑셀 자동 비교 (README.md)
 tests/fixtures/    # 이전 버전 백업 파일 backup-v1.json ~ backup-vN.json (버전을 올릴 때 새 파일 추가, 기존 파일 수정 금지)
 tests/ui/          # 화면용 순수 함수, 계산기 화면 (jsdom)
 ```
@@ -253,7 +254,6 @@ interface ExternalParticipation {
   - 검증결과: 오류 → 경고 → 참고 전체 목록(수준·코드·항목·내용·인력·과제·연차·기간).
   - 정보: 생성 일시, 데이터 버전, 완성 여부, 건수, 적용 프리셋 수치(확인 필요 문구 포함).
   - 미완성이면 모든 시트 맨 위에 '오류 N건이 있어 확정값이 아닙니다' + 빈 줄.
-- **시나리오**(M5): 현재 데이터 복제 → 참여율 조정 → 총액 차이 비교.
 
 ## 10. 개발 단계
 - **M1 계산 엔진 (완료)**: 타입·Zod 스키마, cost/validate/aggregate/report, Vitest 테스트(경계 케이스 포함). UI 없음.
@@ -263,8 +263,8 @@ interface ExternalParticipation {
 - **UI 단순화 (ui-simplify 브랜치)**: 탭 3개(계산기·상세 결과·설정), 단일 표 계산기, 인력·과제 패널, 빠른 추가 추정값(ESTIMATED_INPUT).
 - **카드형 디자인 (완료, master 병합)**: 34명 데이터로 표 화면(ui-simplify, 보관)과 비교해 카드 화면 선택(D25). 화면 캡처 `node scripts/capture.mjs`, 검증 데이터 변환 `node scripts/convert-verification.mjs`.
 - **M4 입출력 (완료)**: JSON 백업/복원(Zod 검증, 이전 버전 자동 변환), 엑셀 내보내기. company.json 엑셀은 `node scripts/capture.mjs --data data/private/company.json --excel` (preview 서버 필요, `data/private/exports/`에 저장).
-- **M5 시나리오 비교**: 프리셋은 기본 프리셋 1개와 JSON 수정만 지원 (관리 화면 없음).
-- **M6 최종 검증**: AI로 생성한 가상 참여인력의 연봉·참여율 데이터를 넣어 수기 계산값과 대조. 통과한 뒤에만 배포 진행.
+- **M5 보류**: 단순화된 계산기에서 즉시 재계산으로 대체 (참여율을 바꾸면 총액·인원별 금액이 바로 바뀜, D30). 프리셋은 기본 프리셋 1개와 JSON 수정만 지원 (관리 화면 없음).
+- **M6 최종 검증 (완료)**: 가상컴퍼니 34명(`tests/verification/`)의 예상값 엑셀과 엔진 결과를 자동 비교 — 셀 93개 1원 단위, 과제·연차별 합계와 한도·현금 비율 판정, 검증 결과(코드·대상·월), 계상 제외 달, 앱 엑셀 인원별 합계가 모두 일치 (D31). 통과한 뒤에만 배포 진행.
 - **배포**(GitHub 원격 저장소, Pages): M6 통과 후 사용자가 요청할 때만 진행. 그 전에는 원격 저장소를 만들거나 push하지 않는다.
 
 ## 11. 테스트 필수 케이스
@@ -283,6 +283,7 @@ interface ExternalParticipation {
 - 검증 오류가 있으면 `isComplete: false`와 오류 개수가 반환되는지
 - 연차별 인건비 한도 초과 판정
 - 손상된 JSON 가져오기 시 앱이 깨지지 않고 오류 메시지 표시, 기존 데이터 유지
+- 가상컴퍼니 34명 예상값 엑셀과 엔진·앱 엑셀 결과가 모두 같은지 (`tests/verification/company.test.ts`)
 - 모든 이전 버전 백업 파일(`tests/fixtures/backup-vN.json`)이 한 번에 최신 버전으로 변환되고 같은 계산 결과
 - 엑셀: 내려받은 파일을 다시 읽어 계상표·인원별 합계가 엔진 값과 같고 '합계 = 현금 + 현물', 미완성 안내·파일 이름
 - 빠른 추가 추정값(4대보험·퇴직급여충당금) 계산, 추정 표시와 ESTIMATED_INPUT(info), 이전 버전 프리셋의 요율 자동 채움
