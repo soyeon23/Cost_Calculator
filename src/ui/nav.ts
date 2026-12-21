@@ -24,6 +24,9 @@ interface NavState {
   /** 상단 '연구원 추가' 창 */
   addPersonOpen: boolean;
   setAddPerson(open: boolean): void;
+  /** 설정 '급여 표시': 인력 패널 급여를 처음부터 표시. 저장하지 않음 (새로고침하면 다시 가림) */
+  showSalary: boolean;
+  setShowSalary(on: boolean): void;
   setTab(tab: TabId): void;
   showDetail(view: DetailView, opts?: { issueLevel?: IssueLevel }): void;
   openPanel(panel: Panel | undefined): void;
@@ -36,6 +39,8 @@ export const navStore = createStore<NavState>()((set) => ({
   tab: 'calc',
   detailView: 'table',
   addPersonOpen: false,
+  showSalary: false,
+  setShowSalary: (showSalary) => set({ showSalary }),
   setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
   setTab: (tab) => set({ tab }),
   showDetail: (detailView, opts) => set({ tab: 'detail', detailView, issueLevel: opts?.issueLevel }),

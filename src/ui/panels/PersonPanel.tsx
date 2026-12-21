@@ -76,7 +76,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
 
   const [p, setP] = useState<Person>(() => structuredClone(props.person));
   const [exts, setExts] = useState<ExtDraft[]>(() => props.externals.map(({ rate: r, ...x }) => ({ ...x, rateText: String(r) })));
-  const [showAmounts, setShowAmounts] = useState(false);
+  const [showAmounts, setShowAmounts] = useState(() => navStore.getState().showSalary);
   const [errors, setErrors] = useState<string[]>([]);
 
   const setRecord = (i: number, r: SalaryRecord) => setP({ ...p, salaryHistory: p.salaryHistory.map((x, j) => (j === i ? r : x)) });

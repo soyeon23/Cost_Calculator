@@ -1,0 +1,317 @@
+/** 목록 한 줄: 이름(직급) | 월 최대 참여율 막대 | % | 인건비 | 상태. 누르면 고칠 방법 + 과제 행 */
+import { useRef, useState, type KeyboardEvent } from 'react';
+import type { Assignment, Dataset, Person, Project } from '../../domain/types';
+import type { CostReport } from '../../engine/report';
+import { useApp } from '../../store';
+import { defaultAssignment, issueTitle, parseRate, projectSpan, type GridRow } from '../calculator/model';
+import { navStore } from '../nav';
+import { cx, fmtNum, newId } from '../util';
+import { barGeometry, bpToPct, excludedByAssignment, fmtRange, personProjectTotal, type PersonStatus, type RateSummary } from './model';
+
+/** 표 머리글과 행이 같은 열 폭을 쓴다 */
+export const COLS = 'grid grid-cols-[minmax(140px,190px)_minmax(140px,1fr)_64px_128px_minmax(200px,300px)] items-center gap-x-5';
+
+export interface PopoverRequest {
+  personId: string;
+  projectId: string;
+  anchor: DOMRect;
+}
+
+const DOT = { error: 'bg-red-600', warning: 'bg-orange-500', none: 'bg-slate-400' };
+const TEXT = { error: 'text-red-700', warning: 'text-orange-700', none: 'text-slate-500' };
+
+export function PersonRow(props: {
+  dataset: Dataset;
+  report: CostReport;
+  row: GridRow;
+  rate: RateSummary;
+  status: PersonStatus;
+  expanded: boolean;
+  onToggle: () => void;
+  highlight: boolean;
+  onPopover: (req: PopoverRequest) => void;
+}) {
+  const { row, rate: s, status } = props;
+  const p = row.person;
+  const tone = status.level ?? 'none';
+  const bar = barGeometry(s.maxBp, s.limitBp);
+
+  return (
+    <div
+      id={`row-${p.id}`}
+      data-testid={`row-${p.id}`}
+      className={cx('scroll-mt-24 border-t border-sage-200 first:border-t-0', props.expanded && 'bg-sage-50/60', props.highlight && 'ring-2 ring-inset ring-brand-500')}
+    >
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={props.expanded}
+        aria-label={`${p.name} ${props.expanded ? '접기' : '펼치기'}`}
+        onClick={props.onToggle}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+            e.preventDefault();
+            props.onToggle();
+          }
+        }}
+        className={cx(COLS, 'min-h-11 cursor-pointer px-5 py-1.5 hover:bg-sage-50')}
+      >
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="truncate font-semibold">{p.name || '(이름 없음)'}</span>
+          <span className="truncate text-[13px] text-slate-500">{p.position}</span>
+        </span>
+        <span
+          className="relative block h-2.5 overflow-hidden rounded-full bg-slate-200"
+          data-testid={`bar-${p.id}`}
+          title={`월 최대 참여율 ${bpToPct(s.maxBp)} · 상한 ${bpToPct(s.limitBp)}`}
+          aria-hidden
+        >
+          <span className={cx('absolute inset-y-0 left-0 rounded-full', bar.over ? 'bg-red-700' : 'bg-brand-700')} style={{ width: `${bar.fillPct}%` }} data-fill />
+          {/* 상한 위치 세로선: 빨간 막대 위에서는 흰색 2px */}
+          <span className={cx('absolute inset-y-0 w-0.5', bar.over ? 'bg-white' : 'bg-slate-400')} style={{ left: `calc(${bar.tickPct}% - 1px)` }} data-tick />
+        </span>
+        <span className={cx('num text-right', bar.over ? 'font-semibold text-red-700' : 'text-slate-800')} data-testid={`max-rate-${p.id}`}>
+          {bpToPct(s.maxBp)}
+        </span>
+        <span className="num text-right font-semibold" data-testid={`person-total-${p.id}`}>
+          {fmtNum(row.total.total)}
+        </span>
+        <span className={cx('flex min-w-0 items-center gap-2 text-[13px]', TEXT[tone])} title={status.title} data-testid={`status-${p.id}`}>
+          <span className={cx('h-2 w-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
+          <span className="truncate">{status.text}</span>
+        </span>
+      </div>
+      {props.expanded && <Expanded {...props} />}
+    </div>
+  );
+}
+
+function Expanded(props: Parameters<typeof PersonRow>[0]) {
+  const { dataset: d, report: r, row, status } = props;
+  const p = row.person;
+  const [pending, setPending] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const exByAsg = excludedByAssignment(r);
+  const assigned = d.projects.filter((pj) => row.cells.find((c) => c.projectId === pj.id)!.assignments.length > 0 || pending.includes(pj.id));
+  const unassigned = d.projects.filter((pj) => !assigned.includes(pj) && projectSpan(pj));
+  const externals = d.externalParticipations.filter((x) => x.personId === p.id);
+  const first = status.reasons[0];
+
+  return (
+    <div className={cx(COLS, 'px-5 pb-3')}>
+      <div className="col-span-4 col-start-2 space-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[13px]">
+          <p className={first ? (first.level === 'error' ? 'text-red-700' : 'text-orange-700') : 'text-slate-500'} data-testid={`hint-${p.id}`}>
+            {first ? first.hint : '오류·경고 없음'}
+          </p>
+          <span className="flex shrink-0 gap-3">
+            {unassigned.length > 0 && (
+              <button type="button" className="text-brand-700 hover:underline" onClick={() => setAdding((x) => !x)}>
+                + 과제 배정
+              </button>
+            )}
+            <button type="button" className="text-brand-700 hover:underline" onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })}>
+              인력 상세 ›
+            </button>
+          </span>
+        </div>
+        {adding && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
+            <span className="text-slate-500">배정할 과제</span>
+            {unassigned.map((pj) => (
+              <button
+                key={pj.id}
+                type="button"
+                className="rounded-full border border-sage-300 bg-white px-2.5 py-0.5 hover:bg-brand-50"
+                onClick={() => {
+                  setPending((x) => [...x, pj.id]);
+                  setAdding(false);
+                }}
+              >
+                {pj.name || '(과제명 없음)'}
+              </button>
+            ))}
+          </div>
+        )}
+        {status.reasons.length > 1 && (
+          <ul className="space-y-0.5 text-[13px] text-slate-600">
+            {status.reasons.slice(1).map((x) => (
+              <li key={x.code}>
+                <span className={x.level === 'error' ? 'text-red-700' : 'text-orange-700'}>{x.level === 'error' ? '오류' : '경고'}</span> · {x.hint}
+              </li>
+            ))}
+          </ul>
+        )}
+        {(assigned.length > 0 || externals.length > 0) && (
+          <div className="divide-y divide-sage-200 rounded-xl border border-sage-200 bg-white px-4">
+            {assigned.map((pj) => {
+              const cell = row.cells.find((c) => c.projectId === pj.id)!;
+              return (
+                <ProjectLine
+                  key={pj.id}
+                  d={d}
+                  r={r}
+                  person={p}
+                  project={pj}
+                  assignments={cell.assignments}
+                  issues={cell.issues}
+                  excludedMonths={cell.assignments.reduce((n, a) => n + (exByAsg.get(a.id)?.length ?? 0), 0)}
+                  onPopover={(anchor) => props.onPopover({ personId: p.id, projectId: pj.id, anchor })}
+                  onCreated={() => setPending((x) => x.filter((id) => id !== pj.id))}
+                />
+              );
+            })}
+            {externals.map((x) => (
+              <div key={x.id} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-2 text-[13px] text-slate-600">
+                <span className="truncate">
+                  [외부] {x.title || '(과제명 없음)'} <span className="text-slate-500">· {x.organization} · {fmtRange(x)}</span>
+                </span>
+                <span className="num w-[132px] text-center">{x.rate}%</span>
+                <span className="text-right text-slate-500">금액 계산 없음</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 과제 1개: 배정이 여러 건이면 줄도 여러 개. 금액은 과제 단위(엔진 셀 합) */
+function ProjectLine(props: {
+  d: Dataset;
+  r: CostReport;
+  person: Person;
+  project: Project;
+  assignments: Assignment[];
+  issues: GridRow['issues'];
+  excludedMonths: number;
+  onPopover: (anchor: DOMRect) => void;
+  onCreated: () => void;
+}) {
+  const { person: p, project: pj } = props;
+  const ref = useRef<HTMLDivElement>(null);
+  const amount = personProjectTotal(props.r, p.id, pj.id);
+  const span = projectSpan(pj);
+  const rows: (Assignment | undefined)[] = props.assignments.length > 0 ? props.assignments : [undefined];
+  const open = () => ref.current && props.onPopover(ref.current.getBoundingClientRect());
+  const level = props.issues.some((i) => i.level === 'error') ? 'error' : props.issues.some((i) => i.level === 'warning') ? 'warning' : undefined;
+
+  return (
+    <div ref={ref} id={`block-${p.id}-${pj.id}`} className="scroll-mt-24 py-1" title={props.issues.length ? issueTitle(props.issues) : undefined}>
+      {rows.map((a, k) => {
+        const custom = a && span && (a.start !== span.start || a.end !== span.end || a.role !== 'member' || a.fundType !== undefined);
+        const note = a
+          ? [
+              a.start !== span?.start || a.end !== span?.end ? `${fmtRange(a)}만` : '',
+              a.role === 'PI' ? '책임' : '',
+              a.fundType ? (a.fundType === 'cash' ? '현금' : '현물') : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : '';
+        return (
+          <div key={a?.id ?? 'new'} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-1">
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className={cx('truncate', k > 0 && 'text-slate-400')}>{k === 0 ? pj.name || '(과제명 없음)' : '└'}</span>
+              {custom ? (
+                <button
+                  type="button"
+                  className="shrink-0 text-[13px] text-slate-600 underline decoration-dotted underline-offset-2 hover:text-brand-700"
+                  title="기간·역할·재원 수정"
+                  aria-label={`${p.name} ${pj.name} 기간·역할·재원 (기본값 아님)`}
+                  onMouseDown={(e) => e.nativeEvent.stopPropagation()}
+                  onClick={open}
+                >
+                  {note} •
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="shrink-0 text-[13px] text-slate-400 hover:text-brand-700"
+                  title="기간·역할·재원 수정 · 배정 나누기"
+                  aria-label={`${p.name} ${pj.name} 배정 상세`}
+                  onMouseDown={(e) => e.nativeEvent.stopPropagation()}
+                  onClick={open}
+                >
+                  ⋯
+                </button>
+              )}
+              {k === 0 && props.excludedMonths > 0 && (
+                <span className={cx('shrink-0 text-[13px]', level === 'error' ? 'text-red-700' : 'text-orange-700')}>계상 제외 {props.excludedMonths}개월</span>
+              )}
+            </span>
+            <RateControl person={p} project={pj} assignment={a} isDefault={!custom} onCreated={props.onCreated} />
+            <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined}>
+              {k === 0 ? fmtNum(amount.total) : ''}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** [−] 숫자(소수 둘째 자리) [+]. 새 배정은 0보다 큰 값을 넣을 때 기본값으로 생성, 비우면 삭제 */
+function RateControl(props: { person: Person; project: Project; assignment?: Assignment; isDefault: boolean; onCreated: () => void }) {
+  const { person: p, project: pj, assignment: a } = props;
+  const upsertAssignment = useApp((s) => s.upsertAssignment);
+  const deleteAssignment = useApp((s) => s.deleteAssignment);
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? (a ? String(a.rate) : '');
+  const current = a?.rate ?? 0;
+
+  const setRate = (v: number) => {
+    const clamped = Math.min(100, Math.max(0, Math.round(v * 100) / 100));
+    if (a) {
+      if (a.rate !== clamped) upsertAssignment({ ...a, rate: clamped });
+    } else if (clamped > 0) {
+      const created = defaultAssignment(newId('asg'), p.id, pj, clamped);
+      if (created) {
+        upsertAssignment(created);
+        props.onCreated();
+      }
+    }
+  };
+
+  const commit = () => {
+    if (text === null) return;
+    const v = parseRate(text);
+    setText(null);
+    if (v !== null || !a) return;
+    if (!props.isDefault && !window.confirm(`${p.name} · ${pj.name}: 기간·역할·재원을 따로 정한 배정입니다.\n(${a.start}~${a.end}, ${a.rate}%)\n삭제할까요?`)) return;
+    deleteAssignment(a.id);
+  };
+
+  return (
+    <span className="flex h-8 w-[132px] items-center rounded-full border border-sage-300 bg-white">
+      <button type="button" aria-label="1% 줄이기" className="h-8 w-8 rounded-l-full text-slate-600 hover:bg-sage-100" onClick={() => setRate(current - 1)}>
+        −
+      </button>
+      <input
+        inputMode="decimal"
+        aria-label={`${p.name} ${pj.name} 참여율`}
+        className={cx('num h-7 w-0 flex-1 bg-transparent text-right font-semibold outline-none', parseRate(shown) === undefined && 'text-red-700')}
+        value={shown}
+        placeholder="0"
+        onChange={(e) => {
+          setText(e.target.value);
+          const v = parseRate(e.target.value);
+          if (typeof v === 'number') setRate(v);
+        }}
+        onBlur={commit}
+        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            setText(null);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <span className="pr-0.5 text-[13px] text-slate-500">%</span>
+      <button type="button" aria-label="1% 늘리기" className="h-8 w-8 rounded-r-full text-slate-600 hover:bg-sage-100" onClick={() => setRate(current + 1)}>
+        +
+      </button>
+    </span>
+  );
+}

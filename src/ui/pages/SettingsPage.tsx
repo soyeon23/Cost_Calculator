@@ -1,6 +1,7 @@
 import { appStore, hasUserData, useApp } from '../../store';
 import { createSampleDataset } from '../../sample/sampleData';
 import { SaveStatus } from '../components/SaveStatus';
+import { navStore, useNav } from '../nav';
 import { btn, cx } from '../util';
 
 const ROUNDING_MODE = { floor: '절사', round: '반올림', ceil: '올림' } as const;
@@ -26,6 +27,7 @@ export function SettingsPage() {
   const setAutoSave = useApp((s) => s.setAutoSave);
   const clearAllData = useApp((s) => s.clearAllData);
   const presets = useApp((s) => s.dataset.presets);
+  const showSalary = useNav((s) => s.showSalary);
 
   const toggleAutoSave = (on: boolean) => {
     if (
@@ -58,6 +60,18 @@ export function SettingsPage() {
           <div className="text-xs text-slate-600">
             현재 상태: <SaveStatus />
           </div>
+        </section>
+
+        <section className={section}>
+          <h3 className="font-medium">급여 표시</h3>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={showSalary} onChange={(e) => navStore.getState().setShowSalary(e.target.checked)} />
+            인력 상세의 급여 금액을 처음부터 표시
+          </label>
+          <ul className="list-disc pl-5 text-xs text-slate-500">
+            <li>기본은 ●●● (눌러서 표시)</li>
+            <li>저장하지 않음 · 새로고침하면 다시 가림</li>
+          </ul>
         </section>
 
         <section className={section}>

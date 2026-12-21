@@ -1,0 +1,289 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Dataset } from '../../src/domain/types';
+import { computeReport } from '../../src/engine/report';
+import { createSampleDataset } from '../../src/sample/sampleData';
+import { appStore } from '../../src/store';
+import { CalcPage } from '../../src/ui/cards/CalcPage';
+import { navStore } from '../../src/ui/nav';
+import { ResultsPage } from '../../src/ui/pages/ResultsPage';
+import { NEW_PROJECT } from '../../src/ui/panels/ProjectPanel';
+import { fmtNum } from '../../src/ui/util';
+import { dataset, person, project, salary } from '../engine/fixtures';
+
+const load = (d: Dataset) => appStore.getState().replaceDataset(d);
+const current = () => appStore.getState().dataset;
+const rowIds = () => screen.queryAllByTestId(/^row-/).map((e) => e.dataset.testid!.slice(4));
+const expanded = (id: string) => screen.getByTestId(`row-${id}`).querySelector('[aria-expanded]')!.getAttribute('aria-expanded') === 'true';
+
+/** 요약 3칸과 보이는 모든 행의 금액·최대 참여율이 지금 데이터의 엔진 값(전체 기간)과 같은지 */
+function expectMatchesEngine() {
+  const d = current();
+  const r = computeReport(d);
+  expect(screen.getByTestId('total').textContent).toBe(`${fmtNum(r.total.total)}원`);
+  expect(screen.getByTestId('cash-inkind').textContent).toBe(`현금 ${fmtNum(r.total.cash)} · 현물 ${fmtNum(r.total.inKind)}`);
+  const byAmount = d.projects
+    .map((p) => ({ id: p.id, total: r.projects.find((x) => x.projectId === p.id)?.total.total ?? 0 }))
+    .sort((a, b) => b.total - a.total);
+  for (const p of byAmount.slice(0, 2)) expect(screen.getByTestId(`project-total-${p.id}`).textContent).toBe(fmtNum(p.total));
+  if (byAmount.length > 2) expect(screen.getByTestId('project-rest').textContent).toBe(fmtNum(byAmount.slice(2).reduce((s, p) => s + p.total, 0)));
+  for (const id of rowIds()) {
+    const pr = r.persons.find((x) => x.personId === id);
+    expect(screen.getByTestId(`person-total-${id}`).textContent).toBe(fmtNum(pr?.total.total ?? 0));
+    const bps = r.personMonths.filter((m) => m.personId === id).map((m) => m.totalBp);
+    expect(screen.getByTestId(`max-rate-${id}`).textContent).toBe(`${bps.length ? Math.max(...bps) / 100 : 0}%`);
+    for (const pj of d.projects) {
+      const el = screen.queryByTestId(`amount-${id}-${pj.id}`);
+      if (el) expect(el.textContent).toBe(fmtNum(pr?.byProject.find((x) => x.projectId === pj.id)?.total.total ?? 0));
+    }
+  }
+  return r;
+}
+
+const sample = () => {
+  load(createSampleDataset());
+  render(<CalcPage />);
+  return current();
+};
+const idOf = (name: string) => current().persons.find((p) => p.name === name)!.id;
+
+beforeEach(() => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, tab: 'calc' });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('요약 3칸과 목록 금액 = 엔진 값 (전체 기간)', () => {
+  it('예시 데이터: 총액·현금·현물, 과제별 상위 2개 + 그 외, 사람별 인건비·최대 참여율', () => {
+    sample();
+    fireEvent.click(screen.getByRole('button', { name: /^정상 \d+명 더 보기$/ }));
+    const r = expectMatchesEngine();
+    expect(rowIds()).toHaveLength(current().persons.length);
+    expect(r.isComplete).toBe(false);
+    expect(screen.getByTestId('completeness').textContent).toBe('미완성 · 오류 1명');
+    expect(screen.getByTestId('check-count').textContent).toBe('1명');
+    expect(screen.getByTestId('check-detail').textContent).toBe('오류 1명 · 경고 0명');
+  });
+
+  it('오류가 없으면 확정, 금액을 바꾸면 바로 엔진 값으로', () => {
+    load(
+      dataset({
+        persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
+        projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e9 } })],
+        assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 50 }],
+      }),
+    );
+    render(<CalcPage />);
+    expect(screen.getByTestId('completeness').textContent).toBe('확정');
+    expect(screen.getByTestId('status-p1').textContent).toBe('정상');
+    fireEvent.click(screen.getByLabelText('가나다 펼치기'));
+    fireEvent.click(screen.getByRole('button', { name: '1% 늘리기' }));
+    expect(current().assignments[0]!.rate).toBe(51);
+    fireEvent.change(screen.getByLabelText('가나다 과제 참여율'), { target: { value: '25.55' } });
+    expect(current().assignments[0]!.rate).toBe(25.55);
+    const r = expectMatchesEngine();
+    expect(r.total.total).toBe(9_198_000);
+  });
+});
+
+describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
+  it('예시 데이터: 이예시(오류)가 맨 위·펼침, 정상은 1명 + 더 보기', () => {
+    sample();
+    const lee = idOf('이예시');
+    expect(rowIds()[0]).toBe(lee);
+    expect(expanded(lee)).toBe(true);
+    expect(rowIds()).toHaveLength(2); // 오류 1명 + 정상 1명
+    expect(expanded(rowIds()[1]!)).toBe(false);
+    const more = screen.getByRole('button', { name: /^정상 \d+명 더 보기$/ });
+    expect(more.textContent).toBe(`정상 ${current().persons.length - 2}명 더 보기`);
+    expect(screen.getByTestId(`status-${lee}`).textContent).toBe('참여율 초과 · 2027-01~03');
+    expect(screen.getByTestId(`hint-${lee}`).textContent).toBe('2027-01~03 두 과제 합계가 110%예요. 한 과제를 10%p 줄이거나 기간을 조정하세요.');
+  });
+
+  it('같은 수준 안에서는 가장 심각한 사유 순(참여율 초과 → 퇴사 후 …), 그다음 등록 순', () => {
+    const pj = project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e12 } });
+    const pj2 = project({ id: 'pj2', name: '과제2', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e12 } });
+    const a = (id: string, personId: string, projectId: string, rate: number) => ({ id, personId, projectId, role: 'member' as const, start: '2026-01', end: '2026-12', rate });
+    load(
+      dataset({
+        persons: [
+          person({ id: 'resign', name: '퇴사자', resignDate: '2026-06-30', salaryByYear: { 2026: salary(36_000_000) } }),
+          person({ id: 'ok', name: '정상', salaryByYear: { 2026: salary(36_000_000) } }),
+          person({ id: 'over', name: '초과자', salaryByYear: { 2026: salary(36_000_000) } }),
+        ],
+        projects: [pj, pj2],
+        assignments: [a('1', 'resign', 'pj', 50), a('2', 'ok', 'pj', 50), a('3', 'over', 'pj', 60), a('4', 'over', 'pj2', 50)],
+      }),
+    );
+    render(<CalcPage />);
+    expect(rowIds()).toEqual(['over', 'resign', 'ok']);
+  });
+
+  it('[확인 필요 | 전체] 전환, 확인 필요 칸을 누르면 확인 필요로 거름', () => {
+    sample();
+    fireEvent.click(screen.getByRole('button', { name: /^정상 \d+명 더 보기$/ }));
+    fireEvent.click(screen.getByRole('button', { name: '확인 필요 1명' }));
+    expect(rowIds()).toEqual([idOf('이예시')]);
+    expect(screen.getByRole('button', { name: '확인 필요 1' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: `전체 ${current().persons.length}` }));
+    expect(rowIds()).toHaveLength(current().persons.length);
+  });
+
+  it('행을 누르면 펼치고 다시 누르면 접음', () => {
+    sample();
+    const id = rowIds()[1]!;
+    fireEvent.click(screen.getByTestId(`row-${id}`).querySelector('[aria-expanded]')!);
+    expect(expanded(id)).toBe(true);
+    expect(screen.getByTestId(`hint-${id}`).textContent).toBe('오류·경고 없음');
+    fireEvent.click(screen.getByTestId(`row-${id}`).querySelector('[aria-expanded]')!);
+    expect(expanded(id)).toBe(false);
+  });
+
+  it('검색 중에는 정상·비참여도 모두 보임', () => {
+    sample();
+    fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: '윤인상' } });
+    expect(rowIds()).toEqual([idOf('윤인상')]);
+  });
+});
+
+describe('막대: 상한을 넘었을 때만 빨강, 상한 세로선', () => {
+  it('초과 = 빨간 막대 + 흰 세로선, 정상 = 녹색 + 회색 세로선', () => {
+    sample();
+    const over = screen.getByTestId(`bar-${idOf('이예시')}`);
+    expect(over.querySelector('[data-fill]')!.className).toContain('bg-red-700');
+    expect(over.querySelector('[data-tick]')!.className).toContain('bg-white');
+    expect((over.querySelector('[data-tick]') as HTMLElement).style.left).toMatch(/^calc\(83\.33\d*% - 1px\)$/); // 상한 = 120% 폭의 83.3%
+    const ok = screen.getByTestId(`bar-${rowIds()[1]}`);
+    expect(ok.querySelector('[data-fill]')!.className).toContain('bg-brand-700');
+    expect(ok.querySelector('[data-tick]')!.className).toContain('bg-slate-400');
+  });
+});
+
+describe('비참여 인원', () => {
+  const data = () =>
+    dataset({
+      persons: ['p1', 'p2', 'p3'].map((id, i) => person({ id, name: `사람${i + 1}`, salaryByYear: { 2026: salary(36_000_000) } })),
+      projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
+      assignments: [{ id: 'a', personId: 'p2', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30 }],
+    });
+
+  it('기본 숨김, 누르면 맨 아래 표시', () => {
+    load(data());
+    render(<CalcPage />);
+    expect(rowIds()).toEqual(['p2']);
+    expect(screen.getByTestId('list-note').textContent).toBe('비참여 2명은 숨김 · 문제가 있는 사람이 맨 위');
+    fireEvent.click(screen.getByRole('button', { name: '비참여 2명은 숨김' }));
+    expect(rowIds()).toEqual(['p2', 'p1', 'p3']);
+  });
+
+  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, 배정 추가 → 기본값 배정', () => {
+    load(data());
+    render(<CalcPage />);
+    act(() => navStore.getState().setAddPerson(true));
+    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
+    fireEvent.change(screen.getByLabelText('새 연구원 기본급(연)'), { target: { value: '48,000,000' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    const p = current().persons.at(-1)!;
+    expect(p).toMatchObject({ name: '홍가상', hireDateEstimated: true });
+    expect(rowIds()).toContain(p.id);
+    const row = screen.getByTestId(`row-${p.id}`);
+    expect(expanded(p.id)).toBe(true);
+    fireEvent.click(within(row).getByRole('button', { name: '+ 과제 배정' }));
+    fireEvent.click(within(row).getByRole('button', { name: '과제' }));
+    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 0%는 저장 안 함
+    fireEvent.change(within(row).getByLabelText('홍가상 과제 참여율'), { target: { value: '20' } });
+    expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20 }]);
+  });
+});
+
+describe('배정 지우기', () => {
+  const base = (a: Partial<Dataset['assignments'][number]>) =>
+    dataset({
+      persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
+      projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
+      assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30, ...a }],
+    });
+  const clear = () => {
+    fireEvent.click(screen.getByLabelText('가나다 펼치기'));
+    const input = screen.getByLabelText('가나다 과제 참여율') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    return input;
+  };
+
+  it('기본값 배정은 확인 없이 삭제', () => {
+    load(base({}));
+    render(<CalcPage />);
+    clear();
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(current().assignments).toEqual([]);
+  });
+
+  it('기본값이 아닌 배정은 기간 표시(…만 •), 지울 때 확인창', () => {
+    load(base({ start: '2026-03', end: '2026-08', role: 'PI' }));
+    render(<CalcPage />);
+    fireEvent.click(screen.getByLabelText('가나다 펼치기'));
+    expect(screen.getByLabelText('가나다 과제 기간·역할·재원 (기본값 아님)').textContent).toBe('2026-03~08만 · 책임 •');
+    fireEvent.click(screen.getByLabelText('가나다 접기'));
+    vi.mocked(window.confirm).mockReturnValue(false);
+    const input = clear();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(current().assignments).toHaveLength(1);
+    expect(input.value).toBe('30');
+  });
+});
+
+describe('빈 화면', () => {
+  it('과제 0개: 안내 + [+ 과제] + 예시 데이터로 둘러보기, 요약은 0원·0명·과제 없음', () => {
+    load(dataset({}));
+    render(<CalcPage />);
+    expect(screen.getByText('먼저 과제를 추가하세요')).toBeTruthy();
+    expect(screen.getByTestId('total').textContent).toBe('0원');
+    expect(screen.getByTestId('check-count').textContent).toBe('0명');
+    expect(screen.getByTestId('project-summary').textContent).toBe('과제 없음');
+    expect(screen.getByTestId('completeness').textContent).toBe('입력 전');
+    fireEvent.click(within(screen.getByTestId('empty')).getByRole('button', { name: '+ 과제' }));
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: NEW_PROJECT });
+    fireEvent.click(screen.getByRole('button', { name: '예시 데이터로 둘러보기' }));
+    expect(current().persons.length).toBe(createSampleDataset().persons.length);
+  });
+
+  it('과제는 있고 연구원 0명: 안내 + [+ 연구원]', () => {
+    load(dataset({ projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })] }));
+    render(<CalcPage />);
+    expect(screen.getByText('연구원을 추가하고 과제별 참여율을 입력하세요')).toBeTruthy();
+    expect(screen.getByTestId('check-count').textContent).toBe('0명');
+    fireEvent.click(within(screen.getByTestId('empty')).getByRole('button', { name: '+ 연구원' }));
+    expect(navStore.getState().addPersonOpen).toBe(true);
+  });
+});
+
+describe('과제별 인건비 칸', () => {
+  it('과제명 → 과제 패널, 그 외·빈 곳 → 상세 결과 › 계상표', () => {
+    const d = sample();
+    const top = d.projects
+      .map((p) => ({ p, t: computeReport(d).projects.find((x) => x.projectId === p.id)!.total.total }))
+      .sort((a, b) => b.t - a.t)[0]!.p;
+    fireEvent.click(screen.getByRole('button', { name: top.name }));
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: top.id });
+    expect(navStore.getState().tab).toBe('calc');
+    fireEvent.click(screen.getByText(/^그 외 \d+개 과제$/));
+    expect(navStore.getState()).toMatchObject({ tab: 'detail', detailView: 'table' });
+  });
+
+  it('상세 결과 › 계상표: 과제 필터, 과제명을 누르면 과제 패널', () => {
+    const d = createSampleDataset();
+    load(d);
+    render(<ResultsPage />);
+    const pj = d.projects[1]!;
+    fireEvent.click(within(screen.getByRole('group', { name: '과제 필터' })).getByRole('button', { name: pj.name }));
+    expect(screen.getAllByRole('button', { name: /과제/ }).filter((b) => b.title === '눌러서 과제 정보 수정').map((b) => b.textContent)).toEqual([pj.name]);
+    fireEvent.click(screen.getByTitle('눌러서 과제 정보 수정'));
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: pj.id });
+  });
+});

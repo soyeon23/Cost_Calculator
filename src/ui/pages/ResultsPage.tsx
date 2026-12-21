@@ -2,7 +2,7 @@
  * 결과 계상표: 과제 → 연차 → 인원.
  * 모든 금액·합계는 computeReport가 돌려준 값을 그대로 표시한다 (화면에서 다시 더하지 않음).
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ExcludeReason, ExcludedMonth } from '../../engine/cost';
 import type { CostSummary } from '../../engine/aggregate';
 import { useApp } from '../../store';
@@ -44,6 +44,8 @@ export function ResultsPage() {
   const dataset = useApp((s) => s.dataset);
   const result = getReport(dataset);
   const personName = new Map(dataset.persons.map((p) => [p.id, p.name]));
+  // 과제 필터 (계산기에서 옮겨 옴). 걸러도 금액은 엔진 값 그대로
+  const [filter, setFilter] = useState<string | undefined>();
 
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
   const r = result.report;
@@ -78,7 +80,7 @@ export function ResultsPage() {
               <th className="sticky top-16 z-10 border-b border-sage-200 bg-sage-50 px-3 py-1.5 text-left">비고</th>
             </tr>
           </thead>
-          {r.projects.map((pr) => {
+          {r.projects.filter((pr) => !filter || pr.projectId === filter).map((pr) => {
             const project = dataset.projects.find((p) => p.id === pr.projectId)!;
             const excludedHere = r.excluded.filter((e) => e.projectId === pr.projectId);
             const outOfPeriod = excludedHere.filter((e) => e.projectYear === undefined);
@@ -86,7 +88,14 @@ export function ResultsPage() {
               <tbody key={pr.projectId} className="border-t-2 border-slate-300">
                 <tr className="bg-sage-100">
                   <th colSpan={5} className="px-3 py-1.5 text-left">
-                    {project.name || '(과제명 없음)'}
+                    <button
+                      type="button"
+                      className="font-semibold hover:text-brand-700 hover:underline"
+                      title="눌러서 과제 정보 수정"
+                      onClick={() => navStore.getState().openPanel({ kind: 'project', id: project.id })}
+                    >
+                      {project.name || '(과제명 없음)'}
+                    </button>
                     <span className="ml-2 text-xs font-normal text-slate-500">{project.code}</span>
                   </th>
                 </tr>
@@ -148,13 +157,13 @@ export function ResultsPage() {
               </tbody>
             );
           })}
-          <tfoot className="border-t-2 border-slate-400 bg-slate-200">
+          {!filter && <tfoot className="border-t-2 border-slate-400 bg-slate-200">
             <tr>
               <td className="px-3 py-1.5 font-bold">전체 합계{!r.isComplete && ' (미완성)'}</td>
               <Amounts s={r.total} strong />
               <td />
             </tr>
-          </tfoot>
+          </tfoot>}
         </table>
       </div>
     );
@@ -167,6 +176,27 @@ export function ResultsPage() {
         <li>반올림: 인원 × 연차 × 현금/현물 단위에서 1회 · 소계·합계는 반올림된 금액의 단순 합</li>
         <li>빨간 행: 오류로 계상에서 빠진 달이 있는 인원</li>
       </ul>
+      {dataset.projects.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="과제 필터">
+          <span className="mr-1 text-[13px] text-slate-500">과제</span>
+          {[{ id: undefined, name: `전체 (${dataset.projects.length})` }, ...dataset.projects.map((p) => ({ id: p.id as string | undefined, name: p.name || '(과제명 없음)' }))].map((c) => (
+            <button
+              key={c.id ?? 'all'}
+              type="button"
+              aria-pressed={filter === c.id}
+              title={c.name}
+              onClick={() => setFilter(c.id)}
+              className={cx(
+                'max-w-[220px] truncate rounded-full px-3 py-1 text-[13px]',
+                filter === c.id ? 'bg-brand-700 font-medium text-white' : 'bg-sage-100 text-slate-700 hover:bg-sage-200',
+              )}
+            >
+              {c.name}
+            </button>
+          ))}
+          {filter && <span className="text-[13px] text-slate-500">· 선택한 과제만 표시 (전체 합계는 '전체'에서)</span>}
+        </div>
+      )}
       {body}
     </div>
   );

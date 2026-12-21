@@ -1,16 +1,16 @@
 import type { ComponentType } from 'react';
 import { useApp } from '../store';
-import { CardsPage } from './cards/CardsPage';
+import { CalcPage } from './cards/CalcPage';
 import { SaveStatus } from './components/SaveStatus';
 import { navStore, useNav, type TabId } from './nav';
 import { DetailPage } from './pages/DetailPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PersonPanel } from './panels/PersonPanel';
-import { ProjectPanel } from './panels/ProjectPanel';
+import { NEW_PROJECT, ProjectPanel } from './panels/ProjectPanel';
 import { cx } from './util';
 
 const TABS = [
-  { id: 'calc', label: '계산기', Page: CardsPage },
+  { id: 'calc', label: '계산기', Page: CalcPage },
   { id: 'detail', label: '상세 결과', Page: DetailPage },
   { id: 'settings', label: '설정', Page: SettingsPage },
 ] as const satisfies readonly { id: TabId; label: string; Page: ComponentType }[];
@@ -25,46 +25,48 @@ export function App() {
   return (
     <div className="min-h-screen bg-sage-50 font-sans text-slate-900">
       {/* 상단 64px: 패널 위치(top-16)와 맞춤 */}
-      <header className="sticky top-0 z-30 grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-sage-200 bg-white/95 px-5 backdrop-blur">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white" aria-hidden>
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+      <header className="sticky top-0 z-30 h-16 border-b border-sage-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-full max-w-[1240px] items-center gap-4 px-5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white" aria-hidden>
+            <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="4" y="3" width="16" height="18" rx="2" />
               <path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M8 18h2M12 18h4" strokeLinecap="round" />
             </svg>
           </span>
-          <div className="min-w-0">
-            <h1 className="text-lg font-bold leading-tight">인건비 계산기</h1>
-            <p role="note" className="truncate text-xs text-slate-500">
-              입력한 데이터는 이 브라우저에만 저장되며 서버로 전송되지 않습니다 · {ready && <SaveStatus />}
-            </p>
-          </div>
-        </div>
-        <nav className="flex gap-1 rounded-full border border-sage-200 bg-sage-100 p-1" aria-label="화면">
-          {TABS.map((t) => (
+          <h1 className="shrink-0 text-lg font-bold">인건비 계산기</h1>
+          <nav className="flex shrink-0 gap-1 rounded-full border border-sage-200 bg-sage-100 p-1" aria-label="화면">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => navStore.getState().setTab(t.id)}
+                aria-current={tab === t.id ? 'page' : undefined}
+                className={cx('rounded-full px-4 py-1 text-sm font-semibold', tab === t.id ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white')}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+          <p role="note" className="min-w-0 truncate text-[13px] text-slate-500" title="입력한 데이터는 이 브라우저에만 저장되며 서버로 전송되지 않습니다">
+            데이터는 이 브라우저에만 저장됩니다{ready && <> · <SaveStatus /></>}
+          </p>
+          <div className="ml-auto flex shrink-0 gap-2">
             <button
-              key={t.id}
-              onClick={() => navStore.getState().setTab(t.id)}
-              aria-current={tab === t.id ? 'page' : undefined}
-              className={cx('rounded-full px-5 py-1.5 text-sm font-semibold', tab === t.id ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white')}
+              type="button"
+              disabled={!ready}
+              onClick={() => navStore.getState().openPanel({ kind: 'project', id: NEW_PROJECT })}
+              className="rounded-full border border-brand-700 bg-white px-4 py-1.5 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50"
             >
-              {t.label}
+              + 과제
             </button>
-          ))}
-        </nav>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={!ready}
-            onClick={() => navStore.getState().setAddPerson(true)}
-            className="flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
-          >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <circle cx="9" cy="8" r="3.5" />
-              <path d="M3 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M18 8v6M15 11h6" strokeLinecap="round" />
-            </svg>
-            연구원 추가
-          </button>
+            <button
+              type="button"
+              disabled={!ready}
+              onClick={() => navStore.getState().setAddPerson(true)}
+              className="rounded-full border border-brand-700 bg-brand-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
+            >
+              + 연구원
+            </button>
+          </div>
         </div>
       </header>
 

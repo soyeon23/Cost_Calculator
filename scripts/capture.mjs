@@ -4,6 +4,8 @@
 // 사용법 (먼저 다른 창에서 npm run build && npm run preview):
 //   node scripts/capture.mjs --sample                         예시 데이터 7명
 //   node scripts/capture.mjs --data data/private/company.json 앱 형식(Dataset) JSON
+//   node scripts/capture.mjs --empty                          빈 화면 (과제 0개)
+//   node scripts/capture.mjs --projects-only data/private/company.json   빈 화면 (과제만, 연구원 0명)
 // 옵션: --url http://localhost:4173  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
@@ -17,9 +19,11 @@ const opt = (name, def) => {
   return i >= 0 ? args[i + 1] : def;
 };
 const sample = args.includes('--sample');
-const dataFile = opt('data');
-if (!sample && !dataFile) {
-  console.error('사용법: node scripts/capture.mjs --sample | --data <앱 형식 JSON>');
+const empty = args.includes('--empty');
+const projectsOnly = opt('projects-only');
+const dataFile = opt('data') ?? projectsOnly;
+if (!sample && !empty && !dataFile) {
+  console.error('사용법: node scripts/capture.mjs --sample | --data <JSON> | --empty | --projects-only <JSON>');
   process.exit(1);
 }
 const url = opt('url', 'http://localhost:4173');
@@ -28,8 +32,13 @@ const chromePath =
   opt('chrome') ??
   ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 if (!chromePath) throw new Error('Chrome/Edge를 찾지 못함: --chrome 으로 경로 지정');
-const dataset = dataFile ? JSON.parse(readFileSync(dataFile, 'utf8')) : undefined;
-const tag = sample ? 'sample' : (dataFile.split(/[\\/]/).pop() ?? 'data').replace(/\.json$/, '');
+let dataset = dataFile ? JSON.parse(readFileSync(dataFile, 'utf8')) : undefined;
+if (projectsOnly) dataset = { ...dataset, persons: [], assignments: [], externalParticipations: [] };
+if (empty) {
+  const preset = JSON.parse(readFileSync(new URL('../src/rules/presets/default.json', import.meta.url), 'utf8'));
+  dataset = { version: 4, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [preset] };
+}
+const tag = sample ? 'sample' : empty ? 'empty-no-projects' : projectsOnly ? 'empty-no-persons' : (dataFile.split(/[\\/]/).pop() ?? 'data').replace(/\.json$/, '');
 mkdirSync(out, { recursive: true });
 
 const port = 9300 + Math.floor(Math.random() * 400);
@@ -93,18 +102,19 @@ try {
   const err = await ev(`document.querySelector('[role=alert]')?.innerText ?? ''`);
   if (err) console.log('불러오기 오류:', err);
   await click('계산기');
-  await shot('1-calc-default');
-  await click('모두 접기');
-  await shot('2-calc-collapsed');
-  console.log('접힌 카드 중 화면 안에 다 보이는 수:', await ev(`[...document.querySelectorAll('[data-testid^=card-]')].filter(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight}).length`));
-  await click('모두 펼치기');
-  await shot('3-calc-expanded-full', true);
-  await click('상세 결과');
-  await shot('4-detail-table');
-  await click('참여율 현황');
-  await shot('5-detail-heatmap');
-  await click('설정');
-  await shot('6-settings');
+  await shot('1-calc');
+  if (!empty && !projectsOnly) {
+    // 정상 인원까지 모두 펼친 전체 길이
+    await ev(`[...document.querySelectorAll('button')].find(b=>/^정상 \\d+명 더 보기$/.test(b.textContent.trim()))?.click()`);
+    await shot('2-calc-all', true);
+    await click('상세 결과');
+    await click('계상표');
+    await shot('3-detail-table');
+    await click('참여율 현황');
+    await shot('4-detail-heatmap');
+    await click('설정');
+    await shot('5-settings');
+  }
   ws.close();
 } finally {
   chrome.kill();
