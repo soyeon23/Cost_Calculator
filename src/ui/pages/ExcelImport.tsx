@@ -1,0 +1,148 @@
+/**
+ * 설정 › 백업·엑셀: 엑셀 가져오기 (양식 내려받기 → 채운 파일 불러오기 → 미리보기 → 덮어쓰기 확인).
+ * 파일은 브라우저 안에서만 읽는다. 검증에 실패하면 현재 데이터는 그대로 두고 시트·행·열·사유를 보여준다.
+ */
+import { useRef, useState } from 'react';
+import type { Dataset } from '../../domain/types';
+import type { ImportError, ImportPreview } from '../../io/excelImport';
+import { appStore, hasUserData } from '../../store';
+import { IMPORT_TEMPLATE_URL, readExcelImport } from '../fileActions';
+import { btn, cx } from '../util';
+
+type State =
+  | { kind: 'idle' }
+  | { kind: 'reading'; name: string }
+  | { kind: 'errors'; name: string; errors: ImportError[] }
+  | { kind: 'preview'; name: string; dataset: Dataset; preview: ImportPreview }
+  | { kind: 'done'; text: string };
+
+const counts = (d: Pick<Dataset, 'persons' | 'projects' | 'assignments' | 'externalParticipations'>) =>
+  `인력 ${d.persons.length}명 · 과제 ${d.projects.length}개 · 배정 ${d.assignments.length}건 · 외부 과제 ${d.externalParticipations.length}건`;
+
+export function ExcelImport() {
+  const [state, setState] = useState<State>({ kind: 'idle' });
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const read = async (file: File) => {
+    setState({ kind: 'reading', name: file.name });
+    try {
+      const r = await readExcelImport(file);
+      setState(r.ok ? { kind: 'preview', name: file.name, dataset: r.dataset, preview: r.preview } : { kind: 'errors', name: file.name, errors: r.errors });
+    } catch {
+      setState({ kind: 'errors', name: file.name, errors: [{ sheet: '(파일)', reason: '파일을 읽지 못함' }] });
+    }
+  };
+
+  const apply = () => {
+    if (state.kind !== 'preview') return;
+    const cur = appStore.getState().dataset;
+    const ok = window.confirm(
+      `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
+    );
+    if (!ok) return;
+    appStore.getState().replaceDataset(state.dataset);
+    setState({ kind: 'done', text: `불러옴: ${state.name} (${counts(state.dataset)})` });
+  };
+
+  return (
+    <div className="space-y-1.5 border-t border-sage-200 pt-2" aria-label="엑셀 가져오기">
+      <div className="flex flex-wrap items-center gap-2">
+        <a className={cx(btn.base, btn.secondary)} href={IMPORT_TEMPLATE_URL} download="import-template.xlsx">
+          양식 내려받기
+        </a>
+        <button className={cx(btn.base, btn.secondary)} disabled={state.kind === 'reading'} onClick={() => fileRef.current?.click()}>
+          {state.kind === 'reading' ? '읽는 중…' : '엑셀 불러오기'}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          aria-label="엑셀 파일 선택"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void read(f);
+          }}
+        />
+      </div>
+      <p className="text-[13px] text-slate-600" role="note">
+        파일은 이 브라우저 안에서만 읽히며 서버로 전송되지 않습니다. 사용 후 모든 데이터 삭제를 권장합니다
+      </p>
+      <ul className="list-disc pl-5 text-xs text-slate-500">
+        <li>양식: 인력 · 급여 · 과제 · 배정 · 휴직 · 외부참여 시트, 이름과 과제번호로 연결 (머리글에 마우스를 올리면 형식)</li>
+        <li>급여 시트는 비워도 됨: 급여가 없는 인원은 인건비 0원, 참여율 점검 전용</li>
+      </ul>
+
+      {state.kind === 'errors' && (
+        <div role="alert" className="space-y-1 rounded border border-red-300 bg-red-50 px-2 py-1.5 text-[13px] text-red-900">
+          <p className="font-medium">
+            '{state.name}'을(를) 불러오지 못함 · 현재 데이터는 그대로 · 오류 {state.errors.length}건
+          </p>
+          <div className="max-h-64 overflow-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="text-red-800">
+                  <th className="pr-2 font-medium">시트</th>
+                  <th className="pr-2 font-medium">행</th>
+                  <th className="pr-2 font-medium">열</th>
+                  <th className="font-medium">사유</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.errors.map((e, i) => (
+                  <tr key={i} className="align-top">
+                    <td className="pr-2 whitespace-nowrap">{e.sheet}</td>
+                    <td className="num pr-2">{e.row ?? ''}</td>
+                    <td className="pr-2 whitespace-nowrap">{e.col ?? ''}</td>
+                    <td>{e.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {state.kind === 'preview' && (
+        <div role="status" aria-label="불러오기 미리보기" className="space-y-1.5 rounded border border-brand-200 bg-brand-50 px-3 py-2 text-[13px] text-slate-800">
+          <p className="font-medium">미리보기: {state.name} (아직 반영 안 됨)</p>
+          <dl className="num grid grid-cols-[9rem_1fr] gap-y-0.5">
+            <dt className="text-slate-600">인력</dt>
+            <dd data-testid="preview-persons">{state.preview.persons}명</dd>
+            <dt className="text-slate-600">과제</dt>
+            <dd data-testid="preview-projects">{state.preview.projects}개</dd>
+            <dt className="text-slate-600">배정</dt>
+            <dd data-testid="preview-assignments">{state.preview.assignments}건</dd>
+            <dt className="text-slate-600">급여 미입력 인원</dt>
+            <dd data-testid="preview-nosalary" className={cx(state.preview.noSalaryPersons > 0 && 'font-medium text-orange-800')}>
+              {state.preview.noSalaryPersons}명{state.preview.noSalaryPersons > 0 && ' (참여율 점검 전용, 인건비 0원)'}
+            </dd>
+            <dt className="text-slate-600">휴직 · 외부 과제</dt>
+            <dd>
+              {state.preview.leaves}건 · {state.preview.externals}건
+            </dd>
+            <dt className="text-slate-600">급여 이력</dt>
+            <dd>
+              {state.preview.salaryRecords}건{state.preview.estimatedPersons > 0 && ` · 4대보험·퇴직충당금 추정 ${state.preview.estimatedPersons}명`}
+            </dd>
+          </dl>
+          <div className="flex gap-2 pt-1">
+            <button className={cx(btn.base, btn.primary)} onClick={apply}>
+              불러오기
+            </button>
+            <button className={cx(btn.base, btn.secondary)} onClick={() => setState({ kind: 'idle' })}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+
+      {state.kind === 'done' && (
+        <p role="status" className="rounded border border-sage-200 bg-sage-50 px-2 py-1.5 text-[13px] text-slate-700">
+          {state.text}
+        </p>
+      )}
+    </div>
+  );
+}

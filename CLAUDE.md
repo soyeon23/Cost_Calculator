@@ -17,7 +17,7 @@
 - 상태관리: Zustand
 - 로컬 저장: IndexedDB (idb 라이브러리)
 - 스키마 검증: Zod (가져오기 JSON 검증에 필수)
-- 엑셀 출력: SheetJS(xlsx 0.20.3, 공식 배포 파일 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz 를 설치 시점에만 받아 번들, package-lock에 주소·무결성 고정) — 브라우저에서 파일 생성. '엑셀 내려받기'를 누를 때만 같은 출처의 별도 파일로 불러옴(동적 import). 실행 중 외부 통신 없음. 앱은 엑셀을 쓰기만 하고 읽지 않음(읽기는 테스트에서만, D29)
+- 엑셀 출력: SheetJS(xlsx 0.20.3, 공식 배포 파일 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz 를 설치 시점에만 받아 번들, package-lock에 주소·무결성 고정) — 브라우저에서 파일 생성. '엑셀 내려받기'를 누를 때만 같은 출처의 별도 파일로 불러옴(동적 import). 실행 중 외부 통신 없음. 엑셀 가져오기(D32)에서는 사용자가 고른 파일을 브라우저 안에서만 읽음
 - UI: Tailwind CSS, Pretendard(npm `pretendard` 로컬 번들, 동적 서브셋 — CDN 금지) + 시스템 폰트 대체, 숫자는 tabular-nums
 - 테스트: Vitest (계산 엔진 단위 테스트), 화면 테스트는 jsdom + Testing Library (개발용만, 빌드 결과물에 포함 안 됨), Playwright (주요 화면 E2E, 선택)
 - 배포: 정적 호스팅 (GitHub Pages / Cloudflare Pages / Vercel 중 택1)
@@ -38,7 +38,7 @@ src/
   rules/presets/   # 규정 프리셋 JSON
   store/           # Zustand + IndexedDB 영속화
   sample/          # 예시 데이터 (가상 인력·과제)
-  io/              # JSON 백업(backup.ts), 엑셀 시트 구성(excel.ts, 순수 함수), 파일 이름·내려받기
+  io/              # 엑셀 가져오기(excelImport.ts, 양식 정의 importTemplate.json), JSON 백업(backup.ts), 엑셀 시트 구성(excel.ts, 순수 함수), 파일 이름·내려받기
   ui/
     cards/         # 계산기 화면 (카드형, ui-cards 브랜치) + 카드용 순수 함수(model.ts)
     calculator/    # 배정 팝오버 + 화면용 순수 함수(model.ts)
@@ -247,6 +247,8 @@ interface ExternalParticipation {
    - 검증 목록: 수준·코드·인력·과제로 거르기. 항목을 누르면 계산기의 해당 칸·행으로 이동해 강조, 인력·과제 정보가 원인이면 패널도 엶.
 3. **설정**: 자동저장 on/off(끌 때 확인창: 취소 · 끄기 · 'JSON 백업 후 끄기'), 급여 표시(인력 상세 급여를 처음부터 표시, 저장하지 않음), 예시 데이터 불러오기, 모든 데이터 삭제, 기본 프리셋 수치(읽기 전용, 확인 필요 문구), 백업·엑셀.
    - 'JSON 백업 내려받기': `rnd-cost-backup-YYYYMMDD-HHmm.json` (현재 데이터 그대로, 최신 버전).
+   - '양식 내려받기'(`public/templates/import-template.xlsx`, `node scripts/make-import-template.mjs`로 생성) · '엑셀 불러오기': 시트 인력·급여·과제·배정·휴직·외부참여, 이름·과제번호로 연결(같은 이름 둘 이상이면 오류). 실패 시 기존 데이터 유지 + 시트·행·열·사유 표, 성공 시 미리보기(인력·과제·배정·급여 미입력 수) → 덮어쓰기 확인. 옆에 '파일은 이 브라우저 안에서만 읽히며 서버로 전송되지 않습니다. 사용 후 모든 데이터 삭제를 권장합니다' (D32).
+   - 급여 미입력(급여 이력 없음) 인원: 계산기에서 '급여 미입력: 참여율 점검 전용' 안내, 인건비 0원, 그 인원의 NO_SALARY는 상태·확인 필요에서 제외. 엔진 결과·상세 결과·엑셀은 그대로 오류 (D33).
    - 'JSON 불러오기': Zod 검증 + 참조 검사. 실패하면 기존 데이터는 그대로 두고 한국어 오류 목록 표시. 성공하면 '현재 데이터를 덮어씁니다' 확인창(현재·불러올 건수) 후 반영. 이전 버전은 자동 변환하고 안내.
 - **엑셀 파일** (`rnd-cost-YYYYMMDD-HHmm.xlsx`, 미완성이면 `…_미완성.xlsx`): 시트 4개, 금액은 숫자(`#,##0`), 모두 엔진 값 그대로(다시 계산하지 않음).
   - 계상표: 과제 → 연차 → 인원 행, 연차 소계·과제 합계·전체 합계. '구분' 열로 행 종류 구분, 비고에 계상 제외 개월 수.

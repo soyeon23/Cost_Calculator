@@ -95,6 +95,12 @@ export function CalcPage() {
   return (
     <div className="mx-auto max-w-[1200px] space-y-4">
       <SummaryCards r={r} sum={sum} hasAssignments={dataset.assignments.length > 0} onCheck={showCheck} />
+      {sum.rateOnlyPersons > 0 && (
+        <p role="note" data-testid="rate-only-note" className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-[13px] text-orange-900">
+          <span className="font-semibold">급여 미입력: 참여율 점검 전용</span> · {sum.rateOnlyPersons}명은 급여가 없어 인건비 0원 · 참여율·과제 수 규정 점검은 그대로 · 이
+          인원의 '급여 없음' 오류는 목록에서 제외 (상세 결과·엑셀에는 오류로 남음) · 급여는 인력 상세에서 입력
+        </p>
+      )}
 
       {dataset.projects.length === 0 ? (
         <Empty
@@ -257,7 +263,12 @@ function SummaryCards(props: { r: CostReport; sum: ReturnType<typeof summarize>;
             현금 {fmtNum(r.total.cash)} · 현물 {fmtNum(r.total.inKind)}
           </span>
           {' · '}
-          {!r.isComplete ? (
+          {!r.isComplete && errorPeople === 0 && sum.rateOnlyPersons > 0 && sum.projectErrors === 0 ? (
+            // 엔진 오류가 모두 급여 미입력 인원의 '급여 없음'뿐: 확정이 아니라 참여율 점검 전용
+            <span className="font-medium text-orange-700" data-testid="completeness">
+              참여율 점검 전용
+            </span>
+          ) : !r.isComplete ? (
             <span className="font-medium text-red-700" data-testid="completeness">
               미완성 · 오류 {errorPeople > 0 ? `${errorPeople}명` : `${r.errorCount}건`}
             </span>

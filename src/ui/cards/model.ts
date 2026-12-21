@@ -125,22 +125,38 @@ export interface PersonStatus {
   /** 마우스를 올리면 보이는 전체 목록 */
   title: string;
   reasons: Reason[];
+  /** 급여 이력이 없는 인원: 참여율 점검 전용 (급여 없음 오류는 사유에서 뺌) */
+  rateOnly?: boolean;
+  /** 펼친 행의 안내 (사유가 없을 때) */
+  note?: string;
 }
+
+/**
+ * 급여 미입력 = 참여율 점검 전용. 급여 이력이 하나도 없는 인원은 엔진이 모든 달을 '급여 없음'으로 계상에서 빼므로
+ * 인건비는 0원이고, 계산기 화면에서는 그 '급여 없음' 오류를 문제 사유로 세지 않는다 (엔진 결과는 그대로, D33).
+ */
+export const isRateOnly = (p: Person) => p.salaryHistory.length === 0;
+const RATE_ONLY_TEXT = '급여 미입력 · 참여율 점검 전용';
+const RATE_ONLY_NOTE = '급여가 없어 인건비는 0원이에요. 참여율 규정만 점검했어요. 금액을 보려면 인력 상세에서 급여를 입력하세요.';
 
 /** 사람의 오류·경고(엔진 결과)를 사유 문장으로. 오류 > 경고, 같은 수준 안에서는 ORDER 순 */
 export function personStatus(d: Dataset, r: CostReport, person: Person, s: RateSummary): PersonStatus {
-  const issues = r.issues.filter((i) => i.personId === person.id && i.level !== 'info');
+  const rateOnly = isRateOnly(person);
+  const issues = r.issues.filter((i) => i.personId === person.id && i.level !== 'info' && !(rateOnly && i.code === 'NO_SALARY'));
   const levelOf = (code: IssueCode): 'error' | 'warning' => (issues.some((i) => i.code === code && i.level === 'error') ? 'error' : 'warning');
   const codes = [...new Set(issues.map((i) => i.code))].sort((a, b) =>
     levelOf(a) === levelOf(b) ? reasonRank(a) - reasonRank(b) : levelOf(a) === 'error' ? -1 : 1,
   );
   const reasons = codes.map((code) => reasonFor(d, r, person, s, code, levelOf(code), issues));
-  if (reasons.length === 0) return { text: '정상', title: '오류·경고 없음', reasons };
+  const extra = rateOnly ? { rateOnly, note: RATE_ONLY_NOTE } : {};
+  if (reasons.length === 0)
+    return rateOnly ? { text: RATE_ONLY_TEXT, title: `오류·경고 없음 · ${RATE_ONLY_TEXT} (인건비 0원)`, reasons, ...extra } : { text: '정상', title: '오류·경고 없음', reasons };
   return {
     level: reasons[0]!.level,
     text: reasons[0]!.text + (reasons.length > 1 ? ` 외 ${reasons.length - 1}건` : ''),
-    title: reasons.map((x) => `${x.level === 'error' ? '오류' : '경고'} · ${x.text}`).join('\n'),
+    title: [...reasons.map((x) => `${x.level === 'error' ? '오류' : '경고'} · ${x.text}`), ...(rateOnly ? [RATE_ONLY_TEXT] : [])].join('\n'),
     reasons,
+    ...extra,
   };
 }
 
@@ -248,20 +264,28 @@ export interface Summary {
   warningPersons: number;
   /** 사람이 아닌 과제 단위 경고·오류(인건비 한도·현금 비율) 건수 */
   projectWarnings: number;
+  /** 급여 미입력(참여율 점검 전용) 참여 인원 수 */
+  rateOnlyPersons: number;
+  /** 사람이 아닌 대상의 오류 건수 */
+  projectErrors: number;
   /** 과제별 전체 기간 인건비 (엔진 값), 금액 큰 순 */
   projects: { projectId: string; name: string; total: number }[];
 }
 
 export function summarize(d: Dataset, r: CostReport): Summary {
   const worst = new Map<string, 'error' | 'warning'>();
+  const rateOnly = new Set(d.persons.filter(isRateOnly).map((p) => p.id));
   for (const i of r.issues) {
     if (!i.personId || i.level === 'info') continue;
+    if (i.code === 'NO_SALARY' && rateOnly.has(i.personId)) continue;
     if (i.level === 'error' || !worst.has(i.personId)) worst.set(i.personId, i.level);
   }
   return {
     errorPersons: [...worst.values()].filter((x) => x === 'error').length,
     warningPersons: [...worst.values()].filter((x) => x === 'warning').length,
     projectWarnings: r.issues.filter((i) => !i.personId && i.level !== 'info').length,
+    rateOnlyPersons: d.persons.filter((p) => rateOnly.has(p.id) && !isIdle(d, p.id)).length,
+    projectErrors: r.issues.filter((i) => !i.personId && i.level === 'error').length,
     projects: d.projects
       .map((p) => ({ projectId: p.id, name: p.name || '(과제명 없음)', total: r.projects.find((x) => x.projectId === p.id)?.total.total ?? 0 }))
       .sort((a, b) => b.total - a.total),

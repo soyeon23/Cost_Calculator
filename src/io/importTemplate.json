@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "guide": "1행 머리글(바꾸지 마세요) · 2행 입력 예시(가상, 그대로 두면 건너뜀) · 3행부터 입력 · * 필수",
+  "sheets": [
+    {
+      "name": "인력",
+      "required": true,
+      "columns": [
+        { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 다른 시트와 이 이름으로 연결됩니다. 같은 이름이 둘 이상이면 오류 (동명이인은 '홍길동A'처럼 구분)" },
+        { "key": "position", "header": "직급", "type": "text", "note": "선택" },
+        { "key": "hireDate", "header": "입사일", "type": "hireDate", "required": true, "note": "필수. YYYY-MM-DD 또는 YYYY-MM (월만 쓰면 1일). 엑셀이 날짜로 바꿔도 인식" },
+        { "key": "resignDate", "header": "퇴사일", "type": "resignDate", "note": "선택. YYYY-MM-DD 또는 YYYY-MM (월만 쓰면 말일). 퇴사월까지 계상" },
+        { "key": "hireType", "header": "고용구분", "type": "enum", "values": { "기존": "existing", "신규": "new" }, "default": "기존", "note": "기존(현물) / 신규(현금). 비우면 기존" }
+      ],
+      "example": ["김가상", "책임연구원", "2020-03-02", "", "기존"]
+    },
+    {
+      "name": "급여",
+      "required": false,
+      "columns": [
+        { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 인력 시트의 이름" },
+        { "key": "effectiveFrom", "header": "적용 시작월", "type": "ym", "required": true, "note": "필수. YYYY-MM. 이 달부터 다음 이력 전까지 적용 (연중 인상은 행 추가)" },
+        { "key": "baseSalary", "header": "기본급", "type": "won", "required": true, "note": "필수. 연간 금액, 원 단위 정수 (쉼표 가능)" },
+        { "key": "allowances", "header": "수당", "type": "won", "note": "연간, 원. 비우면 0" },
+        { "key": "bonus", "header": "상여", "type": "won", "note": "연간, 원. 비우면 0" },
+        { "key": "insuranceEmployer", "header": "4대보험", "type": "won", "note": "기관부담분 연간, 원. 비우면 (기본급+수당+상여) × 프리셋 요율로 추정하고 '추정' 표시" },
+        { "key": "severanceReserve", "header": "퇴직충당금", "type": "won", "note": "연간, 원. 비우면 (기본급+수당+상여) ÷ 12로 추정하고 '추정' 표시" },
+        { "key": "incAllowances", "header": "수당 포함", "type": "yn", "default": "Y", "note": "계상 단가에 포함 Y/N. 비우면 Y" },
+        { "key": "incBonus", "header": "상여 포함", "type": "yn", "default": "Y", "note": "Y/N. 비우면 Y" },
+        { "key": "incInsurance", "header": "4대보험 포함", "type": "yn", "default": "Y", "note": "Y/N. 비우면 Y" },
+        { "key": "incSeverance", "header": "퇴직충당금 포함", "type": "yn", "default": "Y", "note": "Y/N. 비우면 Y" }
+      ],
+      "example": ["김가상", "2026-01", "60,000,000", "2,400,000", "6,000,000", "", "", "Y", "Y", "Y", "Y"]
+    },
+    {
+      "name": "과제",
+      "required": true,
+      "columns": [
+        { "key": "code", "header": "과제번호", "type": "text", "required": true, "note": "필수. 배정 시트와 이 번호로 연결. 연차마다 한 행 (같은 과제번호를 여러 행)" },
+        { "key": "name", "header": "과제명", "type": "text", "requiredOnFirst": true, "note": "필수(과제의 첫 행). 같은 과제번호의 다음 행은 비워도 됨 (쓰면 첫 행과 같아야 함). 유형·3책5공·전담기관·현금 비율·전체 기간 한도도 같음" },
+        { "key": "projectType", "header": "유형", "type": "enum", "values": { "R&D": "rnd", "바우처": "voucher", "기타": "other" }, "default": "R&D", "note": "R&D / 바우처 / 기타. 비우면 R&D" },
+        { "key": "countsTowardLimit", "header": "3책5공 산입", "type": "yn", "default": "Y", "note": "동시수행·책임자 과제 수에 산입 Y/N. 비우면 Y" },
+        { "key": "year", "header": "연차", "type": "int", "required": true, "note": "필수. 1, 2, 3 … (정수)" },
+        { "key": "start", "header": "시작월", "type": "ym", "required": true, "note": "필수. 이 연차의 시작월 YYYY-MM" },
+        { "key": "end", "header": "종료월", "type": "ym", "required": true, "note": "필수. 이 연차의 종료월 YYYY-MM" },
+        { "key": "capByYear", "header": "연차별 한도", "type": "won", "note": "선택. 이 연차의 인건비 한도(원). 비우면 '한도 미입력' 참고 알림" },
+        { "key": "agency", "header": "전담기관", "type": "text", "note": "선택. 같은 과제번호의 행은 같은 값" },
+        { "key": "cashRatioMin", "header": "현금 비율 최소(%)", "type": "percent", "note": "선택. 0~100, 소수 둘째 자리까지. 과제 전체 기간 기준" },
+        { "key": "capTotal", "header": "전체 기간 한도", "type": "won", "note": "선택. 과제 전체 기간 인건비 한도(원)" }
+      ],
+      "example": ["RS-0000-00000001", "가상 과제", "R&D", "Y", "1", "2026-04", "2026-12", "300,000,000", "가상 전담기관", "10", ""]
+    },
+    {
+      "name": "배정",
+      "required": false,
+      "columns": [
+        { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 인력 시트의 이름" },
+        { "key": "code", "header": "과제번호", "type": "text", "required": true, "note": "필수. 과제 시트의 과제번호" },
+        { "key": "rate", "header": "참여율", "type": "percent", "required": true, "note": "필수. % 숫자 0~100, 소수 둘째 자리까지 (예: 33.33). 30%처럼 백분율 서식도 가능" },
+        { "key": "start", "header": "시작월", "type": "ym", "note": "YYYY-MM. 비우면 과제 시작월" },
+        { "key": "end", "header": "종료월", "type": "ym", "note": "YYYY-MM. 비우면 과제 종료월" },
+        { "key": "role", "header": "역할", "type": "enum", "values": { "참여": "member", "책임": "PI" }, "default": "참여", "note": "참여 / 책임. 비우면 참여" },
+        { "key": "fundType", "header": "재원", "type": "enum", "values": { "자동": "", "현금": "cash", "현물": "inKind" }, "default": "자동", "note": "자동 / 현금 / 현물. 자동 = 고용구분 기준 (기존 현물, 신규 현금)" }
+      ],
+      "example": ["김가상", "RS-0000-00000001", "30", "2026-04", "2026-12", "책임", "자동"]
+    },
+    {
+      "name": "휴직",
+      "required": false,
+      "columns": [
+        { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 인력 시트의 이름" },
+        { "key": "start", "header": "시작월", "type": "ym", "required": true, "note": "필수. YYYY-MM. 휴직에 걸친 달은 계상 제외" },
+        { "key": "end", "header": "종료월", "type": "ym", "required": true, "note": "필수. YYYY-MM" },
+        { "key": "type", "header": "유형", "type": "enum", "values": { "육아휴직": "육아휴직", "병가": "병가", "기타": "기타" }, "default": "기타", "note": "육아휴직 / 병가 / 기타. 비우면 기타" }
+      ],
+      "example": ["김가상", "2026-08", "2026-09", "병가"]
+    },
+    {
+      "name": "외부참여",
+      "required": false,
+      "columns": [
+        { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 인력 시트의 이름. 다른 기관 과제 (금액 계산 없음, 참여율·과제 수 점검에만 사용)" },
+        { "key": "title", "header": "과제명", "type": "text", "required": true, "note": "필수" },
+        { "key": "organization", "header": "수행기관", "type": "text", "note": "선택" },
+        { "key": "role", "header": "역할", "type": "enum", "values": { "참여": "member", "책임": "PI" }, "default": "참여", "note": "참여 / 책임. 비우면 참여" },
+        { "key": "start", "header": "시작월", "type": "ym", "required": true, "note": "필수. YYYY-MM" },
+        { "key": "end", "header": "종료월", "type": "ym", "required": true, "note": "필수. YYYY-MM" },
+        { "key": "rate", "header": "참여율", "type": "percent", "required": true, "note": "필수. % 숫자 0~100, 소수 둘째 자리까지" }
+      ],
+      "example": ["김가상", "가상 외부 과제", "가상대학교", "참여", "2026-04", "2026-12", "10"]
+    }
+  ]
+}

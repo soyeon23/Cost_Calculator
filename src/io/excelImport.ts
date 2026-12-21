@@ -1,0 +1,502 @@
+/**
+ * 엑셀 가져오기 (순수 함수). 가져오기 양식(importTemplate.json)으로 채운 통합문서를 앱 데이터(Dataset)로 바꾼다.
+ * - 파일은 브라우저 안에서만 읽는다 (호출하는 쪽이 SheetJS로 읽은 WorkBook을 넘김, 전송 없음).
+ * - 시트 사이는 '이름'(인력)과 '과제번호'(과제)로 연결한다.
+ * - 오류는 모두 모아 '시트 · 행 · 열 · 사유'로 돌려준다. 하나라도 있으면 데이터를 만들지 않는다.
+ */
+import type { WorkBook, WorkSheet } from 'xlsx';
+import type {
+  Assignment,
+  Dataset,
+  EstimatedField,
+  ExternalParticipation,
+  Leave,
+  Person,
+  Project,
+  SalaryRecord,
+} from '../domain/types';
+import { applyEstimates } from '../engine/estimate';
+import { DEFAULT_PRESET } from '../rules';
+import { parseBackupValue } from './backup';
+import spec from './importTemplate.json';
+
+type XLSXModule = typeof import('xlsx');
+
+export interface ImportError {
+  sheet: string;
+  /** 엑셀 행 번호 (1행 = 머리글) */
+  row?: number;
+  /** 열 머리글 */
+  col?: string;
+  reason: string;
+}
+export interface ImportPreview {
+  persons: number;
+  projects: number;
+  assignments: number;
+  leaves: number;
+  externals: number;
+  salaryRecords: number;
+  /** 급여 이력이 하나도 없는 인원 (참여율 점검 전용) */
+  noSalaryPersons: number;
+  /** 4대보험·퇴직충당금을 추정한 인원 */
+  estimatedPersons: number;
+}
+export type ImportResult = { ok: true; dataset: Dataset; preview: ImportPreview } | { ok: false; errors: ImportError[] };
+
+export interface ColumnSpec {
+  key: string;
+  header: string;
+  type: 'text' | 'ym' | 'hireDate' | 'resignDate' | 'won' | 'percent' | 'int' | 'yn' | 'enum';
+  required?: boolean;
+  /** 과제 시트: 같은 과제번호의 첫 행에서만 필수 (다음 행은 비우면 첫 행 값) */
+  requiredOnFirst?: boolean;
+  note: string;
+  default?: string;
+  values?: Record<string, string>;
+}
+export interface SheetSpec {
+  name: string;
+  required: boolean;
+  columns: ColumnSpec[];
+  example: string[];
+}
+export const IMPORT_TEMPLATE = spec as { version: number; guide: string; sheets: SheetSpec[] };
+
+const MAX_ROWS = 5000;
+const MAX_ERRORS = 200;
+
+// ───────── 칸 값 읽기 ─────────
+
+type Cell = { t?: string; v?: unknown; w?: string; z?: unknown } | undefined;
+type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string } | { ok: true; value: undefined; empty: true };
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const isEmptyCell = (c: Cell) => c === undefined || c.v === undefined || c.v === null || (typeof c.v === 'string' && c.v.trim() === '');
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+/** 엑셀 날짜 칸이면 {y, m, d} */
+function excelDate(X: XLSXModule, c: Cell): { y: number; m: number; d: number } | undefined {
+  if (!c) return undefined;
+  if (c.t === 'd' && c.v instanceof Date) return { y: c.v.getFullYear(), m: c.v.getMonth() + 1, d: c.v.getDate() };
+  if (c.t === 'n' && typeof c.v === 'number' && typeof c.z === 'string' && X.SSF.is_date(c.z)) {
+    const p = X.SSF.parse_date_code(c.v);
+    if (p) return { y: p.y, m: p.m, d: p.d };
+  }
+  return undefined;
+}
+const text = (c: Cell) => (c === undefined || c.v === undefined || c.v === null ? '' : String(c.v).trim());
+
+function parseYm(X: XLSXModule, c: Cell): Parsed<string> {
+  const dt = excelDate(X, c);
+  if (dt) return { ok: true, value: `${dt.y}-${pad2(dt.m)}` };
+  const s = text(c);
+  const m = /^(\d{4})[-./](\d{1,2})\.?$/.exec(s) ?? /^(\d{4})(\d{2})$/.exec(s);
+  if (!m) return { ok: false, reason: `연월 형식이 아님 ('${s}', YYYY-MM으로 입력)` };
+  const mm = Number(m[2]);
+  if (mm < 1 || mm > 12) return { ok: false, reason: `없는 달 ('${s}')` };
+  return { ok: true, value: `${m[1]}-${pad2(mm)}` };
+}
+
+/** 입사일(월만 → 1일) · 퇴사일(월만 → 말일) */
+function parseDay(X: XLSXModule, c: Cell, monthOnly: 'first' | 'last'): Parsed<string> {
+  const dt = excelDate(X, c);
+  if (dt) return { ok: true, value: `${dt.y}-${pad2(dt.m)}-${pad2(dt.d)}` };
+  const s = text(c);
+  const full = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})\.?$/.exec(s);
+  if (full) {
+    const [y, m, d] = [Number(full[1]), Number(full[2]), Number(full[3])];
+    if (m < 1 || m > 12 || d < 1 || d > daysIn(y, m)) return { ok: false, reason: `없는 날짜 ('${s}')` };
+    return { ok: true, value: `${y}-${pad2(m)}-${pad2(d)}` };
+  }
+  const ym = parseYm(X, c);
+  if (!ym.ok) return { ok: false, reason: `날짜 형식이 아님 ('${s}', YYYY-MM-DD 또는 YYYY-MM으로 입력)` };
+  const [y, m] = ym.value!.split('-').map(Number) as [number, number];
+  return { ok: true, value: `${ym.value}-${monthOnly === 'first' ? '01' : pad2(daysIn(y, m))}` };
+}
+
+function parseNumber(c: Cell): number | undefined {
+  if (c?.t === 'n' && typeof c.v === 'number') return c.v;
+  const s = text(c).replace(/[,\s원]/g, '');
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return undefined;
+  return Number(s);
+}
+
+function parseWon(c: Cell): Parsed<number> {
+  const n = parseNumber(c);
+  if (n === undefined) return { ok: false, reason: `금액이 숫자가 아님 ('${text(c)}')` };
+  if (!Number.isInteger(n)) return { ok: false, reason: `금액은 원 단위 정수 ('${text(c)}')` };
+  if (n < 0) return { ok: false, reason: '금액은 0 이상' };
+  if (!Number.isSafeInteger(n)) return { ok: false, reason: '금액이 너무 큼' };
+  return { ok: true, value: n };
+}
+
+/** 퍼센트: 0~100, 소수 둘째 자리까지. 30% 백분율 서식(0.3)과 '30%' 글자도 받음 */
+function parsePercent(c: Cell): Parsed<number> {
+  const s = text(c);
+  let n: number | undefined;
+  if (c?.t === 'n' && typeof c.v === 'number') n = typeof c.z === 'string' && c.z.includes('%') ? c.v * 100 : c.v;
+  else if (/%$/.test(s)) n = parseNumber({ v: s.slice(0, -1) });
+  else n = parseNumber(c);
+  if (n === undefined) return { ok: false, reason: `숫자가 아님 ('${s}')` };
+  const rounded = Math.round(n * 100) / 100;
+  if (Math.abs(rounded - n) > 1e-9) return { ok: false, reason: `소수 둘째 자리까지만 입력 ('${s}')` };
+  if (rounded < 0 || rounded > 100) return { ok: false, reason: `0~100 범위 밖 (${rounded})` };
+  return { ok: true, value: rounded };
+}
+
+const YN: Record<string, boolean> = { Y: true, N: false, 예: true, 아니오: false, O: true, X: false, TRUE: true, FALSE: false, '1': true, '0': false };
+function parseYn(c: Cell): Parsed<boolean> {
+  if (c?.t === 'b') return { ok: true, value: Boolean(c.v) };
+  const v = YN[text(c).toUpperCase()];
+  return v === undefined ? { ok: false, reason: `Y 또는 N으로 입력 ('${text(c)}')` } : { ok: true, value: v };
+}
+
+function parseCell(X: XLSXModule, col: ColumnSpec, c: Cell): Parsed<unknown> {
+  const empty = isEmptyCell(c);
+  if (empty && col.default === undefined) return col.required ? { ok: false, reason: '필수 칸이 비어 있음' } : { ok: true, value: undefined, empty: true };
+  const cell: Cell = empty ? { t: 's', v: col.default } : c;
+  switch (col.type) {
+    case 'text':
+      return { ok: true, value: text(cell) };
+    case 'ym':
+      return parseYm(X, cell);
+    case 'hireDate':
+      return parseDay(X, cell, 'first');
+    case 'resignDate':
+      return parseDay(X, cell, 'last');
+    case 'won':
+      return parseWon(cell);
+    case 'percent':
+      return parsePercent(cell);
+    case 'int': {
+      const n = parseNumber(cell);
+      return n !== undefined && Number.isInteger(n) && n >= 1 ? { ok: true, value: n } : { ok: false, reason: `1 이상의 정수 ('${text(cell)}')` };
+    }
+    case 'yn':
+      return parseYn(cell);
+    case 'enum': {
+      const s = text(cell);
+      const values = col.values ?? {};
+      const found = Object.entries(values).find(([label, code]) => label === s || (code !== '' && code === s));
+      return found ? { ok: true, value: found[1] } : { ok: false, reason: `${Object.keys(values).join(' / ')} 중 하나 ('${s}')` };
+    }
+  }
+}
+
+// ───────── 시트 읽기 ─────────
+
+interface RowData {
+  row: number;
+  values: Record<string, unknown>;
+  /** 비어 있던 칸 (기본값이 들어갔어도 표시) */
+  blank: Set<string>;
+}
+
+const normHeader = (s: string) => s.replace(/\*/g, '').replace(/\s+/g, '').trim();
+
+function readSheet(X: XLSXModule, ws: WorkSheet, sheet: SheetSpec, errors: ImportError[]): RowData[] {
+  const ref = ws['!ref'];
+  if (!ref) return [];
+  const range = X.utils.decode_range(ref);
+  const at = (r: number, c: number): Cell => ws[X.utils.encode_cell({ r, c })] as Cell;
+
+  // 머리글(1행) → 열 번호
+  const colIndex = new Map<string, number>();
+  for (let c = range.s.c; c <= range.e.c; c++) {
+    const h = normHeader(text(at(0, c)));
+    if (h) colIndex.set(h, c);
+  }
+  const missing = sheet.columns.filter((col) => !colIndex.has(normHeader(col.header)));
+  for (const col of missing.filter((x) => x.required)) errors.push({ sheet: sheet.name, row: 1, col: col.header, reason: '머리글에 이 열이 없음 (양식의 머리글을 바꾸지 마세요)' });
+  if (missing.some((x) => x.required)) return [];
+  const cellOf = (r: number, col: ColumnSpec): Cell => {
+    const c = colIndex.get(normHeader(col.header));
+    return c === undefined ? undefined : at(r, c);
+  };
+
+  if (range.e.r > MAX_ROWS) {
+    errors.push({ sheet: sheet.name, reason: `행이 너무 많음 (최대 ${MAX_ROWS}행)` });
+    return [];
+  }
+  const out: RowData[] = [];
+  for (let r = 1; r <= range.e.r; r++) {
+    const cells = sheet.columns.map((col) => cellOf(r, col));
+    if (cells.every(isEmptyCell)) continue;
+    // 2행이 양식의 입력 예시와 같으면 건너뜀
+    if (r === 1 && sheet.columns.every((col, i) => text(cells[i]).replace(/,/g, '') === (sheet.example[i] ?? '').replace(/,/g, ''))) continue;
+    const values: Record<string, unknown> = {};
+    const blank = new Set(sheet.columns.filter((_, i) => isEmptyCell(cells[i])).map((c) => c.key));
+    sheet.columns.forEach((col, i) => {
+      const p = parseCell(X, col, cells[i]);
+      if (!p.ok) errors.push({ sheet: sheet.name, row: r + 1, col: col.header, reason: p.reason });
+      else values[col.key] = p.value;
+    });
+    out.push({ row: r + 1, values, blank });
+  }
+  return out;
+}
+
+// ───────── 데이터 만들기 ─────────
+
+/** 파일 바이트 → 통합문서. 숫자 서식(날짜·백분율 판별)이 필요해 cellNF를 켠다. 수식은 계산하지 않고 저장된 값만 읽음 */
+export function readImportFile(X: XLSXModule, data: ArrayBuffer | Uint8Array): WorkBook {
+  return X.read(data instanceof Uint8Array ? data : new Uint8Array(data), { type: 'array', cellNF: true, cellFormula: false, cellHTML: false });
+}
+
+/** 바이트 → 가져오기 결과. 읽을 수 없는 파일도 예외 없이 오류로 돌려준다 */
+export function importExcel(X: XLSXModule, data: ArrayBuffer | Uint8Array): ImportResult {
+  let wb: WorkBook;
+  try {
+    wb = readImportFile(X, data);
+  } catch {
+    return { ok: false, errors: [{ sheet: '(파일)', reason: '엑셀 파일(.xlsx)로 읽을 수 없음. 파일이 손상되었거나 다른 형식' }] };
+  }
+  return parseImportWorkbook(X, wb);
+}
+
+export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
+  const errors: ImportError[] = [];
+  if (!IMPORT_TEMPLATE.sheets.some((s) => wb.Sheets[s.name])) {
+    return { ok: false, errors: [{ sheet: '(파일)', reason: `가져오기 양식의 시트(${IMPORT_TEMPLATE.sheets.map((s) => s.name).join(', ')})가 없음. 설정의 '양식 내려받기'로 받은 파일에 입력해 주세요` }] };
+  }
+  const rows = new Map<string, RowData[]>();
+  for (const sheet of IMPORT_TEMPLATE.sheets) {
+    const ws = wb.Sheets[sheet.name];
+    if (!ws) {
+      if (sheet.required) errors.push({ sheet: sheet.name, reason: '시트가 없음 (양식의 시트 이름을 바꾸지 마세요)' });
+      rows.set(sheet.name, []);
+      continue;
+    }
+    rows.set(sheet.name, readSheet(X, ws, sheet, errors));
+  }
+  const get = (name: string) => rows.get(name) ?? [];
+  const str = (v: unknown) => (v === undefined ? '' : String(v));
+
+  // 인력
+  if (errors.length === 0 && get('인력').length === 0) errors.push({ sheet: '인력', reason: '입력된 인력이 없음 (3행부터 입력)' });
+  if (errors.length === 0 && get('과제').length === 0) errors.push({ sheet: '과제', reason: '입력된 과제가 없음 (3행부터 입력)' });
+
+  const personRows = new Map<string, number>();
+  const persons: Person[] = [];
+  for (const { row, values: v } of get('인력')) {
+    const name = str(v.name);
+    if (!name) continue;
+    const first = personRows.get(name);
+    if (first !== undefined) {
+      errors.push({ sheet: '인력', row, col: '이름', reason: `같은 이름이 둘 이상 (${first}행과 ${row}행) · 이름으로 다른 시트와 연결하므로 구분해 주세요` });
+      continue;
+    }
+    personRows.set(name, row);
+    const hireDate = str(v.hireDate);
+    const resignDate = v.resignDate === undefined ? undefined : str(v.resignDate);
+    if (hireDate && resignDate && resignDate < hireDate) errors.push({ sheet: '인력', row, col: '퇴사일', reason: `퇴사일이 입사일(${hireDate})보다 앞섬` });
+    persons.push({
+      id: `p${persons.length + 1}`,
+      name,
+      position: str(v.position),
+      hireDate,
+      ...(resignDate ? { resignDate } : {}),
+      hireType: v.hireType as Person['hireType'],
+      salaryHistory: [],
+      leaves: [],
+    });
+  }
+  const personByName = new Map(persons.map((p) => [p.name, p]));
+  const findPerson = (sheet: string, row: number, name: unknown) => {
+    const p = personByName.get(str(name));
+    if (!p && str(name)) errors.push({ sheet, row, col: '이름', reason: `인력 시트에 없는 이름 ('${str(name)}')` });
+    return p;
+  };
+
+  // 급여
+  const rate = DEFAULT_PRESET.insuranceEmployerRate;
+  const salaryRowsOf = new Map<string, Map<string, number>>();
+  for (const { row, values: v } of get('급여')) {
+    const p = findPerson('급여', row, v.name);
+    if (!p || v.effectiveFrom === undefined || v.baseSalary === undefined) continue;
+    const from = str(v.effectiveFrom);
+    const seen = salaryRowsOf.get(p.id) ?? new Map<string, number>();
+    if (seen.has(from)) {
+      errors.push({ sheet: '급여', row, col: '적용 시작월', reason: `같은 사람의 같은 적용 시작월이 둘 이상 (${seen.get(from)}행과 ${row}행)` });
+      continue;
+    }
+    seen.set(from, row);
+    salaryRowsOf.set(p.id, seen);
+    const estimated: EstimatedField[] = [];
+    if (v.insuranceEmployer === undefined) estimated.push('insuranceEmployer');
+    if (v.severanceReserve === undefined) estimated.push('severanceReserve');
+    const record: SalaryRecord = {
+      effectiveFrom: from,
+      components: {
+        baseSalary: v.baseSalary as number,
+        allowances: (v.allowances as number | undefined) ?? 0,
+        bonus: (v.bonus as number | undefined) ?? 0,
+        insuranceEmployer: (v.insuranceEmployer as number | undefined) ?? 0,
+        severanceReserve: (v.severanceReserve as number | undefined) ?? 0,
+        include: {
+          allowances: v.incAllowances as boolean,
+          bonus: v.incBonus as boolean,
+          insuranceEmployer: v.incInsurance as boolean,
+          severanceReserve: v.incSeverance as boolean,
+        },
+      },
+      ...(estimated.length ? { estimated } : {}),
+    };
+    p.salaryHistory.push(applyEstimates(record, rate));
+  }
+  for (const p of persons) p.salaryHistory.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+
+  // 과제 (과제번호별로 연차 행을 묶음)
+  const projects: Project[] = [];
+  const projectByCode = new Map<string, Project>();
+  const yearRow = new Map<string, number>();
+  const firstRow = new Map<string, number>();
+  for (const { row, values: v, blank } of get('과제')) {
+    const code = str(v.code);
+    if (!code) continue;
+    let p = projectByCode.get(code);
+    if (!p) {
+      if (blank.has('name')) errors.push({ sheet: '과제', row, col: '과제명', reason: '과제의 첫 행에는 과제명이 필요함' });
+      p = {
+        id: `pj${projects.length + 1}`,
+        code,
+        name: str(v.name),
+        agency: str(v.agency),
+        periods: [],
+        rulePresetId: DEFAULT_PRESET.id,
+        projectType: v.projectType as Project['projectType'],
+        countsTowardLimit: v.countsTowardLimit as boolean,
+        ...(v.cashRatioMin !== undefined ? { cashRatioMin: v.cashRatioMin as number } : {}),
+        ...(v.capTotal !== undefined ? { laborCostCap: v.capTotal as number } : {}),
+      };
+      projects.push(p);
+      projectByCode.set(code, p);
+      firstRow.set(code, row);
+    } else {
+      // 과제 단위 값은 같은 과제번호의 모든 행에서 같아야 함 (비운 칸은 첫 행 값을 따름)
+      const same: [string, string, unknown, unknown][] = [
+        ['name', '과제명', v.name, p.name],
+        ['projectType', '유형', v.projectType, p.projectType],
+        ['countsTowardLimit', '3책5공 산입', v.countsTowardLimit, p.countsTowardLimit],
+        ['agency', '전담기관', v.agency, p.agency],
+        ['cashRatioMin', '현금 비율 최소(%)', v.cashRatioMin, p.cashRatioMin],
+        ['capTotal', '전체 기간 한도', v.capTotal, p.laborCostCap],
+      ];
+      for (const [key, col, a, b] of same) {
+        if (!blank.has(key) && a !== b) errors.push({ sheet: '과제', row, col, reason: `같은 과제번호의 첫 행(${firstRow.get(code)}행)과 값이 다름` });
+      }
+    }
+    if (v.year === undefined || v.start === undefined || v.end === undefined) continue;
+    const year = v.year as number;
+    const key = `${code}|${year}`;
+    if (yearRow.has(key)) {
+      errors.push({ sheet: '과제', row, col: '연차', reason: `같은 과제의 ${year}차년도가 둘 이상 (${yearRow.get(key)}행과 ${row}행)` });
+      continue;
+    }
+    yearRow.set(key, row);
+    if (str(v.end) < str(v.start)) errors.push({ sheet: '과제', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
+    p.periods.push({ year, start: str(v.start), end: str(v.end) });
+    if (v.capByYear !== undefined) p.laborCostCapByYear = { ...p.laborCostCapByYear, [year]: v.capByYear as number };
+  }
+  for (const p of projects) {
+    p.periods.sort((a, b) => a.year - b.year);
+    for (let i = 1; i < p.periods.length; i++) {
+      const prev = p.periods[i - 1]!;
+      const cur = p.periods[i]!;
+      if (cur.start <= prev.end) errors.push({ sheet: '과제', row: yearRow.get(`${p.code}|${cur.year}`), col: '시작월', reason: `${prev.year}차년도 기간(~${prev.end})과 겹침` });
+    }
+  }
+  const span = (p: Project) => ({ start: p.periods[0]?.start ?? '', end: p.periods.at(-1)?.end ?? '' });
+
+  // 배정
+  const assignments: Assignment[] = [];
+  for (const { row, values: v } of get('배정')) {
+    const person = findPerson('배정', row, v.name);
+    const project = projectByCode.get(str(v.code));
+    if (str(v.code) && !project) errors.push({ sheet: '배정', row, col: '과제번호', reason: `과제 시트에 없는 과제번호 ('${str(v.code)}')` });
+    if (!person || !project || v.rate === undefined) continue;
+    const start = v.start === undefined ? span(project).start : str(v.start);
+    const end = v.end === undefined ? span(project).end : str(v.end);
+    if (end < start) {
+      errors.push({ sheet: '배정', row, col: '종료월', reason: `종료월(${end})이 시작월(${start})보다 앞섬` });
+      continue;
+    }
+    assignments.push({
+      id: `a${assignments.length + 1}`,
+      personId: person.id,
+      projectId: project.id,
+      role: v.role as Assignment['role'],
+      start,
+      end,
+      rate: v.rate as number,
+      ...(v.fundType ? { fundType: v.fundType as Assignment['fundType'] } : {}),
+    });
+  }
+
+  // 휴직
+  let leaveCount = 0;
+  for (const { row, values: v } of get('휴직')) {
+    const person = findPerson('휴직', row, v.name);
+    if (!person || v.start === undefined || v.end === undefined) continue;
+    if (str(v.end) < str(v.start)) {
+      errors.push({ sheet: '휴직', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
+      continue;
+    }
+    const leave: Leave = { start: str(v.start), end: str(v.end), type: v.type as Leave['type'] };
+    person.leaves.push(leave);
+    leaveCount++;
+  }
+
+  // 외부 참여 과제
+  const externals: ExternalParticipation[] = [];
+  for (const { row, values: v } of get('외부참여')) {
+    const person = findPerson('외부참여', row, v.name);
+    if (!person || v.start === undefined || v.end === undefined || v.rate === undefined) continue;
+    if (str(v.end) < str(v.start)) {
+      errors.push({ sheet: '외부참여', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
+      continue;
+    }
+    externals.push({
+      id: `x${externals.length + 1}`,
+      personId: person.id,
+      title: str(v.title),
+      organization: str(v.organization),
+      role: v.role as ExternalParticipation['role'],
+      start: str(v.start),
+      end: str(v.end),
+      rate: v.rate as number,
+    });
+  }
+
+  if (errors.length) return { ok: false, errors: cap(errors) };
+
+  const dataset: Dataset = { version: 4, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
+  // 마지막으로 백업 불러오기와 같은 검증(Zod + 참조)을 한 번 더
+  const checked = parseBackupValue(dataset);
+  if (!checked.ok) return { ok: false, errors: checked.errors.map((reason) => ({ sheet: '(전체)', reason })) };
+
+  return {
+    ok: true,
+    dataset: checked.data,
+    preview: {
+      persons: persons.length,
+      projects: projects.length,
+      assignments: assignments.length,
+      leaves: leaveCount,
+      externals: externals.length,
+      salaryRecords: persons.reduce((s, p) => s + p.salaryHistory.length, 0),
+      noSalaryPersons: persons.filter((p) => p.salaryHistory.length === 0).length,
+      estimatedPersons: persons.filter((p) => p.salaryHistory.some((r) => r.estimated?.length)).length,
+    },
+  };
+}
+
+/** 시트(양식 순서) → 행 → 열(양식 순서) 순으로 정렬해 상한까지 */
+function cap(list: ImportError[]): ImportError[] {
+  const sheetIdx = (s: string) => IMPORT_TEMPLATE.sheets.findIndex((x) => x.name === s);
+  const colIdx = (e: ImportError) => IMPORT_TEMPLATE.sheets.find((x) => x.name === e.sheet)?.columns.findIndex((c) => c.header === e.col) ?? -1;
+  const errors = [...list].sort((a, b) => sheetIdx(a.sheet) - sheetIdx(b.sheet) || (a.row ?? 0) - (b.row ?? 0) || colIdx(a) - colIdx(b));
+  if (errors.length <= MAX_ERRORS) return errors;
+  return [...errors.slice(0, MAX_ERRORS), { sheet: '(전체)', reason: `외 ${errors.length - MAX_ERRORS}건의 오류` }];
+}

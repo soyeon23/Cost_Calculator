@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { parseBackupJson } from '../../io/backup';
 import { appStore, hasUserData, useApp } from '../../store';
 import { downloadBackup } from '../fileActions';
+import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
 import { SaveStatus } from '../components/SaveStatus';
 import { navStore, useNav } from '../nav';
@@ -172,6 +173,7 @@ export function SettingsPage() {
               )}
             </div>
           )}
+          <ExcelImport />
         </section>
 
         <section className={cx(section, 'border-red-200')}>

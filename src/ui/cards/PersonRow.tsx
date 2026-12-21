@@ -102,7 +102,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
       <div className="col-span-4 col-start-2 space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[13px]">
           <p className={first ? (first.level === 'error' ? 'text-red-700' : 'text-orange-700') : 'text-slate-500'} data-testid={`hint-${p.id}`}>
-            {first ? first.hint : '오류·경고 없음'}
+            {first ? first.hint : (status.note ?? '오류·경고 없음')}
           </p>
           <span className="flex shrink-0 gap-3">
             {unassigned.length > 0 && (
