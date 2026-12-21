@@ -95,7 +95,8 @@ export interface Dataset {
   presets: RulePreset[];
 }
 
-export type IssueLevel = 'error' | 'warning';
+/** info: 위반은 아니지만 입력 누락 등을 알림. isComplete·경고 수에 영향 없음 */
+export type IssueLevel = 'error' | 'warning' | 'info';
 
 export type IssueCode =
   | 'RATE_OVER'
@@ -105,7 +106,8 @@ export type IssueCode =
   | 'BEFORE_HIRE'
   | 'NO_SALARY'
   | 'CAP_OVER'
-  | 'CASH_RATIO';
+  | 'CASH_RATIO'
+  | 'CAP_NOT_SET';
 
 export interface Issue {
   level: IssueLevel;

@@ -50,7 +50,11 @@ export function parseBackupJson(text: string): ParseResult {
   } catch {
     return { ok: false, errors: ['JSON 형식이 올바르지 않습니다. 파일이 손상되었거나 백업 파일이 아닙니다.'] };
   }
+  return parseBackupValue(json);
+}
 
+/** 이미 파싱된 값(IndexedDB 저장값 등)을 검증. 예외를 던지지 않는다 */
+export function parseBackupValue(json: unknown): ParseResult {
   const result = datasetSchema.safeParse(json);
   if (!result.success) {
     const errors = result.error.issues

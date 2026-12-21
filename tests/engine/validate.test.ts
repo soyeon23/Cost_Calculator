@@ -236,7 +236,41 @@ describe('연차별 인건비 한도 (CAP_OVER, 기본)', () => {
 });
 
 describe('정상 데이터', () => {
-  it('위반이 없으면 빈 배열', () => {
-    expect(validate(withRates([50, 50]))).toEqual([]);
+  it('위반이 없으면 오류·경고 없음 (info만 가능)', () => {
+    expect(validate(withRates([50, 50])).filter((i) => i.level !== 'info')).toEqual([]);
+  });
+});
+
+describe('연차 한도 미입력 (CAP_NOT_SET, info)', () => {
+  const make = (caps?: Record<number, number>) =>
+    dataset({
+      persons: [person({ id: 'p1', salaryByYear: { 2026: salary(12_000_000) } })],
+      projects: [
+        project({
+          id: 'pj',
+          periods: [
+            { year: 1, start: '2026-01', end: '2026-06' },
+            { year: 2, start: '2026-07', end: '2026-12' },
+          ],
+          laborCostCapByYear: caps,
+        }),
+      ],
+      assignments: [assignment({ personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-12' })],
+    });
+
+  it('한도가 비어 있는 연차마다 info', () => {
+    expect(codes(validate(make({ 1: 6_000_000 })), 'CAP_NOT_SET')).toMatchObject([
+      { level: 'info', projectId: 'pj', projectYear: 2 },
+    ]);
+    expect(codes(validate(make()), 'CAP_NOT_SET').map((i) => i.projectYear)).toEqual([1, 2]);
+  });
+
+  it('모든 연차에 한도가 있으면 없음', () => {
+    expect(codes(validate(make({ 1: 6_000_000, 2: 6_000_000 })), 'CAP_NOT_SET')).toEqual([]);
+  });
+
+  it('배정이 없는 과제도 알림 (입력 누락 안내)', () => {
+    const data = { ...make(), assignments: [] };
+    expect(codes(validate(data), 'CAP_NOT_SET')).toHaveLength(2);
   });
 });

@@ -22,6 +22,8 @@
 - 테스트: Vitest (계산 엔진 단위 테스트), Playwright (주요 화면 E2E, 선택)
 - 배포: 정적 호스팅 (GitHub Pages / Cloudflare Pages / Vercel 중 택1)
 - `index.html`에 CSP 메타 태그 적용: `default-src 'self'; connect-src 'self'` (외부 통신 차단)
+  - 개발 서버(`npm run dev`)에서만 제거한다(`vite.config.ts`). React Fast Refresh 인라인 스크립트가 막히기 때문. CSP 동작 확인은 `npm run build` 후 `npm run preview`.
+  - CSP가 eval을 막으므로 Zod는 `jitless` 설정(`src/zodConfig.ts`, `main.tsx`에서 가장 먼저 import).
 
 ## 4. 폴더 구조
 ```
@@ -33,11 +35,15 @@ src/
     aggregate.ts   # 과제·연차·인원별 집계
   rules/presets/   # 규정 프리셋 JSON
   store/           # Zustand + IndexedDB 영속화
+  sample/          # 예시 데이터 (가상 인력·과제)
   io/              # JSON 백업, 엑셀 내보내기
   ui/
     pages/         # 인력, 과제, 참여배정, 결과, 설정
     components/
 tests/engine/      # 계산 엔진 테스트
+tests/store/       # 스토어 저장·불러오기 (fake-indexeddb)
+tests/sample/      # 예시 데이터 의도 확인
+tests/io/          # 백업 JSON 파싱
 ```
 
 ## 5. 도메인 모델
@@ -99,12 +105,12 @@ interface Assignment {
 - 셀 안의 월 계상액은 반올림 전 정확값(1/120000원 단위 정수, bigint)으로 합산한다. 원 미만 누적 오차 없음.
 - 참여율은 소수 둘째 자리까지 받아 basis point(1% = 100bp) 정수로 변환해 계산·비교한다.
 - **계상 제외 달**: 과제 기간 밖, 입사월 이전, 급여 미입력 연도의 달은 금액에 넣지 않고 검증 오류로 보고한다.
-- **미완성 상태**: 검증 결과에 error가 1건이라도 있으면 보고서(`computeReport`)에 `isComplete: false`와 `errorCount`를 함께 반환한다. UI는 이 상태의 금액을 확정값처럼 보이게 하지 않는다.
+- **미완성 상태**: 검증 결과에 error가 1건이라도 있으면 보고서(`computeReport`)에 `isComplete: false`와 `errorCount`를 함께 반환한다. UI는 이 상태의 금액을 확정값처럼 보이게 하지 않는다. warning·info는 `isComplete`에 영향 없음 (`warningCount`, `infoCount`는 각각 별도 집계).
 - 부분월(월 중 입사 등)은 v1에서는 월 단위로만 처리하고, 일할 계산은 v2 옵션으로 둔다.
 - 설계 판단의 근거는 `docs/decisions.md` 참고.
 
 ## 7. 검증 규칙 (engine/validate.ts)
-결과는 `{ level: 'error' | 'warning', code, message, personId?, projectId?, assignmentId?, month?, projectYear? }[]` 로 반환.
+결과는 `{ level: 'error' | 'warning' | 'info', code, message, personId?, projectId?, assignmentId?, month?, projectYear? }[]` 로 반환.
 | code | 내용 | 기본 수준 |
 |---|---|---|
 | RATE_OVER | 한 사람의 같은 달 참여율 합계 > `rules.maxTotalRate` | error |
@@ -115,9 +121,11 @@ interface Assignment {
 | NO_SALARY | 해당 연도 급여 미입력 (해당 달은 계상 제외) | error |
 | CAP_OVER | 연차별 인건비 합계 > `laborCostCapByYear[연차]` (기본, `projectYear` 포함) / 전체 기간 합계 > `laborCostCap` (선택) | warning |
 | CASH_RATIO | 과제 현금 비율(%) < `cashRatioMin` | warning |
+| CAP_NOT_SET | 연차별 인건비 한도가 비어 있는 연차 (`projectYear` 포함) | info |
 - RATE_OVER·CONCURRENT_OVER·PI_OVER: 그 달에 참여한 과제들의 프리셋 중 **가장 엄격한 값**(최솟값)을 적용한다.
 - CAP_OVER·CASH_RATIO: 계상표와 같은 금액(반올림된 셀의 합)으로 판정한다.
 - error가 1건이라도 있으면 집계 결과는 미완성(`isComplete: false`)이다 (6번 참고).
+- info는 위반이 아닌 입력 누락 안내. `isComplete`와 경고 수에 영향을 주지 않는다.
 
 ## 8. 규정 프리셋 (rules/presets/default.json)
 ```json
@@ -130,21 +138,22 @@ interface Assignment {
   "rounding": { "unit": 1000, "mode": "floor" }
 }
 ```
-- UI 설정 화면에서 프리셋 복제·수정 가능. 프리셋 화면 상단에 "수치는 해당 연도 연구개발비 사용 기준·전담기관 지침으로 확인 필요" 문구 고정 표시.
+- 프리셋은 **기본 프리셋 1개**만 제공한다. 수치 변경은 `rules/presets/default.json`을 직접 수정한다 (프리셋 관리·복제 화면 없음).
+- 설정 화면에 현재 프리셋 수치를 읽기 전용으로 표시하고, 그 상단에 "수치는 해당 연도 연구개발비 사용 기준·전담기관 지침으로 확인 필요" 문구를 고정 표시한다.
 
 ## 9. 화면
 1. **인력**: 목록 + 연도별 급여 입력. 연봉 열은 기본 마스킹(●●●), 클릭 시 표시.
-2. **과제**: 과제 정보, 연차 기간, 적용 프리셋.
+2. **과제**: 과제 정보, 연차 기간, 연차별 인건비 한도(선택), 적용 프리셋.
 3. **참여 배정**: 인력 × 과제 매트릭스 입력. 행=인력, 열=과제, 셀=참여율/기간.
 4. **참여율 현황**: 인력별 월 단위 히트맵. 규정 위반 셀 빨간색, 마우스오버 시 사유.
 5. **결과**: 과제별·연차별·인원별 계상표 (현금/현물 분리, 합계). 엑셀 내보내기.
 6. **시나리오**: 현재 데이터 복제 → 참여율 조정 → 총액 차이 비교.
-7. **설정**: 자동저장 on/off, JSON 백업/복원, 전체 삭제, 규정 프리셋 관리.
-- 첫 화면에 "데이터는 이 브라우저에만 저장됩니다" 안내 배너.
+7. **설정**: 자동저장 on/off, JSON 백업/복원, 전체 삭제, 기본 프리셋 수치 보기(읽기 전용, 수정은 JSON 직접 수정).
+- 모든 화면 상단에 "입력한 데이터는 이 브라우저에만 저장되며 서버로 전송되지 않습니다" 안내 배너 고정.
 
 ## 10. 개발 단계
 - **M1 계산 엔진 (완료)**: 타입·Zod 스키마, cost/validate/aggregate/report, Vitest 테스트(경계 케이스 포함). UI 없음.
-- **M2 입력 화면**: 인력·과제·참여배정 입력 + IndexedDB 자동저장 + '예시 데이터 불러오기' 버튼 (가상 인력 5명, 과제 3개).
+- **M2 입력 화면 (완료)**: 인력·과제·참여배정 입력 + IndexedDB 자동저장 + '예시 데이터 불러오기' 버튼 (가상 인력 5명, 과제 3개).
 - **M3 결과·검증 화면**: 결과 계상표, 참여율 히트맵, 경고 목록, 미완성 상태 표시.
 - **M4 입출력**: JSON 백업/복원(Zod 검증), 엑셀 내보내기.
 - **M5 시나리오 비교**: 프리셋은 기본 프리셋 1개와 JSON 수정만 지원 (관리 화면 없음).

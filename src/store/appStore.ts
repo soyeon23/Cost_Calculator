@@ -1,0 +1,193 @@
+/**
+ * 앱 상태 (Zustand vanilla store) + IndexedDB 자동저장
+ *
+ * - 저장소(AppStorage)를 주입받아 테스트에서 교체할 수 있다.
+ * - 저장 시점: dataset이 바뀔 때마다. 저장 중에 또 바뀌면 마지막 값만 이어서 저장한다(합치기).
+ * - 저장된 데이터가 손상되어 읽을 수 없으면 자동저장을 멈춘다(blocked).
+ *   사용자가 '모든 데이터 삭제' 또는 '예시 데이터 불러오기'를 하기 전까지 원본을 덮어쓰지 않는다.
+ */
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import type { Assignment, Dataset, Person, Project } from '../domain/types';
+import { parseBackupValue } from '../io/backup';
+import { DEFAULT_PRESET } from '../rules';
+import { DEFAULT_SETTINGS, parseSettings, type AppStorage, type Settings } from './storage';
+
+export type SaveState =
+  | { kind: 'idle' }
+  | { kind: 'saving' }
+  | { kind: 'saved'; at: number }
+  | { kind: 'error'; message: string }
+  | { kind: 'off' }
+  | { kind: 'blocked' };
+
+export interface AppState {
+  ready: boolean;
+  dataset: Dataset;
+  settings: Settings;
+  save: SaveState;
+  /** 저장된 데이터를 읽지 못했을 때의 사유 */
+  loadError?: string[];
+
+  init(): Promise<void>;
+  upsertPerson(person: Person): void;
+  /** 인력과 그 인력의 배정을 함께 삭제 */
+  deletePerson(id: string): void;
+  upsertProject(project: Project): void;
+  /** 과제와 그 과제의 배정을 함께 삭제 */
+  deleteProject(id: string): void;
+  upsertAssignment(assignment: Assignment): void;
+  deleteAssignment(id: string): void;
+  /** 전체 교체 (예시 데이터 불러오기 등). 저장 차단 상태도 해제 */
+  replaceDataset(dataset: Dataset): void;
+  setAutoSave(on: boolean): Promise<void>;
+  /** 메모리·IndexedDB의 모든 데이터 삭제, 설정 초기화 */
+  clearAllData(): Promise<void>;
+  /** 진행 중인 저장이 끝날 때까지 대기 */
+  flush(): Promise<void>;
+}
+
+export function emptyDataset(): Dataset {
+  return { version: 1, persons: [], projects: [], assignments: [], presets: [DEFAULT_PRESET] };
+}
+
+export function hasUserData(d: Dataset): boolean {
+  return d.persons.length > 0 || d.projects.length > 0 || d.assignments.length > 0;
+}
+
+const upsert = <T extends { id: string }>(list: readonly T[], item: T): T[] => {
+  const i = list.findIndex((x) => x.id === item.id);
+  if (i < 0) return [...list, item];
+  const next = [...list];
+  next[i] = item;
+  return next;
+};
+
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function createAppStore(storage: AppStorage): StoreApi<AppState> {
+  let pending: Dataset | undefined;
+  let running: Promise<void> | undefined;
+
+  const store = createStore<AppState>()((set, get) => {
+    const editDataset = (fn: (d: Dataset) => Dataset) => set({ dataset: fn(get().dataset) });
+
+    return {
+      ready: false,
+      dataset: emptyDataset(),
+      settings: { ...DEFAULT_SETTINGS },
+      save: { kind: 'idle' },
+
+      async init() {
+        try {
+          const raw = await storage.load();
+          const settings = parseSettings(raw.settings);
+          if (raw.dataset === undefined) {
+            set({ ready: true, settings, save: settings.autoSave ? { kind: 'idle' } : { kind: 'off' } });
+            return;
+          }
+          const parsed = parseBackupValue(raw.dataset);
+          if (parsed.ok) {
+            set({ ready: true, settings, dataset: parsed.data, save: settings.autoSave ? { kind: 'idle' } : { kind: 'off' } });
+          } else {
+            set({ ready: true, settings, loadError: parsed.errors, save: { kind: 'blocked' } });
+          }
+        } catch (e) {
+          set({ ready: true, loadError: [`저장소를 열 수 없습니다: ${errorMessage(e)}`], save: { kind: 'blocked' } });
+        }
+      },
+
+      upsertPerson: (person) => editDataset((d) => ({ ...d, persons: upsert(d.persons, person) })),
+      deletePerson: (id) =>
+        editDataset((d) => ({
+          ...d,
+          persons: d.persons.filter((p) => p.id !== id),
+          assignments: d.assignments.filter((a) => a.personId !== id),
+        })),
+      upsertProject: (project) => editDataset((d) => ({ ...d, projects: upsert(d.projects, project) })),
+      deleteProject: (id) =>
+        editDataset((d) => ({
+          ...d,
+          projects: d.projects.filter((p) => p.id !== id),
+          assignments: d.assignments.filter((a) => a.projectId !== id),
+        })),
+      upsertAssignment: (assignment) =>
+        editDataset((d) => ({ ...d, assignments: upsert(d.assignments, assignment) })),
+      deleteAssignment: (id) =>
+        editDataset((d) => ({ ...d, assignments: d.assignments.filter((a) => a.id !== id) })),
+
+      replaceDataset(dataset) {
+        const { settings } = get();
+        set({
+          dataset,
+          loadError: undefined,
+          save: settings.autoSave ? { kind: 'idle' } : { kind: 'off' },
+        });
+      },
+
+      async setAutoSave(on) {
+        const settings = { ...get().settings, autoSave: on };
+        const blocked = get().save.kind === 'blocked';
+        // 손상된 저장 데이터가 있으면 켜도 덮어쓰지 않는다 (삭제 또는 예시 데이터로 교체해야 해제)
+        set({ settings, save: blocked && on ? { kind: 'blocked' } : on ? { kind: 'idle' } : { kind: 'off' } });
+        await get().flush();
+        await storage.saveSettings(settings);
+        if (on && blocked) return;
+        if (on) {
+          queueSave(get().dataset);
+          await get().flush();
+        } else {
+          // 끄면 이 브라우저에 남은 데이터도 지운다 (공용 PC 대비)
+          await storage.deleteDataset();
+        }
+      },
+
+      async clearAllData() {
+        await get().flush();
+        pending = undefined;
+        await storage.clearAll();
+        set({
+          dataset: emptyDataset(),
+          settings: { ...DEFAULT_SETTINGS },
+          loadError: undefined,
+          save: { kind: 'idle' },
+        });
+        // 위 set으로 빈 dataset 저장이 예약되므로, 끝난 뒤 한 번 더 비운다
+        await get().flush();
+        await storage.clearAll();
+      },
+
+      flush: () => running ?? Promise.resolve(),
+    };
+  });
+
+  function queueSave(dataset: Dataset) {
+    pending = dataset;
+    if (!running) running = runSaves();
+  }
+
+  async function runSaves() {
+    try {
+      while (pending) {
+        const d = pending;
+        pending = undefined;
+        store.setState({ save: { kind: 'saving' } });
+        try {
+          await storage.saveDataset(d);
+          store.setState({ save: { kind: 'saved', at: Date.now() } });
+        } catch (e) {
+          store.setState({ save: { kind: 'error', message: errorMessage(e) } });
+        }
+      }
+    } finally {
+      running = undefined;
+    }
+  }
+
+  store.subscribe((state, prev) => {
+    if (state.dataset === prev.dataset) return;
+    if (!state.ready || !state.settings.autoSave || state.save.kind === 'blocked') return;
+    queueSave(state.dataset);
+  });
+
+  return store;
+}

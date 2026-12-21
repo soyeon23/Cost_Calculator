@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* 시스템 폰트만 사용 (외부 폰트 로드 없음) */
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}

@@ -136,7 +136,16 @@ function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue
     const caps = project.laborCostCapByYear ?? {};
     for (const period of [...project.periods].sort((a, b) => a.year - b.year)) {
       const cap = caps[period.year];
-      if (cap === undefined) continue;
+      if (cap === undefined) {
+        issues.push({
+          level: 'info',
+          code: 'CAP_NOT_SET',
+          message: `[${project.name}] ${period.year}차년도 인건비 한도 미입력`,
+          projectId: project.id,
+          projectYear: period.year,
+        });
+        continue;
+      }
       const total = sumCells(projectCells.filter((c) => c.projectYear === period.year)).total;
       if (total > cap) {
         issues.push({

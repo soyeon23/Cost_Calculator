@@ -226,3 +226,16 @@ describe('미완성 상태 (isComplete)', () => {
     expect(r.warningCount).toBe(12); // CONCURRENT_OVER × 12개월
   });
 });
+
+describe('info 수준 (CAP_NOT_SET)', () => {
+  it('info는 isComplete·경고 수에 영향 없이 infoCount로만 집계', () => {
+    const data = dataset({
+      persons: [person({ id: 'p1', salaryByYear: { 2026: salary(12_000_000) } })],
+      projects: [project({ id: 'pj', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
+      assignments: [assignment({ personId: 'p1', projectId: 'pj' })],
+    });
+    const r = computeReport(data);
+    expect(r).toMatchObject({ isComplete: true, errorCount: 0, warningCount: 0, infoCount: 1 });
+    expect(r.issues.map((i) => i.code)).toEqual(['CAP_NOT_SET']);
+  });
+});
