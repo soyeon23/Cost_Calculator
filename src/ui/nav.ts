@@ -1,76 +1,97 @@
-/** 화면 이동 상태 (탭 + 이동 대상 강조). 화면 간 이동에만 쓰고 저장하지 않는다 */
+/** 화면 이동 상태 (탭·상세 결과 보기·열린 패널·강조 대상). 저장하지 않는다 */
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { Issue, IssueLevel } from '../domain/types';
 
-export type TabId = 'persons' | 'projects' | 'assignments' | 'externals' | 'results' | 'heatmap' | 'issues' | 'settings';
+export type TabId = 'calc' | 'detail' | 'settings';
+export type DetailView = 'table' | 'heatmap' | 'issues';
 
-export type FocusKind = 'person' | 'project' | 'assignment' | 'external' | 'personRow';
+export type Panel = { kind: 'person'; id: string; section?: 'salary' | 'externals' } | { kind: 'project'; id: string };
 
-export interface Focus {
-  kind: FocusKind;
-  id: string;
-  /** 같은 대상으로 다시 이동해도 효과가 다시 실행되도록 */
-  seq: number;
-}
+/** 계산기 표에서 강조할 대상 */
+export type Highlight =
+  | { kind: 'cell'; personId: string; projectId: string }
+  | { kind: 'row'; personId: string }
+  | { kind: 'project'; projectId: string };
 
 interface NavState {
   tab: TabId;
-  focus?: Focus;
-  /** 검증 목록으로 이동할 때 미리 걸 수준 필터 */
+  detailView: DetailView;
+  /** 상세 결과 → 검증 목록으로 갈 때 미리 걸 수준 필터 */
   issueLevel?: IssueLevel;
-  go(tab: TabId, focus?: { kind: FocusKind; id: string }, opts?: { issueLevel?: IssueLevel }): void;
+  panel?: Panel;
+  highlight?: Highlight & { seq: number };
+  setTab(tab: TabId): void;
+  showDetail(view: DetailView, opts?: { issueLevel?: IssueLevel }): void;
+  openPanel(panel: Panel | undefined): void;
+  /** 계산기 탭으로 이동해 대상을 강조 (패널도 함께 열 수 있음) */
+  focus(target: Highlight | undefined, panel?: Panel): void;
 }
 
 let seq = 0;
 export const navStore = createStore<NavState>()((set) => ({
-  tab: 'persons',
-  go: (tab, focus, opts) =>
-    set({ tab, focus: focus ? { ...focus, seq: ++seq } : undefined, issueLevel: opts?.issueLevel }),
+  tab: 'calc',
+  detailView: 'table',
+  setTab: (tab) => set({ tab }),
+  showDetail: (detailView, opts) => set({ tab: 'detail', detailView, issueLevel: opts?.issueLevel }),
+  openPanel: (panel) => set({ panel }),
+  focus: (target, panel) =>
+    set({ tab: 'calc', highlight: target ? { ...target, seq: ++seq } : undefined, ...(panel ? { panel } : {}) }),
 }));
 
 export function useNav<T>(selector: (s: NavState) => T): T {
   return useStore(navStore, selector);
 }
 
-export interface IssueTarget {
-  tab: TabId;
-  label: string;
-  focus?: { kind: FocusKind; id: string };
-}
-
-/** 검증 항목 → 원인을 고칠 수 있는 입력 화면 */
-export function issueTarget(i: Issue): IssueTarget | undefined {
+/** 검증 항목 → 원인을 고칠 곳 (계산기 표의 칸·행·과제, 필요하면 패널) */
+export function issueTarget(i: Issue, personOfAssignment: (id: string) => string | undefined): { label: string; go: () => void } | undefined {
+  const nav = navStore.getState();
   switch (i.code) {
     case 'NO_SALARY':
     case 'SALARY_STALE':
-      return i.personId ? { tab: 'persons', label: '인력 (급여 이력)', focus: { kind: 'person', id: i.personId } } : undefined;
+    case 'ESTIMATED_INPUT':
+      if (!i.personId) return undefined;
+      return {
+        label: '인력 정보',
+        go: () => nav.focus({ kind: 'row', personId: i.personId! }, { kind: 'person', id: i.personId!, section: 'salary' }),
+      };
     case 'CAP_OVER':
     case 'CASH_RATIO':
     case 'CAP_NOT_SET':
-      return i.projectId ? { tab: 'projects', label: '과제', focus: { kind: 'project', id: i.projectId } } : undefined;
+      if (!i.projectId) return undefined;
+      return {
+        label: '과제 정보',
+        go: () => nav.focus({ kind: 'project', projectId: i.projectId! }, { kind: 'project', id: i.projectId! }),
+      };
+    case 'RATE_OVER':
+    case 'CONCURRENT_OVER':
+    case 'PI_OVER':
+      if (!i.personId) return undefined;
+      return { label: '인력 행', go: () => nav.focus({ kind: 'row', personId: i.personId! }) };
     case 'ZERO_RATE':
-      if (i.externalId) return { tab: 'externals', label: '외부 참여 과제', focus: { kind: 'external', id: i.externalId } };
-      return i.assignmentId
-        ? { tab: 'assignments', label: '참여 배정', focus: { kind: 'assignment', id: i.assignmentId } }
-        : undefined;
+      if (i.externalId && i.personId) {
+        return {
+          label: '외부 참여 과제',
+          go: () => nav.focus({ kind: 'row', personId: i.personId! }, { kind: 'person', id: i.personId!, section: 'externals' }),
+        };
+      }
+      return cellTarget(i, personOfAssignment);
     case 'OUT_OF_PERIOD':
     case 'BEFORE_HIRE':
     case 'AFTER_RESIGN':
     case 'ON_LEAVE':
-      return i.assignmentId
-        ? { tab: 'assignments', label: '참여 배정', focus: { kind: 'assignment', id: i.assignmentId } }
-        : undefined;
-    case 'RATE_OVER':
-    case 'CONCURRENT_OVER':
-    case 'PI_OVER':
-      return i.personId ? { tab: 'assignments', label: '참여 배정', focus: { kind: 'personRow', id: i.personId } } : undefined;
+      return cellTarget(i, personOfAssignment);
   }
 }
 
-/** 이동 대상 요소를 화면 가운데로 스크롤 (렌더 후 실행) */
-export function scrollToElement(id: string) {
-  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+function cellTarget(i: Issue, personOfAssignment: (id: string) => string | undefined) {
+  const personId = i.personId ?? (i.assignmentId ? personOfAssignment(i.assignmentId) : undefined);
+  if (!personId || !i.projectId) return undefined;
+  const projectId = i.projectId;
+  return { label: '배정 칸', go: () => navStore.getState().focus({ kind: 'cell', personId, projectId }) };
 }
 
-export const focusRing = 'ring-2 ring-blue-500 ring-offset-2';
+/** 강조 대상 요소를 화면 안으로 스크롤 (렌더 후 실행) */
+export function scrollToElement(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }));
+}

@@ -1,0 +1,392 @@
+/** 인력 상세 패널: 기본 정보 · 급여 이력(구성 항목) · 휴직 · 외부 참여 과제 */
+import { useEffect, useState } from 'react';
+import type {
+  EstimatedField,
+  ExternalParticipation,
+  Leave,
+  LeaveType,
+  Person,
+  SalaryComponents,
+  SalaryRecord,
+} from '../../domain/types';
+import { externalParticipationSchema, personSchema } from '../../domain/schema';
+import { isYearMonth } from '../../domain/yearMonth';
+import { annualTotal } from '../../engine/cost';
+import { applyEstimates, ESTIMATED_FIELD_LABEL } from '../../engine/estimate';
+import { useApp } from '../../store';
+import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, YmInput } from '../components/inputs';
+import { addMonths, insuranceRate, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
+import { navStore, scrollToElement } from '../nav';
+import { btn, cx, fmtNum, inputCls, newId } from '../util';
+import { zodMessages } from '../zodMessages';
+import { Section, SidePanel } from './SidePanel';
+
+const FIELD_LABELS: Record<string, string> = {
+  name: '이름',
+  position: '직급',
+  hireDate: '입사일',
+  resignDate: '퇴사일',
+  hireType: '구분',
+  salaryHistory: '급여 이력',
+  effectiveFrom: '적용 시작월',
+  components: '',
+  baseSalary: '기본급',
+  allowances: '수당',
+  bonus: '상여',
+  insuranceEmployer: '4대보험 기관부담분',
+  severanceReserve: '퇴직급여충당금',
+  estimated: '추정 표시',
+  leaves: '휴직',
+  start: '시작월',
+  end: '종료월',
+  type: '유형',
+  title: '과제명',
+  organization: '기관',
+  rate: '참여율',
+  role: '역할',
+};
+
+const OPTIONAL_ITEMS = ['allowances', 'bonus', 'insuranceEmployer', 'severanceReserve'] as const;
+const LEAVE_TYPES: LeaveType[] = ['육아휴직', '병가', '기타'];
+
+/** 외부 과제 입력 중 참여율은 문자열로 보관 */
+type ExtDraft = Omit<ExternalParticipation, 'rate'> & { rateText: string };
+
+export function PersonPanel({ personId, section }: { personId: string; section?: 'salary' | 'externals' }) {
+  const dataset = useApp((s) => s.dataset);
+  const person = dataset.persons.find((p) => p.id === personId);
+  const close = () => navStore.getState().openPanel(undefined);
+
+  useEffect(() => {
+    if (section) scrollToElement(`person-panel-${section}`);
+  }, [section, personId]);
+
+  if (!person) return null;
+  return <PersonForm key={person.id} person={person} externals={dataset.externalParticipations.filter((x) => x.personId === person.id)} onClose={close} />;
+}
+
+function PersonForm(props: { person: Person; externals: ExternalParticipation[]; onClose: () => void }) {
+  const presets = useApp((s) => s.dataset.presets);
+  const assignments = useApp((s) => s.dataset.assignments);
+  const upsertPerson = useApp((s) => s.upsertPerson);
+  const deletePerson = useApp((s) => s.deletePerson);
+  const upsertExternal = useApp((s) => s.upsertExternal);
+  const deleteExternal = useApp((s) => s.deleteExternal);
+  const rate = insuranceRate({ presets });
+
+  const [p, setP] = useState<Person>(() => structuredClone(props.person));
+  const [exts, setExts] = useState<ExtDraft[]>(() => props.externals.map(({ rate: r, ...x }) => ({ ...x, rateText: String(r) })));
+  const [showAmounts, setShowAmounts] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+
+  const setRecord = (i: number, r: SalaryRecord) => setP({ ...p, salaryHistory: p.salaryHistory.map((x, j) => (j === i ? r : x)) });
+  const setLeave = (i: number, l: Leave) => setP({ ...p, leaves: p.leaves.map((x, j) => (j === i ? l : x)) });
+  const setExt = (i: number, patch: Partial<ExtDraft>) => setExts(exts.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  /** 금액 수정: 추정 항목을 직접 고치면 추정 표시 해제, 기준 금액을 고치면 남은 추정 항목 재계산 */
+  const editComponent = (i: number, r: SalaryRecord, key: keyof Omit<SalaryComponents, 'include'>, v: number) => {
+    const components = { ...r.components, [key]: v };
+    if (key === 'insuranceEmployer' || key === 'severanceReserve') {
+      return setRecord(i, dropEstimate({ ...r, components }, key));
+    }
+    setRecord(i, applyEstimates({ ...r, components }, rate));
+  };
+
+  const addRecord = () => {
+    const latest = sortedHistory(p.salaryHistory).filter((r) => isYearMonth(r.effectiveFrom)).at(-1);
+    const effectiveFrom = latest ? addMonths(latest.effectiveFrom, 1) : /^\d{4}-\d{2}/.test(p.hireDate) ? p.hireDate.slice(0, 7) : thisMonth();
+    const copy: SalaryRecord = latest
+      ? { ...structuredClone(latest), effectiveFrom }
+      : {
+          effectiveFrom,
+          components: {
+            baseSalary: 0,
+            allowances: 0,
+            bonus: 0,
+            insuranceEmployer: 0,
+            severanceReserve: 0,
+            include: { allowances: true, bonus: true, insuranceEmployer: true, severanceReserve: true },
+          },
+        };
+    setP({ ...p, salaryHistory: [...p.salaryHistory, copy] });
+  };
+
+  const addExternal = () => {
+    const m = thisMonth();
+    setExts([
+      ...exts,
+      { id: newId('ext'), personId: p.id, title: '', organization: '', role: 'member', start: m, end: addMonths(m, 11), rateText: '' },
+    ]);
+  };
+
+  const save = () => {
+    const errs: string[] = [];
+    if (p.name.trim() === '') errs.push('이름: 입력 필요');
+    if (p.salaryHistory.length === 0) errs.push('급여 이력: 1건 이상 필요 (없으면 모든 배정이 급여 미입력 오류)');
+    const { resignDate, hireDateEstimated, ...rest } = p;
+    const resign = resignDate ? normalizeDateInput(resignDate, 'end') : '';
+    const candidate: Person = {
+      ...rest,
+      name: p.name.trim(),
+      position: p.position.trim(),
+      hireDate: normalizeDateInput(p.hireDate, 'start'),
+      ...(hireDateEstimated ? { hireDateEstimated: true } : {}),
+      ...(resign ? { resignDate: resign } : {}),
+      salaryHistory: sortedHistory(p.salaryHistory).map(({ estimated, ...r }) =>
+        estimated && estimated.length > 0 ? { ...r, estimated } : r,
+      ),
+    };
+    const result = personSchema.safeParse(candidate);
+    if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
+
+    const parsedExts: ExternalParticipation[] = [];
+    exts.forEach(({ rateText, ...x }, i) => {
+      const r = externalParticipationSchema.safeParse({ ...x, title: x.title.trim(), organization: x.organization.trim(), rate: rateText.trim() === '' ? NaN : Number(rateText) });
+      if (r.success) parsedExts.push(r.data);
+      else errs.push(...zodMessages(r.error, FIELD_LABELS).map((m) => `외부 참여 과제 ${i + 1}: ${m}`));
+    });
+
+    if (errs.length > 0) return setErrors([...new Set(errs)]);
+    upsertPerson(result.data!);
+    const keep = new Set(parsedExts.map((x) => x.id));
+    for (const x of props.externals) if (!keep.has(x.id)) deleteExternal(x.id);
+    for (const x of parsedExts) upsertExternal(x);
+    props.onClose();
+  };
+
+  const remove = () => {
+    const n = assignments.filter((a) => a.personId === p.id).length;
+    const extra = [n > 0 ? `참여 배정 ${n}건` : '', props.externals.length > 0 ? `외부 참여 과제 ${props.externals.length}건` : ''].filter(Boolean);
+    const msg = extra.length > 0 ? `\n이 인력의 ${extra.join(', ')}도 함께 삭제됩니다.` : '';
+    if (window.confirm(`'${props.person.name || '이름 없음'}' 인력을 삭제할까요?${msg}`)) {
+      deletePerson(p.id);
+      props.onClose();
+    }
+  };
+
+  const sorted = sortedHistory(p.salaryHistory);
+  const untilLabel = (r: SalaryRecord) => {
+    const next = sorted[sorted.indexOf(r) + 1];
+    return next && isYearMonth(next.effectiveFrom) ? `~ ${addMonths(next.effectiveFrom, -1)}` : '~ 계속';
+  };
+  const ratePct = `${Math.round(rate * 10000) / 100}%`;
+
+  return (
+    <SidePanel
+      title={props.person.name || '인력'}
+      onClose={props.onClose}
+      footer={
+        <div className="space-y-2">
+          <ErrorList errors={errors} />
+          <div className="flex gap-2">
+            <button className={cx(btn.base, btn.primary)} onClick={save}>
+              저장
+            </button>
+            <button className={cx(btn.base, btn.secondary)} onClick={props.onClose}>
+              취소
+            </button>
+            <button className={cx(btn.base, btn.danger, 'ml-auto')} onClick={remove}>
+              인력 삭제
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <Section title="기본 정보">
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="이름">
+            <input className={inputCls} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} />
+          </Field>
+          <Field label="직급">
+            <input className={inputCls} value={p.position} onChange={(e) => setP({ ...p, position: e.target.value })} />
+          </Field>
+          <Field
+            label={
+              <span className="flex items-center gap-1">
+                입사일
+                {p.hireDateEstimated && (
+                  <EstimateBadge title="빠른 추가 기본값 (가장 이른 과제 시작월). 직접 입력하거나 '확인'을 누르면 해제" onConfirm={() => setP({ ...p, hireDateEstimated: false })} />
+                )}
+              </span>
+            }
+            hint={p.hireDateEstimated ? '입사일 확인 필요' : undefined}
+          >
+            <DateTextInput ariaLabel="입사일" value={p.hireDate} onChange={(v) => setP({ ...p, hireDate: v, hireDateEstimated: false })} />
+          </Field>
+          <Field label="퇴사일 (선택)" hint="퇴사월까지 계상 · YYYY-MM이면 말일">
+            <DateTextInput ariaLabel="퇴사일" placeholder="재직 중" value={p.resignDate ?? ''} onChange={(v) => setP({ ...p, resignDate: v || undefined })} />
+          </Field>
+          <Field label="구분" hint="재원 자동 기준" className="col-span-2">
+            <select className={inputCls} value={p.hireType} onChange={(e) => setP({ ...p, hireType: e.target.value as Person['hireType'] })}>
+              <option value="existing">기존 인력 (현물)</option>
+              <option value="new">신규 채용 (현금)</option>
+            </select>
+          </Field>
+        </div>
+      </Section>
+
+      <Section
+        id="person-panel-salary"
+        title="급여 이력 (연간, 원)"
+        action={
+          <div className="flex gap-1">
+            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={() => setShowAmounts((v) => !v)}>
+              {showAmounts ? '금액 숨기기' : '금액 표시'}
+            </button>
+            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={addRecord}>
+              + 급여 변경
+            </button>
+          </div>
+        }
+      >
+        <ul className="list-disc pl-4 text-xs text-slate-500">
+          <li>각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 급여 적용</li>
+          <li>계상 기준 연간총액 = 기본급 + '포함' 체크 항목 · 월 단가 = 연간총액 ÷ 12</li>
+          <li>추정: 4대보험 = (기본급+수당+상여) × {ratePct} (기본 프리셋, 확인 필요) · 퇴직급여충당금 = (기본급+수당+상여) ÷ 12</li>
+        </ul>
+        {p.salaryHistory.length === 0 && <p className="text-sm text-red-700">급여 이력 없음</p>}
+        {p.salaryHistory.map((r, i) => {
+          const s = r.components;
+          const est = new Set(r.estimated ?? []);
+          return (
+            <div key={i} className="space-y-1.5 rounded border border-slate-200 p-2">
+              <div className="flex items-center gap-2">
+                <YmInput ariaLabel="적용 시작월" value={r.effectiveFrom} onChange={(v) => setRecord(i, { ...r, effectiveFrom: v })} />
+                <span className="text-xs text-slate-500 tabular-nums">{untilLabel(r)}</span>
+                <span className="ml-auto text-xs text-slate-600 tabular-nums">
+                  연간총액 {showAmounts ? `${fmtNum(annualTotal(s))}원` : '●●●'}
+                </span>
+                <button
+                  type="button"
+                  className="text-xs text-red-700 hover:underline"
+                  onClick={() => setP({ ...p, salaryHistory: p.salaryHistory.filter((_, j) => j !== i) })}
+                >
+                  삭제
+                </button>
+              </div>
+              <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-1 text-xs">
+                <span className="text-slate-600">기본급</span>
+                <MoneyInput
+                  ariaLabel={`${r.effectiveFrom} 기본급`}
+                  value={s.baseSalary}
+                  masked={!showAmounts}
+                  onReveal={() => setShowAmounts(true)}
+                  onChange={(v) => editComponent(i, r, 'baseSalary', v)}
+                />
+                {OPTIONAL_ITEMS.map((k) => (
+                  <div key={k} className="contents">
+                    <span className="text-slate-600">{FIELD_LABELS[k]}</span>
+                    <span className="flex items-center gap-2">
+                      <MoneyInput
+                        ariaLabel={`${r.effectiveFrom} ${FIELD_LABELS[k]}`}
+                        value={s[k]}
+                        masked={!showAmounts}
+                        onReveal={() => setShowAmounts(true)}
+                        onChange={(v) => editComponent(i, r, k, v)}
+                      />
+                      <label className="flex items-center gap-1 text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={s.include[k]}
+                          onChange={(e) => setRecord(i, { ...r, components: { ...s, include: { ...s.include, [k]: e.target.checked } } })}
+                        />
+                        포함
+                      </label>
+                      {(k === 'insuranceEmployer' || k === 'severanceReserve') && est.has(k) && (
+                        <EstimateBadge
+                          title={`${ESTIMATED_FIELD_LABEL[k]} 자동 추정값 · 직접 고치거나 '확인'을 누르면 해제`}
+                          onConfirm={() => setRecord(i, dropEstimate(r, k))}
+                        />
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </Section>
+
+      <Section
+        title="휴직"
+        action={
+          <button
+            type="button"
+            className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')}
+            onClick={() => {
+              const m = thisMonth();
+              setP({ ...p, leaves: [...p.leaves, { start: m, end: m, type: '육아휴직' }] });
+            }}
+          >
+            + 휴직
+          </button>
+        }
+      >
+        {p.leaves.length === 0 ? (
+          <p className="text-xs text-slate-500">휴직 없음 · 휴직 기간과 겹치는 배정 월은 오류·계상 제외</p>
+        ) : (
+          p.leaves.map((l, i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <select aria-label="휴직 유형" className={inputCls} value={l.type} onChange={(e) => setLeave(i, { ...l, type: e.target.value as LeaveType })}>
+                {LEAVE_TYPES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <YmInput ariaLabel="휴직 시작월" value={l.start} onChange={(v) => setLeave(i, { ...l, start: v })} />
+              <span>~</span>
+              <YmInput ariaLabel="휴직 종료월" value={l.end} onChange={(v) => setLeave(i, { ...l, end: v })} />
+              <button type="button" className="ml-auto text-xs text-red-700 hover:underline" onClick={() => setP({ ...p, leaves: p.leaves.filter((_, j) => j !== i) })}>
+                삭제
+              </button>
+            </div>
+          ))
+        )}
+      </Section>
+
+      <Section
+        id="person-panel-externals"
+        title="외부 참여 과제"
+        action={
+          <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={addExternal}>
+            + 외부 과제
+          </button>
+        }
+      >
+        <p className="text-xs text-slate-500">다른 기관 과제 · 금액 계산 없이 참여율 합계·과제 수 검증에만 반영</p>
+        {exts.map((x, i) => (
+          <div key={x.id} className="space-y-1 rounded border border-slate-200 p-2">
+            <div className="flex gap-1.5">
+              <input aria-label="외부 과제명" placeholder="과제명" className={cx(inputCls, 'min-w-0 flex-1')} value={x.title} onChange={(e) => setExt(i, { title: e.target.value })} />
+              <input aria-label="외부 기관" placeholder="기관" className={cx(inputCls, 'w-28')} value={x.organization} onChange={(e) => setExt(i, { organization: e.target.value })} />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <select aria-label="외부 과제 역할" className={inputCls} value={x.role} onChange={(e) => setExt(i, { role: e.target.value as ExternalParticipation['role'] })}>
+                <option value="member">참여</option>
+                <option value="PI">책임</option>
+              </select>
+              <YmInput ariaLabel="외부 과제 시작월" value={x.start} onChange={(v) => setExt(i, { start: v })} />
+              <span>~</span>
+              <YmInput ariaLabel="외부 과제 종료월" value={x.end} onChange={(v) => setExt(i, { end: v })} />
+              <input
+                aria-label="외부 과제 참여율"
+                inputMode="decimal"
+                className={cx(inputCls, 'w-14 text-right tabular-nums')}
+                value={x.rateText}
+                onChange={(e) => setExt(i, { rateText: e.target.value })}
+              />
+              <span className="text-xs">%</span>
+              <button type="button" className="ml-auto text-xs text-red-700 hover:underline" onClick={() => setExts(exts.filter((_, j) => j !== i))}>
+                삭제
+              </button>
+            </div>
+          </div>
+        ))}
+      </Section>
+    </SidePanel>
+  );
+}
+
+function dropEstimate(r: SalaryRecord, field: EstimatedField): SalaryRecord {
+  const estimated = (r.estimated ?? []).filter((f) => f !== field);
+  return { ...r, estimated };
+}

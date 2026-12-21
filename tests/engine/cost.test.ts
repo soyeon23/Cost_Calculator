@@ -156,6 +156,7 @@ describe('반올림 — 집계 후 1회만 적용', () => {
           maxPIProjects: 3,
           rounding: { unit: 1, mode: 'floor' },
           salaryStaleMonths: 12,
+          insuranceEmployerRate: 0.105,
         },
       ],
     });

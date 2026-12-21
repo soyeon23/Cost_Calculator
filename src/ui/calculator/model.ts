@@ -1,0 +1,247 @@
+/**
+ * 계산기 화면용 순수 함수: 표 데이터 구성, 빠른 추가·기본 배정, 날짜 입력 정규화.
+ * 금액·참여율은 모두 computeReport 결과를 그대로 옮긴다 (화면에서 다시 계산하지 않음).
+ */
+import type {
+  Assignment,
+  Dataset,
+  Issue,
+  IssueLevel,
+  Person,
+  Project,
+  SalaryRecord,
+  YearMonth,
+} from '../../domain/types';
+import { compareYm, indexToYm, isYearMonth, ymToIndex } from '../../domain/yearMonth';
+import { EMPTY_SUMMARY, type CostSummary } from '../../engine/aggregate';
+import { applyEstimates, estimatedRecord } from '../../engine/estimate';
+import type { CostReport } from '../../engine/report';
+import { resolvePreset } from '../../rules';
+
+// ───────── 급여 이력 ─────────
+
+/** 적용 시작월 오름차순 (형식이 틀린 값은 비교하지 않음) */
+export const sortedHistory = (h: readonly SalaryRecord[]) =>
+  [...h].sort((a, b) =>
+    isYearMonth(a.effectiveFrom) && isYearMonth(b.effectiveFrom) ? compareYm(a.effectiveFrom, b.effectiveFrom) : 0,
+  );
+
+/** 가장 최근(적용 시작월이 가장 늦은) 급여 이력 */
+export const latestRecord = (p: Person): SalaryRecord | undefined => sortedHistory(p.salaryHistory).at(-1);
+
+/** 추정에 쓰는 요율: 기본 프리셋 */
+export const insuranceRate = (d: Pick<Dataset, 'presets'>) => resolvePreset(d.presets, undefined).insuranceEmployerRate;
+
+export const thisMonth = (now = new Date()): YearMonth =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+/** 빠른 추가 기본 입사월: 등록된 과제 중 가장 이른 시작월, 없으면 이번 달 */
+export function defaultHireYm(d: Pick<Dataset, 'projects'>, now = new Date()): YearMonth {
+  const starts = d.projects.flatMap((p) => p.periods.map((x) => x.start)).filter(isYearMonth);
+  return starts.length > 0 ? starts.sort(compareYm)[0]! : thisMonth(now);
+}
+
+/** 이름 + 기본급만으로 만드는 인력. 입사일은 기본값(확인 필요), 4대보험·퇴직급여충당금은 추정 */
+export function createQuickPerson(
+  id: string,
+  input: { name: string; position?: string; baseSalary: number },
+  d: Pick<Dataset, 'projects' | 'presets'>,
+  now = new Date(),
+): Person {
+  const ym = defaultHireYm(d, now);
+  return {
+    id,
+    name: input.name.trim(),
+    position: (input.position ?? '').trim(),
+    hireDate: `${ym}-01`,
+    hireDateEstimated: true,
+    hireType: 'existing',
+    salaryHistory: [estimatedRecord(input.baseSalary, ym, insuranceRate(d))],
+    leaves: [],
+  };
+}
+
+/**
+ * 표에서 기본급(연) 수정: 가장 최근 급여 이력의 기본급을 바꾼다.
+ * 그 이력에 추정 항목이 남아 있으면 새 기본급으로 다시 추정한다.
+ * 급여 이력이 없으면 입사월부터 적용되는 이력을 새로 만든다(빠른 추가와 같이 추정).
+ */
+export function setLatestBaseSalary(p: Person, baseSalary: number, rate: number): Person {
+  const latest = latestRecord(p);
+  if (!latest) {
+    const ym = /^\d{4}-\d{2}/.test(p.hireDate) ? p.hireDate.slice(0, 7) : thisMonth();
+    return { ...p, salaryHistory: [estimatedRecord(baseSalary, ym, rate)] };
+  }
+  const updated = applyEstimates({ ...latest, components: { ...latest.components, baseSalary } }, rate);
+  return { ...p, salaryHistory: p.salaryHistory.map((r) => (r === latest ? updated : r)) };
+}
+
+// ───────── 배정 ─────────
+
+/** 과제 전체 기간 (연차 기간의 처음~끝). 연차가 없으면 undefined */
+export function projectSpan(p: Project): { start: YearMonth; end: YearMonth } | undefined {
+  const ok = p.periods.filter((x) => isYearMonth(x.start) && isYearMonth(x.end));
+  if (ok.length === 0) return undefined;
+  return {
+    start: ok.map((x) => x.start).sort(compareYm)[0]!,
+    end: ok.map((x) => x.end).sort(compareYm).at(-1)!,
+  };
+}
+
+/** 기본값 배정: 과제 전체 기간 · 참여 · 재원 자동 */
+export function isDefaultAssignment(a: Assignment, p: Project): boolean {
+  const span = projectSpan(p);
+  return !!span && a.start === span.start && a.end === span.end && a.role === 'member' && a.fundType === undefined;
+}
+
+export function defaultAssignment(id: string, personId: string, p: Project, rate: number): Assignment | undefined {
+  const span = projectSpan(p);
+  if (!span) return undefined;
+  return { id, personId, projectId: p.id, role: 'member', start: span.start, end: span.end, rate };
+}
+
+/** 참여율 입력 해석: 빈칸 = null, 0~100·소수 둘째 자리까지 = 숫자, 그 외 = undefined(잘못된 값) */
+export function parseRate(text: string): number | null | undefined {
+  const t = text.trim();
+  if (t === '') return null;
+  if (!/^\d{1,3}(\.\d{0,2})?$/.test(t)) return undefined;
+  const v = Number(t);
+  return v >= 0 && v <= 100 ? v : undefined;
+}
+
+// ───────── 날짜 입력 ─────────
+
+const lastDay = (ym: YearMonth) => {
+  const [y, m] = ym.split('-').map(Number) as [number, number];
+  return new Date(y, m, 0).getDate();
+};
+
+/**
+ * 입사·퇴사일 입력: YYYY-MM-DD 그대로, YYYY-MM이면 입사 = 1일, 퇴사 = 말일.
+ * 형식이 맞지 않으면 입력값을 그대로 돌려 스키마 검증이 오류로 보고하게 한다.
+ */
+export function normalizeDateInput(text: string, kind: 'start' | 'end'): string {
+  const t = text.trim();
+  if (isYearMonth(t)) return `${t}-${kind === 'start' ? '01' : String(lastDay(t)).padStart(2, '0')}`;
+  return t;
+}
+
+export const addMonths = (ym: YearMonth, n: number) => indexToYm(ymToIndex(ym) + n);
+
+// ───────── 계산기 표 ─────────
+
+const LEVEL_RANK: Record<IssueLevel, number> = { info: 0, warning: 1, error: 2 };
+/** 칸·행 색은 오류·경고만 (참고는 표시하지 않음) */
+const worst = (issues: readonly Issue[]): 'error' | 'warning' | undefined => {
+  let w: IssueLevel | undefined;
+  for (const i of issues) if (!w || LEVEL_RANK[i.level] > LEVEL_RANK[w]) w = i.level;
+  return w === 'info' ? undefined : w;
+};
+
+export interface GridCell {
+  projectId: string;
+  assignments: Assignment[];
+  /** 배정이 1건이고 기본값이면 true (0건도 true) */
+  isDefault: boolean;
+  level?: 'error' | 'warning';
+  issues: Issue[];
+}
+
+export interface GridRow {
+  person: Person;
+  latest?: SalaryRecord;
+  /** 이름 옆 '추정' 표시 */
+  estimated: boolean;
+  cells: GridCell[];
+  /** 그 사람의 월 참여율 합계 최댓값(외부 과제 포함, bp). 참여가 없으면 undefined */
+  maxRateBp?: number;
+  /** 최댓값인 달 (첫 달) */
+  maxRateMonth?: YearMonth;
+  rateOver: Issue[];
+  total: CostSummary;
+  /** 행 전체 오류·경고 (칸 + 인력·월 + 인력 단위) */
+  level?: 'error' | 'warning';
+  issues: Issue[];
+}
+
+export interface GridColumn {
+  project: Project;
+  total: CostSummary;
+  level?: 'error' | 'warning';
+  issues: Issue[];
+}
+
+export interface Grid {
+  columns: GridColumn[];
+  rows: GridRow[];
+  total: CostSummary;
+  isComplete: boolean;
+}
+
+export function buildGrid(d: Dataset, r: CostReport): Grid {
+  const projectTotal = new Map(r.projects.map((p) => [p.projectId, p.total]));
+  const personTotal = new Map(r.persons.map((p) => [p.personId, p.total]));
+  const assignmentById = new Map(d.assignments.map((a) => [a.id, a]));
+
+  const issuesByAssignment = new Map<string, Issue[]>();
+  const issuesByPerson = new Map<string, Issue[]>();
+  const issuesByProject = new Map<string, Issue[]>();
+  const push = (m: Map<string, Issue[]>, k: string, i: Issue) => m.set(k, [...(m.get(k) ?? []), i]);
+  for (const i of r.issues) {
+    if (i.assignmentId) push(issuesByAssignment, i.assignmentId, i);
+    const personId = i.personId ?? (i.assignmentId ? assignmentById.get(i.assignmentId)?.personId : undefined);
+    if (personId) push(issuesByPerson, personId, i);
+    else if (i.projectId) push(issuesByProject, i.projectId, i);
+  }
+
+  const maxRate = new Map<string, { bp: number; month: YearMonth }>();
+  for (const m of r.personMonths) {
+    const cur = maxRate.get(m.personId);
+    if (!cur || m.totalBp > cur.bp) maxRate.set(m.personId, { bp: m.totalBp, month: m.month });
+  }
+
+  const columns: GridColumn[] = d.projects.map((project) => {
+    const issues = issuesByProject.get(project.id) ?? [];
+    return { project, total: projectTotal.get(project.id) ?? EMPTY_SUMMARY, issues, level: worst(issues) };
+  });
+
+  const rows: GridRow[] = d.persons.map((person) => {
+    const mine = d.assignments.filter((a) => a.personId === person.id);
+    const cells: GridCell[] = d.projects.map((project) => {
+      const assignments = mine.filter((a) => a.projectId === project.id);
+      const issues = assignments.flatMap((a) => issuesByAssignment.get(a.id) ?? []);
+      return {
+        projectId: project.id,
+        assignments,
+        isDefault: assignments.length === 0 || (assignments.length === 1 && isDefaultAssignment(assignments[0]!, project)),
+        issues,
+        level: worst(issues),
+      };
+    });
+    const issues = issuesByPerson.get(person.id) ?? [];
+    const m = maxRate.get(person.id);
+    return {
+      person,
+      latest: latestRecord(person),
+      estimated: !!person.hireDateEstimated || person.salaryHistory.some((s) => (s.estimated?.length ?? 0) > 0),
+      cells,
+      maxRateBp: m?.bp,
+      maxRateMonth: m?.month,
+      rateOver: issues.filter((i) => i.code === 'RATE_OVER'),
+      total: personTotal.get(person.id) ?? EMPTY_SUMMARY,
+      issues,
+      level: worst(issues),
+    };
+  });
+
+  return { columns, rows, total: r.total, isComplete: r.isComplete };
+}
+
+/** 마우스오버 사유 (오류·경고 먼저, 최대 n건) */
+export function issueTitle(issues: readonly Issue[], n = 8): string {
+  const sorted = [...issues].sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]);
+  const label = { error: '[오류]', warning: '[경고]', info: '[참고]' } as const;
+  const lines = sorted.slice(0, n).map((i) => `${label[i.level]} ${i.message}`);
+  if (sorted.length > n) lines.push(`… 외 ${sorted.length - n}건`);
+  return lines.join('\n');
+}

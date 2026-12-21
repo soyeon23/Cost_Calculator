@@ -134,7 +134,7 @@ describe('version 2 → 3 자동 변환', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(2);
-    expect(r.data.version).toBe(3);
+    expect(r.data.version).toBe(CURRENT_DATASET_VERSION);
     expect(r.data.presets[0]!.salaryStaleMonths).toBe(12);
   });
 
@@ -144,5 +144,44 @@ describe('version 2 → 3 자동 변환', () => {
     const v2 = { ...v1r.data, version: 2, presets: [{ ...v1r.data.presets[0], id: 'x', label: 'x', maxTotalRate: 100, maxConcurrentProjects: 5, maxPIProjects: 3, rounding: { unit: 1, mode: 'floor' }, salaryStaleMonths: 6 }] };
     const r = parseBackupValue(v2);
     expect(r.ok && r.data.presets[0]!.salaryStaleMonths).toBe(6);
+  });
+});
+
+describe('version 3 → 4 자동 변환', () => {
+  const v3 = () => {
+    const r = parseBackupValue(v1);
+    if (!r.ok) throw new Error();
+    const presets = [
+      { id: 'default', label: '기본', maxTotalRate: 100, maxConcurrentProjects: 5, maxPIProjects: 3, rounding: { unit: 1000, mode: 'floor' }, salaryStaleMonths: 12 },
+    ];
+    return { ...r.data, version: 3, presets };
+  };
+
+  it('프리셋에 insuranceEmployerRate가 없으면 기본 프리셋 값(0.105)으로 채움', () => {
+    const r = parseBackupValue(v3());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.migratedFrom).toBe(3);
+    expect(r.data.version).toBe(4);
+    expect(r.data.presets[0]!.insuranceEmployerRate).toBe(0.105);
+  });
+
+  it('이미 값이 있으면 유지', () => {
+    const d = v3();
+    const r = parseBackupValue({ ...d, presets: [{ ...d.presets[0], insuranceEmployerRate: 0.09 }] });
+    expect(r.ok && r.data.presets[0]!.insuranceEmployerRate).toBe(0.09);
+  });
+
+  it('version 1에서도 1→2→3→4로 이어서 변환', () => {
+    const old = { ...v1, presets: [{ id: 'default', label: '기본', maxTotalRate: 100, maxConcurrentProjects: 5, maxPIProjects: 3, rounding: { unit: 1000, mode: 'floor' } }] };
+    const r = parseBackupValue(old);
+    expect(r.ok && [r.migratedFrom, r.data.version, r.data.presets[0]!.salaryStaleMonths, r.data.presets[0]!.insuranceEmployerRate]).toEqual([1, 4, 12, 0.105]);
+  });
+
+  it('요율이 0~1 밖이면 거부', () => {
+    const d = v3();
+    for (const bad of [-0.1, 1.5, '0.1']) {
+      expect(parseBackupValue({ ...d, presets: [{ ...d.presets[0], insuranceEmployerRate: bad }] }).ok).toBe(false);
+    }
   });
 });

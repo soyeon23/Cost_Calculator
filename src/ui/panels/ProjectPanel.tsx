@@ -1,0 +1,256 @@
+/** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
+import { useState } from 'react';
+import type { Project, ProjectPeriod, ProjectType } from '../../domain/types';
+import { projectSchema } from '../../domain/schema';
+import { isYearMonth, ymToIndex } from '../../domain/yearMonth';
+import { useApp } from '../../store';
+import { ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
+import { addMonths, isDefaultAssignment, projectSpan, thisMonth } from '../calculator/model';
+import { navStore } from '../nav';
+import { btn, cx, inputCls, newId } from '../util';
+import { zodMessages } from '../zodMessages';
+import { Section, SidePanel } from './SidePanel';
+
+export const NEW_PROJECT = '__new__';
+
+const FIELD_LABELS: Record<string, string> = {
+  code: '과제번호',
+  name: '과제명',
+  agency: '전담기관',
+  periods: '연차',
+  start: '시작월',
+  end: '종료월',
+  rulePresetId: '적용 프리셋',
+  laborCostCapByYear: '연차별 한도',
+  laborCostCap: '전체 기간 한도',
+  cashRatioMin: '현금 최소 비율',
+  projectType: '과제 유형',
+};
+
+export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { rnd: 'R&D', voucher: '바우처', other: '기타' };
+
+interface PeriodRow extends ProjectPeriod {
+  cap: number | undefined;
+}
+
+function newProject(presetId: string): Project {
+  const start = thisMonth();
+  return {
+    id: newId('project'),
+    code: '',
+    name: '',
+    agency: '',
+    periods: [{ year: 1, start, end: addMonths(start, 11) }],
+    rulePresetId: presetId,
+    projectType: 'rnd',
+    countsTowardLimit: true,
+  };
+}
+
+/** 스키마 외 연차 구성 검사: 연차 1부터 연속, 기간이 앞 연차 뒤에 오도록 */
+function periodErrors(rows: PeriodRow[]): string[] {
+  const errs: string[] = [];
+  if (rows.length === 0) errs.push('연차: 1개 이상 필요');
+  rows.forEach((r, i) => {
+    const prev = rows[i - 1];
+    if (prev && isYearMonth(r.start) && isYearMonth(prev.end) && ymToIndex(r.start) <= ymToIndex(prev.end)) {
+      errs.push(`${r.year}차년도: 시작월이 ${prev.year}차년도 종료월(${prev.end})보다 뒤여야 함`);
+    }
+  });
+  return errs;
+}
+
+export function ProjectPanel({ projectId }: { projectId: string }) {
+  const projects = useApp((s) => s.dataset.projects);
+  const presets = useApp((s) => s.dataset.presets);
+  const close = () => navStore.getState().openPanel(undefined);
+  const existing = projects.find((p) => p.id === projectId);
+  if (!existing && projectId !== NEW_PROJECT) return null;
+  const initial = existing ?? newProject(presets[0]?.id ?? 'default');
+  return <ProjectForm key={projectId} initial={initial} isNew={!existing} onClose={close} />;
+}
+
+function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => void }) {
+  const presets = useApp((s) => s.dataset.presets);
+  const assignments = useApp((s) => s.dataset.assignments);
+  const upsertProject = useApp((s) => s.upsertProject);
+  const upsertAssignment = useApp((s) => s.upsertAssignment);
+  const deleteProject = useApp((s) => s.deleteProject);
+
+  const [p, setP] = useState<Project>(props.initial);
+  const [rows, setRows] = useState<PeriodRow[]>(() =>
+    [...props.initial.periods].sort((a, b) => a.year - b.year).map((x) => ({ ...x, cap: props.initial.laborCostCapByYear?.[x.year] })),
+  );
+  const [cashRatioText, setCashRatioText] = useState(props.initial.cashRatioMin === undefined ? '' : String(props.initial.cashRatioMin));
+  const [errors, setErrors] = useState<string[]>([]);
+  const set = (patch: Partial<Project>) => setP({ ...p, ...patch });
+  const setRow = (i: number, patch: Partial<PeriodRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  const addRow = () => {
+    const last = rows.at(-1);
+    const start = last && isYearMonth(last.end) ? addMonths(last.end, 1) : thisMonth();
+    setRows([...rows, { year: rows.length + 1, start, end: addMonths(start, 11), cap: undefined }]);
+  };
+
+  const save = () => {
+    const errs: string[] = [];
+    if (p.name.trim() === '') errs.push('과제명: 입력 필요');
+    errs.push(...periodErrors(rows));
+    let cashRatioMin: number | undefined;
+    if (cashRatioText.trim() !== '') {
+      cashRatioMin = Number(cashRatioText);
+      if (!Number.isFinite(cashRatioMin)) errs.push('현금 최소 비율: 숫자여야 함');
+    }
+    const caps: Record<number, number> = {};
+    for (const r of rows) if (r.cap !== undefined) caps[r.year] = r.cap;
+    const candidate: Project = {
+      id: p.id,
+      code: p.code.trim(),
+      name: p.name.trim(),
+      agency: p.agency.trim(),
+      periods: rows.map(({ year, start, end }) => ({ year, start, end })),
+      rulePresetId: p.rulePresetId,
+      projectType: p.projectType,
+      countsTowardLimit: p.countsTowardLimit,
+      ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
+      ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
+      ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
+    };
+    const result = projectSchema.safeParse(candidate);
+    if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
+    if (errs.length > 0) return setErrors([...new Set(errs)]);
+    const saved = result.data!;
+    upsertProject(saved);
+    // 기본값 배정(과제 전체 기간)은 바뀐 과제 기간을 따라간다
+    const span = projectSpan(saved);
+    if (!props.isNew && span) {
+      for (const a of assignments) {
+        if (a.projectId === saved.id && isDefaultAssignment(a, props.initial) && (a.start !== span.start || a.end !== span.end)) {
+          upsertAssignment({ ...a, start: span.start, end: span.end });
+        }
+      }
+    }
+    props.onClose();
+  };
+
+  const remove = () => {
+    const n = assignments.filter((a) => a.projectId === p.id).length;
+    const extra = n > 0 ? `\n이 과제의 참여 배정 ${n}건도 함께 삭제됩니다.` : '';
+    if (window.confirm(`'${props.initial.name || props.initial.code || '이름 없음'}' 과제를 삭제할까요?${extra}`)) {
+      deleteProject(p.id);
+      props.onClose();
+    }
+  };
+
+  return (
+    <SidePanel
+      title={props.isNew ? '과제 추가' : props.initial.name || '과제'}
+      onClose={props.onClose}
+      footer={
+        <div className="space-y-2">
+          <ErrorList errors={errors} />
+          <div className="flex gap-2">
+            <button className={cx(btn.base, btn.primary)} onClick={save}>
+              {props.isNew ? '추가' : '저장'}
+            </button>
+            <button className={cx(btn.base, btn.secondary)} onClick={props.onClose}>
+              취소
+            </button>
+            {!props.isNew && (
+              <button className={cx(btn.base, btn.danger, 'ml-auto')} onClick={remove}>
+                과제 삭제
+              </button>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <Section title="과제 정보">
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="과제명" className="col-span-2">
+            <input className={inputCls} value={p.name} onChange={(e) => set({ name: e.target.value })} />
+          </Field>
+          <Field label="과제번호">
+            <input className={inputCls} value={p.code} onChange={(e) => set({ code: e.target.value })} />
+          </Field>
+          <Field label="전담기관">
+            <input className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
+          </Field>
+          <Field label="과제 유형">
+            <select className={inputCls} value={p.projectType} onChange={(e) => set({ projectType: e.target.value as ProjectType })}>
+              {(Object.keys(PROJECT_TYPE_LABEL) as ProjectType[]).map((t) => (
+                <option key={t} value={t}>
+                  {PROJECT_TYPE_LABEL[t]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="적용 프리셋">
+            <select className={inputCls} value={p.rulePresetId} onChange={(e) => set({ rulePresetId: e.target.value })}>
+              {presets.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="col-span-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={p.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />
+            3책5공 산입 (해제 시 과제 수에서 제외, 참여율 합계에는 포함 · 해당 여부는 지침 확인)
+          </label>
+          <Field label="현금 최소 비율 (%, 선택)">
+            <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />
+          </Field>
+          <Field label="전체 기간 인건비 한도 (선택)">
+            <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
+          </Field>
+        </div>
+      </Section>
+
+      <Section
+        title="연차 기간 · 인건비 한도"
+        action={
+          <div className="flex gap-1">
+            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={addRow}>
+              + 연차
+            </button>
+            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} disabled={rows.length <= 1} onClick={() => setRows(rows.slice(0, -1))}>
+              마지막 연차 삭제
+            </button>
+          </div>
+        }
+      >
+        <table className="text-sm">
+          <thead className="text-left text-xs text-slate-500">
+            <tr>
+              <th className="pr-2 font-normal">연차</th>
+              <th className="pr-1 font-normal">시작월</th>
+              <th className="pr-1 font-normal">종료월</th>
+              <th className="font-normal">인건비 한도 (원, 선택)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.year}>
+                <td className="py-0.5 pr-2">{r.year}차</td>
+                <td className="py-0.5 pr-1">
+                  <YmInput ariaLabel={`${r.year}차년도 시작월`} value={r.start} onChange={(v) => setRow(i, { start: v })} />
+                </td>
+                <td className="py-0.5 pr-1">
+                  <YmInput ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
+                </td>
+                <td className="py-0.5">
+                  <OptionalMoneyInput ariaLabel={`${r.year}차년도 인건비 한도`} value={r.cap} onChange={(v) => setRow(i, { cap: v })} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <ul className="list-disc pl-4 text-xs text-slate-500">
+          <li>한도를 비운 연차는 '한도 미입력'(참고)으로 표시</li>
+          <li>기간을 바꾸면 기본값 배정(과제 전체 기간)도 새 기간을 따라감 · 기간을 직접 정한 배정은 그대로</li>
+        </ul>
+      </Section>
+    </SidePanel>
+  );
+}

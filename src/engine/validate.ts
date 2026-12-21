@@ -20,6 +20,7 @@ import {
   salaryForMonth,
   type CostLine,
 } from './cost';
+import { ESTIMATED_FIELD_LABEL } from './estimate';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
 
 const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -292,6 +293,31 @@ function validateSalaryStale(data: Dataset, persons: Map<string, Person>, lines:
     }));
 }
 
+/**
+ * 추정·기본값 입력 (ESTIMATED_INPUT, info). 사람별 1건.
+ * 입사일 기본값(hireDateEstimated)과 급여 이력의 추정 항목(estimated)을 함께 알린다.
+ */
+function validateEstimatedInputs(data: Dataset): Issue[] {
+  const issues: Issue[] = [];
+  for (const p of data.persons) {
+    const parts: string[] = [];
+    if (p.hireDateEstimated) parts.push(`입사일 기본값(${p.hireDate})`);
+    for (const r of p.salaryHistory) {
+      if (r.estimated && r.estimated.length > 0) {
+        parts.push(`${r.effectiveFrom} 급여의 ${r.estimated.map((f) => ESTIMATED_FIELD_LABEL[f]).join('·')} 추정값`);
+      }
+    }
+    if (parts.length === 0) continue;
+    issues.push({
+      level: 'info',
+      code: 'ESTIMATED_INPUT',
+      message: `${p.name || p.id}: 확인 필요 - ${parts.join(', ')}`,
+      personId: p.id,
+    });
+  }
+  return issues;
+}
+
 function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue[] {
   const issues: Issue[] = [];
   for (const project of data.projects) {
@@ -388,5 +414,6 @@ export function validate(
   issues.push(...validatePersonMonths(data, persons));
   issues.push(...validateProjectTotals(data, cells));
   issues.push(...validateSalaryStale(data, persons, lines));
+  issues.push(...validateEstimatedInputs(data));
   return issues;
 }

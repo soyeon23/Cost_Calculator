@@ -22,11 +22,16 @@ export interface SalaryComponents {
   include: SalaryInclude;
 }
 
+/** 빠른 추가 시 자동 추정할 수 있는 급여 항목 */
+export type EstimatedField = 'insuranceEmployer' | 'severanceReserve';
+
 /** 급여 이력 1건: effectiveFrom 월부터 다음 이력 전까지 적용 */
 export interface SalaryRecord {
   effectiveFrom: YearMonth;
   /** 연간 금액 */
   components: SalaryComponents;
+  /** 자동 추정값으로 들어간 항목 (사용자가 직접 고치면 빠짐). ESTIMATED_INPUT(info) 대상 */
+  estimated?: EstimatedField[];
 }
 
 export type LeaveType = '육아휴직' | '병가' | '기타';
@@ -48,6 +53,8 @@ export interface Person {
   resignDate?: string;
   /** 기존 인력(현물) / 신규 채용(현금) */
   hireType: HireType;
+  /** 입사일이 기본값으로 들어감 (직접 입력 전까지 ESTIMATED_INPUT 대상) */
+  hireDateEstimated?: boolean;
   /** 급여 이력. 각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 이력 적용 */
   salaryHistory: SalaryRecord[];
   leaves: Leave[];
@@ -122,11 +129,13 @@ export interface RulePreset {
   rounding: RoundingRule;
   /** 적용 중인 급여의 시작월이 이 개월 수 이상 지나면 SALARY_STALE(info) */
   salaryStaleMonths: number;
+  /** 4대보험 기관부담 추정 요율(0~1). 빠른 추가 인력의 추정값에만 사용 */
+  insuranceEmployerRate: number;
 }
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 3;
+  version: 4;
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
@@ -150,7 +159,8 @@ export type IssueCode =
   | 'AFTER_RESIGN'
   | 'ON_LEAVE'
   | 'ZERO_RATE'
-  | 'SALARY_STALE';
+  | 'SALARY_STALE'
+  | 'ESTIMATED_INPUT';
 
 export interface Issue {
   level: IssueLevel;

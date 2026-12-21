@@ -4,15 +4,11 @@
 import { useEffect, useState } from 'react';
 import type { Issue, IssueCode, IssueLevel } from '../../domain/types';
 import { useApp } from '../../store';
-import { issueTarget, navStore, useNav } from '../nav';
-import { cx, getReport, inputCls, ISSUE_LABEL } from '../util';
+import { issueTarget, useNav } from '../nav';
+import { cx, getReport, inputCls, ISSUE_LABEL, LEVEL_BADGE } from '../util';
 
 const LEVEL_LABEL: Record<IssueLevel, string> = { error: '오류', warning: '경고', info: '참고' };
-const LEVEL_STYLE: Record<IssueLevel, string> = {
-  error: 'bg-red-100 text-red-800',
-  warning: 'bg-amber-100 text-amber-800',
-  info: 'bg-sky-100 text-sky-800',
-};
+const LEVEL_STYLE = LEVEL_BADGE;
 const LEVEL_ORDER: IssueLevel[] = ['error', 'warning', 'info'];
 
 export function IssuesPage() {
@@ -64,13 +60,12 @@ export function IssuesPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <div>
-        <h2 className="text-lg font-semibold">검증 목록</h2>
-        <p className="mt-1 text-xs text-slate-500">항목을 누르면 원인을 고칠 수 있는 입력 화면으로 이동</p>
+        <p className="mt-1 text-xs text-slate-500">항목을 누르면 계산기에서 고칠 칸·행·패널로 이동</p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm">
+      <div className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 bg-white p-2 text-sm">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-slate-600">수준</span>
           <select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value as IssueLevel | '')}>
@@ -115,7 +110,7 @@ export function IssuesPage() {
             ))}
           </select>
         </label>
-        <button className="text-sm text-blue-700 hover:underline" onClick={reset}>
+        <button className="text-sm text-navy-700 hover:underline" onClick={reset}>
           필터 초기화
         </button>
         <span className="ml-auto text-xs text-slate-600 tabular-nums">
@@ -132,41 +127,41 @@ export function IssuesPage() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-600">
               <tr>
-                <th className="px-3 py-2">수준</th>
-                <th className="px-3 py-2">항목</th>
-                <th className="px-3 py-2">인력</th>
-                <th className="px-3 py-2">과제</th>
-                <th className="px-3 py-2">시기</th>
-                <th className="px-3 py-2">내용</th>
-                <th className="px-3 py-2">이동</th>
+                <th className="px-2 py-1">수준</th>
+                <th className="px-2 py-1">항목</th>
+                <th className="px-2 py-1">인력</th>
+                <th className="px-2 py-1">과제</th>
+                <th className="px-2 py-1">시기</th>
+                <th className="px-2 py-1">내용</th>
+                <th className="px-2 py-1">이동</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((i, k) => {
-                const target = issueTarget(i);
-                const go = () => target && navStore.getState().go(target.tab, target.focus);
+                const target = issueTarget(i, (id) => dataset.assignments.find((a) => a.id === id)?.personId);
+                const go = () => target?.go();
                 return (
                   <tr
                     key={k}
                     onClick={go}
-                    className={cx('border-t border-slate-100 align-top', target && 'cursor-pointer hover:bg-blue-50')}
+                    className={cx('border-t border-slate-100 align-top', target && 'cursor-pointer hover:bg-navy-50')}
                   >
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1">
                       <span className={cx('rounded px-1.5 py-0.5 text-xs font-medium', LEVEL_STYLE[i.level])}>
                         {LEVEL_LABEL[i.level]}
                       </span>
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{ISSUE_LABEL[i.code]}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">{i.personId ? personName.get(i.personId) : '—'}</td>
-                    <td className="px-3 py-2">{i.projectId ? projectName.get(i.projectId) : '—'}</td>
-                    <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                    <td className="px-2 py-1 whitespace-nowrap">{ISSUE_LABEL[i.code]}</td>
+                    <td className="px-2 py-1 whitespace-nowrap">{i.personId ? personName.get(i.personId) : '—'}</td>
+                    <td className="px-2 py-1">{i.projectId ? projectName.get(i.projectId) : '—'}</td>
+                    <td className="px-2 py-1 tabular-nums whitespace-nowrap">
                       {i.month ? (i.monthEnd && i.monthEnd !== i.month ? `${i.month}~${i.monthEnd}` : i.month) : i.projectYear ? `${i.projectYear}차년도` : '—'}
                     </td>
-                    <td className="px-3 py-2">{i.message}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">
+                    <td className="px-2 py-1">{i.message}</td>
+                    <td className="px-2 py-1 whitespace-nowrap">
                       {target ? (
                         <button
-                          className="text-blue-700 hover:underline"
+                          className="text-navy-700 hover:underline"
                           onClick={(e) => {
                             e.stopPropagation();
                             go();

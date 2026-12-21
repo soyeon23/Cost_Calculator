@@ -10,11 +10,14 @@
  * version 2 → 3
  * - RulePreset.salaryStaleMonths 없음 → 기본 프리셋(default.json) 값
  *
+ * version 3 → 4
+ * - RulePreset.insuranceEmployerRate 없음 → 기본 프리셋(default.json) 값
+ *
  * 형식이 예상과 다르면 손대지 않고 넘겨, 이후 스키마 검증이 오류로 보고하게 한다.
  */
 import defaultPreset from '../rules/presets/default.json';
 
-export const CURRENT_DATASET_VERSION = 3;
+export const CURRENT_DATASET_VERSION = 4;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -59,7 +62,17 @@ function v2to3(d: Obj): Obj {
   };
 }
 
-const STEPS: Record<number, (d: Obj) => Obj> = { 1: v1to2, 2: v2to3 };
+function v3to4(d: Obj): Obj {
+  return {
+    ...d,
+    version: 4,
+    presets: Array.isArray(d.presets)
+      ? d.presets.map((p) => (isObj(p) ? { insuranceEmployerRate: defaultPreset.insuranceEmployerRate, ...p } : p))
+      : d.presets,
+  };
+}
+
+const STEPS: Record<number, (d: Obj) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4 };
 
 export interface MigrationResult {
   value: unknown;

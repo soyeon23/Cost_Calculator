@@ -49,7 +49,7 @@ export interface AppState {
 }
 
 export function emptyDataset(): Dataset {
-  return { version: 3, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
+  return { version: 4, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
 }
 
 export function hasUserData(d: Dataset): boolean {

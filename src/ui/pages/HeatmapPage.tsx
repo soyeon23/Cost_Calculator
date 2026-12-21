@@ -34,11 +34,11 @@ function dataRange(d: Dataset): [YearMonth, YearMonth] | undefined {
 function cellClass(rate: PersonMonthRate | undefined, over: boolean): string {
   if (!rate) return 'bg-white text-slate-300';
   if (over) return 'bg-red-600 font-semibold text-white';
-  if (rate.totalBp === 10000) return 'bg-blue-800 font-semibold text-white';
+  if (rate.totalBp === 10000) return 'bg-navy-800 font-semibold text-white';
   if (rate.totalBp === 0) return 'bg-white text-slate-500';
-  if (rate.totalBp < 5000) return 'bg-blue-100 text-slate-800';
-  if (rate.totalBp < 8000) return 'bg-blue-200 text-slate-800';
-  return 'bg-blue-400 text-white';
+  if (rate.totalBp < 5000) return 'bg-navy-100 text-slate-800';
+  if (rate.totalBp < 8000) return 'bg-navy-200 text-slate-800';
+  return 'bg-navy-400 text-white';
 }
 
 export function HeatmapPage() {
@@ -65,8 +65,7 @@ export function HeatmapPage() {
 
   if (dataset.persons.length === 0 || !range) {
     return (
-      <div className="space-y-4">
-        <h2 className="text-lg font-semibold">참여율 현황</h2>
+      <div className="space-y-2">
         <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
           표시할 인력·배정 없음
         </p>
@@ -78,9 +77,8 @@ export function HeatmapPage() {
   const years = [...new Set(months.map((m) => m.slice(0, 4)))];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <div>
-        <h2 className="text-lg font-semibold">참여율 현황</h2>
         <ul className="mt-1 list-disc pl-5 text-xs text-slate-500">
           <li>칸 = 그 달 참여율 합계(%) · 외부 참여 과제 포함 · 마우스를 올리면 과제별 참여율과 사유 표시</li>
           <li>
@@ -90,12 +88,12 @@ export function HeatmapPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-xs" aria-label="범례">
-        <Legend cls="bg-blue-100">50% 미만</Legend>
-        <Legend cls="bg-blue-200">80% 미만</Legend>
-        <Legend cls="bg-blue-400">100% 미만</Legend>
-        <Legend cls="bg-blue-800">정확히 100%</Legend>
+        <Legend cls="bg-navy-100">50% 미만</Legend>
+        <Legend cls="bg-navy-200">80% 미만</Legend>
+        <Legend cls="bg-navy-400">100% 미만</Legend>
+        <Legend cls="bg-navy-800">정확히 100%</Legend>
         <Legend cls="bg-red-600">상한 초과 (오류)</Legend>
-        <Legend cls="bg-white ring-2 ring-inset ring-amber-400">과제 수 경고</Legend>
+        <Legend cls="bg-white ring-2 ring-inset ring-orange-400">과제 수 경고</Legend>
         <Legend cls="hatch bg-slate-100">퇴사 후 · 휴직</Legend>
       </div>
 
@@ -157,7 +155,7 @@ export function HeatmapPage() {
                         cellClass(rate, over),
                         blocked && 'hatch',
                         blocked && !rate && 'bg-slate-100',
-                        warn && !over && 'ring-2 ring-inset ring-amber-400',
+                        warn && !over && 'ring-2 ring-inset ring-orange-400',
                         ex && !over && 'ring-2 ring-inset ring-red-500',
                         m.endsWith('-01') && 'border-l-slate-200',
                       )}
@@ -253,7 +251,7 @@ function Tooltip(props: {
       {props.issues.length > 0 && (
         <ul className="space-y-0.5 border-t border-slate-100 pt-1.5">
           {props.issues.map((i, k) => (
-            <li key={k} className={i.level === 'error' ? 'text-red-700' : 'text-amber-700'}>
+            <li key={k} className={i.level === 'error' ? 'text-red-700' : 'text-orange-700'}>
               {i.message}
             </li>
           ))}

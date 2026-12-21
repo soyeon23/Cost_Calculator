@@ -50,6 +50,10 @@ export const salarySchema: z.ZodType<SalaryComponents> = z.object({
 export const salaryRecordSchema: z.ZodType<SalaryRecord> = z.object({
   effectiveFrom: yearMonth,
   components: salarySchema,
+  estimated: z
+    .array(z.enum(['insuranceEmployer', 'severanceReserve'], { error: '추정 항목은 4대보험·퇴직급여충당금만 가능합니다' }))
+    .refine((a) => new Set(a).size === a.length, '추정 항목이 중복되었습니다')
+    .optional(),
 });
 
 export const leaveSchema: z.ZodType<Leave> = z
@@ -70,6 +74,7 @@ export const personSchema: z.ZodType<Person> = z
     hireDate: date,
     resignDate: date.optional(),
     hireType: z.enum(['existing', 'new']),
+    hireDateEstimated: z.boolean().optional(),
     salaryHistory: z.array(salaryRecordSchema),
     leaves: z.array(leaveSchema),
   })
@@ -141,10 +146,11 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
     mode: z.enum(['floor', 'round', 'ceil']),
   }),
   salaryStaleMonths: z.number().int().positive(),
+  insuranceEmployerRate: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1, '1 이하여야 합니다'),
 });
 
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(3, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(4, { error: '지원하지 않는 데이터 버전입니다' }),
   persons: z.array(personSchema),
   projects: z.array(projectSchema),
   assignments: z.array(assignmentSchema),

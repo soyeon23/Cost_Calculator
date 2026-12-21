@@ -24,6 +24,7 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   ON_LEAVE: '휴직 중 배정',
   ZERO_RATE: '참여율 0% 배정',
   SALARY_STALE: '급여 갱신 누락',
+  ESTIMATED_INPUT: '추정값 확인 필요',
 };
 
 export const EXCLUDE_LABEL: Record<ExcludeReason, string> = {
@@ -53,12 +54,21 @@ export function getReport(dataset: Dataset): ReportResult {
 }
 
 export const btn = {
-  base: 'inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50',
-  primary: 'bg-blue-600 text-white hover:bg-blue-700',
+  base: 'inline-flex items-center gap-1 rounded px-2.5 py-1 text-sm font-medium disabled:opacity-50',
+  primary: 'bg-navy-700 text-white hover:bg-navy-800',
   secondary: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
   danger: 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
-  link: 'text-sm text-blue-700 hover:underline',
+  link: 'text-sm text-navy-600 hover:underline',
 };
-export const cx = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ');
+export const cx = (...parts: (string | false | undefined | null)[]) => parts.filter(Boolean).join(' ');
 export const inputCls =
-  'rounded-md border border-slate-300 bg-white px-2 py-1 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500';
+  'h-7 rounded border border-slate-300 bg-white px-1.5 text-sm focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500';
+
+/** 오류·경고 색 (빨강·주황만) */
+export const LEVEL_TEXT = { error: 'text-red-700', warning: 'text-orange-700', info: 'text-slate-500' } as const;
+export const LEVEL_BADGE = {
+  error: 'bg-red-100 text-red-800',
+  warning: 'bg-orange-100 text-orange-800',
+  info: 'bg-slate-100 text-slate-700',
+} as const;
+export const LEVEL_LABEL = { error: '오류', warning: '경고', info: '참고' } as const;

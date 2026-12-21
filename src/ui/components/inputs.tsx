@@ -1,20 +1,21 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { isYearMonth } from '../../domain/yearMonth';
 import { cx, fmtNum, inputCls } from '../util';
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: string; className?: string }) {
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-slate-700">{label}</span>
+    <label className={cx('flex flex-col gap-0.5', className)}>
+      <span className="text-xs font-medium text-slate-600">{label}</span>
       {children}
       {hint && <span className="text-xs text-slate-500">{hint}</span>}
     </label>
   );
 }
 
-const MASK = '●●●';
+export const MASK = '●●●';
 const parseDigits = (s: string) => s.replace(/[^\d]/g, '');
 
-/** 원 단위 금액 입력 (쉼표 표시). masked면 ●●● 버튼으로 표시하고 클릭 시 onReveal */
+/** 원 단위 금액 입력 (쉼표 표시). masked면 ●●● 버튼, 누르면 onReveal */
 export function MoneyInput(props: {
   value: number;
   onChange: (v: number) => void;
@@ -28,9 +29,9 @@ export function MoneyInput(props: {
       <button
         type="button"
         onClick={props.onReveal}
-        title="클릭하여 금액 표시"
+        title="눌러서 금액 표시"
         aria-label={`${props.ariaLabel ?? '금액'} 표시`}
-        className={cx(inputCls, 'w-36 text-left tracking-widest text-slate-500', props.className)}
+        className={cx(inputCls, 'w-28 text-left tracking-widest text-slate-500', props.className)}
       >
         {MASK}
       </button>
@@ -40,7 +41,7 @@ export function MoneyInput(props: {
     <input
       inputMode="numeric"
       aria-label={props.ariaLabel}
-      className={cx(inputCls, 'w-36 text-right tabular-nums', props.className)}
+      className={cx(inputCls, 'w-28 text-right tabular-nums', props.className)}
       value={fmtNum(props.value)}
       onChange={(e) => {
         const d = parseDigits(e.target.value);
@@ -56,13 +57,14 @@ export function OptionalMoneyInput(props: {
   onChange: (v: number | undefined) => void;
   placeholder?: string;
   ariaLabel?: string;
+  className?: string;
 }) {
   return (
     <input
       inputMode="numeric"
       aria-label={props.ariaLabel}
       placeholder={props.placeholder ?? '미입력'}
-      className={cx(inputCls, 'w-40 text-right tabular-nums')}
+      className={cx(inputCls, 'w-32 text-right tabular-nums', props.className)}
       value={props.value === undefined ? '' : fmtNum(props.value)}
       onChange={(e) => {
         const d = parseDigits(e.target.value);
@@ -72,14 +74,53 @@ export function OptionalMoneyInput(props: {
   );
 }
 
-/** 표시 전용 금액. 기본 ●●●, 클릭하면 표시/숨김 전환 */
+/** YYYY-MM 텍스트 입력 (브라우저 달력 없음). 형식이 틀리면 빨간 테두리 */
+export function YmInput(props: { value: string; onChange: (v: string) => void; ariaLabel?: string; className?: string }) {
+  const bad = props.value !== '' && !isYearMonth(props.value);
+  return (
+    <input
+      aria-label={props.ariaLabel}
+      placeholder="YYYY-MM"
+      maxLength={7}
+      inputMode="numeric"
+      title={bad ? 'YYYY-MM 형식 (예: 2027-03)' : undefined}
+      className={cx(inputCls, 'w-20 tabular-nums', bad && 'border-red-500', props.className)}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value.trim())}
+    />
+  );
+}
+
+/** 입사·퇴사일 텍스트 입력: YYYY-MM 또는 YYYY-MM-DD */
+export function DateTextInput(props: {
+  value: string;
+  onChange: (v: string) => void;
+  ariaLabel?: string;
+  placeholder?: string;
+  className?: string;
+}) {
+  const bad = props.value !== '' && !/^\d{4}-\d{2}(-\d{2})?$/.test(props.value);
+  return (
+    <input
+      aria-label={props.ariaLabel}
+      placeholder={props.placeholder ?? 'YYYY-MM(-DD)'}
+      maxLength={10}
+      title="YYYY-MM 또는 YYYY-MM-DD"
+      className={cx(inputCls, 'w-28 tabular-nums', bad && 'border-red-500', props.className)}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value.trim())}
+    />
+  );
+}
+
+/** 표시 전용 금액. 기본 ●●●, 누르면 표시/숨김 전환 */
 export function MaskedAmount({ value, suffix = '원' }: { value: number; suffix?: string }) {
   const [shown, setShown] = useState(false);
   return (
     <button
       type="button"
       onClick={() => setShown((s) => !s)}
-      title={shown ? '클릭하여 숨기기' : '클릭하여 표시'}
+      title={shown ? '눌러서 숨기기' : '눌러서 표시'}
       className="rounded px-1 tabular-nums hover:bg-slate-100"
     >
       {shown ? `${fmtNum(value)}${suffix}` : <span className="tracking-widest text-slate-500">{MASK}</span>}
@@ -90,10 +131,45 @@ export function MaskedAmount({ value, suffix = '원' }: { value: number; suffix?
 export function ErrorList({ errors }: { errors: string[] }) {
   if (errors.length === 0) return null;
   return (
-    <ul className="list-disc space-y-0.5 rounded-md border border-red-200 bg-red-50 py-2 pr-3 pl-6 text-sm text-red-700">
+    <ul role="alert" className="list-disc space-y-0.5 rounded border border-red-200 bg-red-50 py-1.5 pr-2 pl-5 text-xs text-red-700">
       {errors.map((e, i) => (
         <li key={i}>{e}</li>
       ))}
     </ul>
   );
+}
+
+/** 추정값 표시: '추정' 글자 + 확인 버튼(누르면 추정 표시 해제) */
+export function EstimateBadge({ title, onConfirm }: { title: string; onConfirm?: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs">
+      <span title={title} className="rounded border border-orange-300 bg-orange-50 px-1 text-orange-800">
+        추정
+      </span>
+      {onConfirm && (
+        <button type="button" className="text-navy-600 hover:underline" onClick={onConfirm} title="값이 맞으면 추정 표시 해제">
+          확인
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** 바깥을 누르거나 Esc를 누르면 닫힘 */
+export function useDismiss(open: boolean, onClose: () => void, ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose, ref]);
 }

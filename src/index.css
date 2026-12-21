@@ -1,8 +1,28 @@
 @import "tailwindcss";
 
-/* 시스템 폰트만 사용 (외부 폰트 로드 없음) */
+/* 시스템 폰트만 사용 (외부 폰트 로드 없음) · 색은 회색(slate)·남색(navy) + 오류 빨강·경고 주황 */
 @theme {
   --font-sans: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --color-navy-50: #f0f3f9;
+  --color-navy-100: #dde4f0;
+  --color-navy-200: #bccadf;
+  --color-navy-300: #93a8c8;
+  --color-navy-400: #6682ac;
+  --color-navy-500: #47648f;
+  --color-navy-600: #344d74;
+  --color-navy-700: #283c5d;
+  --color-navy-800: #1f2f4a;
+  --color-navy-900: #172338;
+}
+
+body {
+  font-size: 14px;
+}
+
+/* 숫자 입력칸 스핀 버튼 숨김 */
+input[inputmode="decimal"],
+input[inputmode="numeric"] {
+  -moz-appearance: textfield;
 }
 
 /* 참여율 현황: 퇴사 후·휴직 달 회색 빗금 */
