@@ -1,31 +1,71 @@
 @import "tailwindcss";
 
-/* 시스템 폰트만 사용 (외부 폰트 로드 없음) · 색은 회색(slate)·남색(navy) + 오류 빨강·경고 주황 */
+/* 글꼴: Pretendard 로컬 번들(main.tsx에서 import, 외부 CDN 없음) → 없으면 시스템 폰트
+   색: 진녹색(brand) 강조 + 회녹색(sage) 배경, 빨강 = 오류·상한 초과, 주황 = 경고 */
 @theme {
-  --font-sans: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
-  --color-navy-50: #f0f3f9;
-  --color-navy-100: #dde4f0;
-  --color-navy-200: #bccadf;
-  --color-navy-300: #93a8c8;
-  --color-navy-400: #6682ac;
-  --color-navy-500: #47648f;
-  --color-navy-600: #344d74;
-  --color-navy-700: #283c5d;
-  --color-navy-800: #1f2f4a;
-  --color-navy-900: #172338;
+  --font-sans: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --color-brand-50: #eef6f0;
+  --color-brand-100: #d8ebdd;
+  --color-brand-200: #b3d6bd;
+  --color-brand-300: #84bb95;
+  --color-brand-400: #4f9a68;
+  --color-brand-500: #2d7d4b;
+  --color-brand-600: #1c6b3c;
+  --color-brand-700: #135d33;
+  --color-brand-800: #0e4a29;
+  --color-brand-900: #0a3820;
+  --color-sage-50: #f6f8f6;
+  --color-sage-100: #eef2ef;
+  --color-sage-200: #e2e8e3;
+  --color-sage-300: #cfd8d1;
 }
 
 body {
   font-size: 14px;
 }
 
-/* 숫자 입력칸 스핀 버튼 숨김 */
+/* 금액·참여율 숫자 폭 고정 */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 input[inputmode="decimal"],
 input[inputmode="numeric"] {
   -moz-appearance: textfield;
 }
 
-/* 참여율 현황: 퇴사 후·휴직 달 회색 빗금 */
+/* 참여율 현황: 퇴사 후·휴직 달 회색 빗금 · 카드 막대의 외부 과제 */
 .hatch {
   background-image: repeating-linear-gradient(135deg, rgb(148 163 184 / 0.75) 0 2px, transparent 2px 6px);
+}
+
+/* 참여율 슬라이더 (1% 단위) */
+input[type="range"].rate-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-sage-300);
+  outline: none;
+}
+input[type="range"].rate-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--color-brand-700);
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px var(--color-brand-700);
+  cursor: pointer;
+}
+input[type="range"].rate-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--color-brand-700);
+  border: 2px solid white;
+  cursor: pointer;
+}
+input[type="range"].rate-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--color-brand-300);
 }

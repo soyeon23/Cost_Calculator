@@ -17,7 +17,7 @@ export function SidePanel(props: { title: ReactNode; onClose: () => void; childr
       ref={ref}
       role="dialog"
       aria-label={typeof props.title === 'string' ? props.title : '상세 입력'}
-      className="fixed top-[57px] right-0 bottom-0 z-40 flex w-[30rem] max-w-full flex-col border-l border-slate-300 bg-white shadow-xl"
+      className="fixed top-16 right-0 bottom-0 z-40 flex w-[30rem] max-w-full flex-col rounded-tl-2xl border-l border-sage-200 bg-white shadow-xl"
     >
       <header className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
         <h2 className="font-semibold">{props.title}</h2>
@@ -35,7 +35,7 @@ export function Section({ id, title, action, children }: { id?: string; title: s
   return (
     <section id={id} className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-navy-800">{title}</h3>
+        <h3 className="text-sm font-semibold text-brand-800">{title}</h3>
         {action}
       </div>
       {children}

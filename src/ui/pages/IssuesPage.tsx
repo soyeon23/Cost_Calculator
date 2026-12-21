@@ -110,7 +110,7 @@ export function IssuesPage() {
             ))}
           </select>
         </label>
-        <button className="text-sm text-navy-700 hover:underline" onClick={reset}>
+        <button className="text-sm text-brand-700 hover:underline" onClick={reset}>
           필터 초기화
         </button>
         <span className="ml-auto text-xs text-slate-600 tabular-nums">
@@ -125,7 +125,7 @@ export function IssuesPage() {
       ) : (
         <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600">
+            <thead className="bg-sage-50 text-left text-slate-600">
               <tr>
                 <th className="px-2 py-1">수준</th>
                 <th className="px-2 py-1">항목</th>
@@ -144,7 +144,7 @@ export function IssuesPage() {
                   <tr
                     key={k}
                     onClick={go}
-                    className={cx('border-t border-slate-100 align-top', target && 'cursor-pointer hover:bg-navy-50')}
+                    className={cx('border-t border-slate-100 align-top', target && 'cursor-pointer hover:bg-brand-50')}
                   >
                     <td className="px-2 py-1">
                       <span className={cx('rounded px-1.5 py-0.5 text-xs font-medium', LEVEL_STYLE[i.level])}>
@@ -161,7 +161,7 @@ export function IssuesPage() {
                     <td className="px-2 py-1 whitespace-nowrap">
                       {target ? (
                         <button
-                          className="text-navy-700 hover:underline"
+                          className="text-brand-700 hover:underline"
                           onClick={(e) => {
                             e.stopPropagation();
                             go();

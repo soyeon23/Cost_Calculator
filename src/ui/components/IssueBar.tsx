@@ -8,13 +8,14 @@ import { useDismiss } from './inputs';
 
 const ORDER: IssueLevel[] = ['error', 'warning', 'info'];
 
-export function IssueBar() {
+/** inline: 오른쪽 패널 안에서 아래로 펼침 (기본은 상단 드롭다운) */
+export function IssueBar({ inline }: { inline?: boolean } = {}) {
   const dataset = useApp((s) => s.dataset);
   const result = getReport(dataset);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, close, ref);
+  useDismiss(open && !inline, close, ref);
 
   if (!result.ok) return <span className="text-sm text-red-700">계산 오류</span>;
   const r = result.report;
@@ -43,12 +44,12 @@ export function IssueBar() {
         <div
           role="dialog"
           aria-label="검증 결과"
-          className="absolute right-0 z-50 mt-1 w-[42rem] max-w-[90vw] rounded border border-slate-300 bg-white shadow-lg"
+          className={inline ? 'mt-1 rounded-lg border border-sage-300 bg-white' : 'absolute right-0 z-50 mt-1 w-[42rem] max-w-[90vw] rounded border border-slate-300 bg-white shadow-lg'}
         >
           {sorted.length === 0 ? (
             <p className="p-3 text-sm text-slate-500">검증 항목 없음</p>
           ) : (
-            <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto text-sm">
+            <ul className={cx('divide-y divide-slate-100 overflow-y-auto', inline ? 'max-h-72 text-xs' : 'max-h-[60vh] text-sm')}>
               {sorted.slice(0, SHOWN).map((i, k) => {
                 const t = issueTarget(i, personOf);
                 return (
@@ -60,7 +61,7 @@ export function IssueBar() {
                         t?.go();
                         close();
                       }}
-                      className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-navy-50 disabled:cursor-default disabled:hover:bg-white"
+                      className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-brand-50 disabled:cursor-default disabled:hover:bg-white"
                     >
                       <span className={cx('mt-px shrink-0 rounded px-1 text-xs', LEVEL_BADGE[i.level])}>{LEVEL_LABEL[i.level]}</span>
                       <span className="shrink-0 text-xs text-slate-500">{ISSUE_LABEL[i.code]}</span>
@@ -75,7 +76,7 @@ export function IssueBar() {
             <span>{sorted.length > SHOWN ? `처음 ${SHOWN}건 표시 · ` : ''}항목을 누르면 고칠 곳으로 이동</span>
             <button
               type="button"
-              className="text-navy-600 hover:underline"
+              className="text-brand-600 hover:underline"
               onClick={() => {
                 navStore.getState().showDetail('issues');
                 close();

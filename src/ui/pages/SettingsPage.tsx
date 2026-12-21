@@ -4,7 +4,7 @@ import { SaveStatus } from '../components/SaveStatus';
 import { btn, cx } from '../util';
 
 const ROUNDING_MODE = { floor: '절사', round: '반올림', ceil: '올림' } as const;
-const section = 'space-y-1.5 rounded border border-slate-200 bg-white p-3';
+const section = 'space-y-1.5 rounded-2xl border border-sage-200 bg-white p-4 shadow-sm';
 
 export function loadSample() {
   const { dataset, loadError } = appStore.getState();

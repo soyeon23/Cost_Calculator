@@ -69,7 +69,7 @@ export function ResultsPage() {
               </button>
             )}
           </caption>
-          <thead className="bg-slate-50 text-slate-600">
+          <thead className="bg-sage-50 text-slate-600">
             <tr>
               <th className="px-3 py-1.5 text-left">과제 / 연차 / 인원</th>
               <th className="px-3 py-1.5 text-right">현금</th>
@@ -84,7 +84,7 @@ export function ResultsPage() {
             const outOfPeriod = excludedHere.filter((e) => e.projectYear === undefined);
             return (
               <tbody key={pr.projectId} className="border-t-2 border-slate-300">
-                <tr className="bg-slate-100">
+                <tr className="bg-sage-100">
                   <th colSpan={5} className="px-3 py-1.5 text-left">
                     {project.name || '(과제명 없음)'}
                     <span className="ml-2 text-xs font-normal text-slate-500">{project.code}</span>
@@ -123,7 +123,7 @@ export function ResultsPage() {
                         <td className="px-3 py-1 text-xs text-red-700">{excludedNote(exByPerson.get(pid)!)} · 계상액 없음</td>
                       </tr>
                     )),
-                    <tr key={`y${y.projectYear}-sub`} className="border-t border-slate-200 bg-slate-50">
+                    <tr key={`y${y.projectYear}-sub`} className="border-t border-slate-200 bg-sage-50">
                       <td className="px-3 py-1 pl-6 font-medium">{y.projectYear}차년도 소계</td>
                       <Amounts s={y.total} strong />
                       <td />
@@ -140,7 +140,7 @@ export function ResultsPage() {
                     </td>
                   </tr>
                 )}
-                <tr className="border-t border-slate-300 bg-slate-100">
+                <tr className="border-t border-slate-300 bg-sage-100">
                   <td className="px-3 py-1.5 font-semibold">과제 합계{!r.isComplete && ' (미완성)'}</td>
                   <Amounts s={pr.total} strong />
                   <td />

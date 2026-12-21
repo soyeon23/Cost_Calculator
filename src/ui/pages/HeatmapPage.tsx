@@ -34,11 +34,11 @@ function dataRange(d: Dataset): [YearMonth, YearMonth] | undefined {
 function cellClass(rate: PersonMonthRate | undefined, over: boolean): string {
   if (!rate) return 'bg-white text-slate-300';
   if (over) return 'bg-red-600 font-semibold text-white';
-  if (rate.totalBp === 10000) return 'bg-navy-800 font-semibold text-white';
+  if (rate.totalBp === 10000) return 'bg-brand-800 font-semibold text-white';
   if (rate.totalBp === 0) return 'bg-white text-slate-500';
-  if (rate.totalBp < 5000) return 'bg-navy-100 text-slate-800';
-  if (rate.totalBp < 8000) return 'bg-navy-200 text-slate-800';
-  return 'bg-navy-400 text-white';
+  if (rate.totalBp < 5000) return 'bg-brand-100 text-slate-800';
+  if (rate.totalBp < 8000) return 'bg-brand-200 text-slate-800';
+  return 'bg-brand-400 text-white';
 }
 
 export function HeatmapPage() {
@@ -88,20 +88,20 @@ export function HeatmapPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-xs" aria-label="범례">
-        <Legend cls="bg-navy-100">50% 미만</Legend>
-        <Legend cls="bg-navy-200">80% 미만</Legend>
-        <Legend cls="bg-navy-400">100% 미만</Legend>
-        <Legend cls="bg-navy-800">정확히 100%</Legend>
+        <Legend cls="bg-brand-100">50% 미만</Legend>
+        <Legend cls="bg-brand-200">80% 미만</Legend>
+        <Legend cls="bg-brand-400">100% 미만</Legend>
+        <Legend cls="bg-brand-800">정확히 100%</Legend>
         <Legend cls="bg-red-600">상한 초과 (오류)</Legend>
         <Legend cls="bg-white ring-2 ring-inset ring-orange-400">과제 수 경고</Legend>
-        <Legend cls="hatch bg-slate-100">퇴사 후 · 휴직</Legend>
+        <Legend cls="hatch bg-sage-100">퇴사 후 · 휴직</Legend>
       </div>
 
       <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
         <table className="border-collapse text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600">
-              <th rowSpan={2} className="sticky left-0 z-10 min-w-28 bg-slate-50 px-3 py-1 text-left">
+            <tr className="bg-sage-50 text-slate-600">
+              <th rowSpan={2} className="sticky left-0 z-10 min-w-28 bg-sage-50 px-3 py-1 text-left">
                 인력
               </th>
               {years.map((y) => (
@@ -114,7 +114,7 @@ export function HeatmapPage() {
                 </th>
               ))}
             </tr>
-            <tr className="bg-slate-50 text-slate-500">
+            <tr className="bg-sage-50 text-slate-500">
               {months.map((m) => (
                 <th key={m} className={cx('w-10 px-0.5 py-1 text-center font-normal', m.endsWith('-01') && 'border-l border-slate-200')}>
                   {Number(m.slice(5))}월
@@ -154,7 +154,7 @@ export function HeatmapPage() {
                         'h-7 w-10 border border-white text-center tabular-nums',
                         cellClass(rate, over),
                         blocked && 'hatch',
-                        blocked && !rate && 'bg-slate-100',
+                        blocked && !rate && 'bg-sage-100',
                         warn && !over && 'ring-2 ring-inset ring-orange-400',
                         ex && !over && 'ring-2 ring-inset ring-red-500',
                         m.endsWith('-01') && 'border-l-slate-200',

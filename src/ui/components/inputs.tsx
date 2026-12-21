@@ -147,7 +147,7 @@ export function EstimateBadge({ title, onConfirm }: { title: string; onConfirm?:
         추정
       </span>
       {onConfirm && (
-        <button type="button" className="text-navy-600 hover:underline" onClick={onConfirm} title="값이 맞으면 추정 표시 해제">
+        <button type="button" className="text-brand-600 hover:underline" onClick={onConfirm} title="값이 맞으면 추정 표시 해제">
           확인
         </button>
       )}

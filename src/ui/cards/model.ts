@@ -1,0 +1,151 @@
+/**
+ * 카드 화면용 순수 함수. 값은 모두 computeReport 결과(personMonths·issues·persons·projects)에서 옮긴다.
+ * 금액은 전체 기간 엔진 값만 쓴다.
+ */
+import type { Assignment, Dataset, ExternalParticipation, Project, YearMonth } from '../../domain/types';
+import { compareYm, ymToIndex } from '../../domain/yearMonth';
+import type { ExcludedMonth } from '../../engine/cost';
+import type { CostReport } from '../../engine/report';
+import type { PersonMonthRate, RateItem } from '../../engine/validate';
+import { resolvePreset } from '../../rules';
+
+/** 과제 색: 오류(빨강)·경고(주황)와 헷갈리지 않는 녹색·청록·올리브·청회색 계열 */
+export const PROJECT_COLORS = ['#1c6b3c', '#4b6b57', '#2a7f86', '#7a8a2e', '#55708c', '#8a6a4a', '#76688a', '#3f8f6f'];
+export const projectColor = (d: Pick<Dataset, 'projects'>, projectId: string) => {
+  const i = d.projects.findIndex((p) => p.id === projectId);
+  return PROJECT_COLORS[(i < 0 ? 0 : i) % PROJECT_COLORS.length]!;
+};
+
+/** 연속된 월을 구간으로 묶음: ['2027-01','2027-02','2027-04'] → [{2027-01~2027-02}, {2027-04~2027-04}] */
+export function monthRanges(months: readonly YearMonth[]): { start: YearMonth; end: YearMonth; months: YearMonth[] }[] {
+  const sorted = [...new Set(months)].sort(compareYm);
+  const out: { start: YearMonth; end: YearMonth; months: YearMonth[] }[] = [];
+  for (const m of sorted) {
+    const last = out.at(-1);
+    if (last && ymToIndex(m) === ymToIndex(last.end) + 1) {
+      last.end = m;
+      last.months.push(m);
+    } else out.push({ start: m, end: m, months: [m] });
+  }
+  return out;
+}
+
+/** 구간 표기: 같은 해면 '2027-01~03', 한 달이면 '2027-01', 해가 다르면 '2026-11~2027-02' */
+export function fmtRange(r: { start: YearMonth; end: YearMonth }): string {
+  if (r.start === r.end) return r.start;
+  return r.start.slice(0, 4) === r.end.slice(0, 4) ? `${r.start}~${r.end.slice(5)}` : `${r.start}~${r.end}`;
+}
+
+export const fmtRanges = (rs: readonly { start: YearMonth; end: YearMonth }[], max = 2) =>
+  rs.slice(0, max).map(fmtRange).join(', ') + (rs.length > max ? ` 외 ${rs.length - max}구간` : '');
+
+export const bpToPct = (bp: number) => `${bp / 100}%`;
+
+export interface RateSummary {
+  /** 월 참여율 합계 최댓값(bp). 참여가 없으면 0 */
+  maxBp: number;
+  /** 최댓값인 달의 구간 */
+  maxRanges: { start: YearMonth; end: YearMonth }[];
+  /** 최댓값인 첫 달의 구성 (막대) */
+  maxItems: RateItem[];
+  /** 달마다 합계가 다른지 */
+  varies: boolean;
+  /** RATE_OVER(엔진 판정)인 달의 구간 */
+  overRanges: { start: YearMonth; end: YearMonth; months: YearMonth[] }[];
+  /** 과제 수(외부 포함, 미산입·0% 제외) 최댓값과 그 사람에게 적용되는 상한(가장 엄격한 값) */
+  maxProjects: number;
+  projectLimit: number;
+  /** 막대 전체 폭 = 참여율 상한(bp) */
+  limitBp: number;
+}
+
+export function rateSummary(d: Dataset, r: CostReport, personId: string): RateSummary {
+  const months = r.personMonths.filter((m) => m.personId === personId);
+  const maxBp = months.reduce((s, m) => Math.max(s, m.totalBp), 0);
+  const maxMonths = months.filter((m) => m.totalBp === maxBp && maxBp > 0);
+  const overMonths = r.issues.filter((i) => i.code === 'RATE_OVER' && i.personId === personId && i.month).map((i) => i.month!);
+  const counted = (m: PersonMonthRate) => new Set(m.items.filter((i) => i.counted).map((i) => `${i.kind}:${i.id}`)).size;
+  const limits = personPresets(d, personId);
+  return {
+    maxBp,
+    maxRanges: monthRanges(maxMonths.map((m) => m.month)),
+    maxItems: maxMonths[0]?.items ?? [],
+    varies: new Set(months.map((m) => m.totalBp)).size > 1,
+    overRanges: monthRanges(overMonths),
+    maxProjects: months.reduce((s, m) => Math.max(s, counted(m)), 0),
+    projectLimit: Math.min(...limits.map((p) => p.maxConcurrentProjects)),
+    limitBp: Math.round(Math.min(...limits.map((p) => p.maxTotalRate)) * 100),
+  };
+}
+
+/** 그 사람이 배정된 과제들의 프리셋 (없으면 기본 프리셋) */
+function personPresets(d: Dataset, personId: string) {
+  const ids = new Set(d.assignments.filter((a) => a.personId === personId).map((a) => a.projectId));
+  const presets = d.projects.filter((p) => ids.has(p.id)).map((p) => resolvePreset(d.presets, p.rulePresetId));
+  return presets.length > 0 ? presets : [resolvePreset(d.presets, undefined)];
+}
+
+/** 상태 배지 문구: 사실만 (목표처럼 표현하지 않음) */
+export function statusLabel(s: RateSummary): { text: string; over: boolean } {
+  if (s.overRanges.length > 0) {
+    return { text: `상한 초과 ${bpToPct(s.maxBp)}${s.varies ? ` (${fmtRanges(s.maxRanges, 1)})` : ''}`, over: true };
+  }
+  if (s.maxBp === 0) return { text: '참여 없음', over: false };
+  return { text: s.varies ? `최대 ${bpToPct(s.maxBp)} (${fmtRanges(s.maxRanges, 1)})` : `합계 ${bpToPct(s.maxBp)}`, over: false };
+}
+
+/** 초과 구간: 연속된 초과 달 중 겹친 배정 구성이 같은 달끼리 묶음 */
+export interface ExceedGroup {
+  start: YearMonth;
+  end: YearMonth;
+  totalBp: number;
+  items: { item: RateItem; assignment?: Assignment; external?: ExternalParticipation; project?: Project }[];
+}
+
+export function exceedGroups(d: Dataset, r: CostReport, personId: string): ExceedGroup[] {
+  const over = new Set(r.issues.filter((i) => i.code === 'RATE_OVER' && i.personId === personId).map((i) => i.month));
+  const months = r.personMonths.filter((m) => m.personId === personId && over.has(m.month)).sort((a, b) => compareYm(a.month, b.month));
+  const key = (m: PersonMonthRate) => `${m.totalBp}|${m.items.map((i) => `${i.kind}:${i.id}:${i.assignmentId ?? ''}:${i.rateBp}`).join(',')}`;
+  const groups: (ExceedGroup & { key: string })[] = [];
+  for (const m of months) {
+    const last = groups.at(-1);
+    const k = key(m);
+    if (last && last.key === k && ymToIndex(m.month) === ymToIndex(last.end) + 1) {
+      last.end = m.month;
+      continue;
+    }
+    groups.push({
+      key: k,
+      start: m.month,
+      end: m.month,
+      totalBp: m.totalBp,
+      items: m.items.map((item) =>
+        item.kind === 'project'
+          ? { item, assignment: d.assignments.find((a) => a.id === item.assignmentId), project: d.projects.find((p) => p.id === item.id) }
+          : { item, external: d.externalParticipations.find((x) => x.id === item.id) },
+      ),
+    });
+  }
+  return groups.map(({ key: _k, ...g }) => g);
+}
+
+/** 계상 제외 달 요약 (배정별) */
+export function excludedByAssignment(r: CostReport): Map<string, ExcludedMonth[]> {
+  const m = new Map<string, ExcludedMonth[]>();
+  for (const e of r.excluded) m.set(e.assignmentId, [...(m.get(e.assignmentId) ?? []), e]);
+  return m;
+}
+
+/** 이름에서 이니셜 원에 넣을 글자 (한글 이름은 뒤 두 글자) */
+export function initials(name: string): string {
+  const t = name.trim();
+  if (t === '') return '?';
+  if (/^[가-힣]{3,4}$/.test(t)) return t.slice(-2);
+  return t.slice(0, 2).toUpperCase();
+}
+
+/** 인력·과제의 전체 기간 계상액 (엔진 값, 없으면 0) */
+export function personProjectTotal(r: CostReport, personId: string, projectId: string) {
+  return r.persons.find((p) => p.personId === personId)?.byProject.find((x) => x.projectId === projectId)?.total ?? { cash: 0, inKind: 0, total: 0 };
+}
+

@@ -15,14 +15,14 @@ export function DetailPage() {
   const view = useNav((s) => s.detailView);
   return (
     <div className="space-y-2">
-      <div role="tablist" aria-label="상세 결과 보기" className="inline-flex rounded border border-slate-300 bg-white p-0.5">
+      <div role="tablist" aria-label="상세 결과 보기" className="inline-flex rounded-full border border-sage-200 bg-white p-1">
         {VIEWS.map((v) => (
           <button
             key={v.id}
             role="tab"
             aria-selected={view === v.id}
             onClick={() => navStore.getState().showDetail(v.id)}
-            className={cx('rounded px-3 py-0.5 text-sm', view === v.id ? 'bg-navy-700 text-white' : 'text-slate-600 hover:bg-slate-100')}
+            className={cx('rounded-full px-4 py-1 text-sm font-medium', view === v.id ? 'bg-brand-700 text-white' : 'text-slate-600 hover:bg-sage-100')}
           >
             {v.label}
           </button>

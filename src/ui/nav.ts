@@ -21,6 +21,9 @@ interface NavState {
   issueLevel?: IssueLevel;
   panel?: Panel;
   highlight?: Highlight & { seq: number };
+  /** 상단 '연구원 추가' 창 */
+  addPersonOpen: boolean;
+  setAddPerson(open: boolean): void;
   setTab(tab: TabId): void;
   showDetail(view: DetailView, opts?: { issueLevel?: IssueLevel }): void;
   openPanel(panel: Panel | undefined): void;
@@ -32,6 +35,8 @@ let seq = 0;
 export const navStore = createStore<NavState>()((set) => ({
   tab: 'calc',
   detailView: 'table',
+  addPersonOpen: false,
+  setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
   setTab: (tab) => set({ tab }),
   showDetail: (detailView, opts) => set({ tab: 'detail', detailView, issueLevel: opts?.issueLevel }),
   openPanel: (panel) => set({ panel }),

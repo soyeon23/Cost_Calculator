@@ -54,15 +54,15 @@ export function getReport(dataset: Dataset): ReportResult {
 }
 
 export const btn = {
-  base: 'inline-flex items-center gap-1 rounded px-2.5 py-1 text-sm font-medium disabled:opacity-50',
-  primary: 'bg-navy-700 text-white hover:bg-navy-800',
-  secondary: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+  base: 'inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium disabled:opacity-50',
+  primary: 'bg-brand-700 text-white hover:bg-brand-800',
+  secondary: 'border border-sage-300 bg-white text-slate-700 hover:bg-sage-100',
   danger: 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
-  link: 'text-sm text-navy-600 hover:underline',
+  link: 'text-sm text-brand-600 hover:underline',
 };
 export const cx = (...parts: (string | false | undefined | null)[]) => parts.filter(Boolean).join(' ');
 export const inputCls =
-  'h-7 rounded border border-slate-300 bg-white px-1.5 text-sm focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500';
+  'h-7 rounded-md border border-sage-300 bg-white px-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500';
 
 /** 오류·경고 색 (빨강·주황만) */
 export const LEVEL_TEXT = { error: 'text-red-700', warning: 'text-orange-700', info: 'text-slate-500' } as const;
