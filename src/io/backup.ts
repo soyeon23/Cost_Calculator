@@ -3,8 +3,10 @@
  */
 import type { Dataset } from '../domain/types';
 import { datasetSchema } from '../domain/schema';
+import { migrateDataset } from '../domain/migrate';
 
-export type ParseResult = { ok: true; data: Dataset } | { ok: false; errors: string[] };
+/** migratedFrom: 이전 버전 데이터를 자동 변환했으면 원래 버전 */
+export type ParseResult = { ok: true; data: Dataset; migratedFrom?: number } | { ok: false; errors: string[] };
 
 const MAX_ERRORS = 20;
 
@@ -26,6 +28,7 @@ function checkReferences(data: Dataset): string[] {
   dup('과제', data.projects.map((p) => p.id));
   dup('배정', data.assignments.map((a) => a.id));
   dup('프리셋', data.presets.map((p) => p.id));
+  dup('외부 참여 과제', data.externalParticipations.map((x) => x.id));
 
   for (const p of data.projects) {
     const years = new Set(p.periods.map((period) => period.year));
@@ -39,6 +42,9 @@ function checkReferences(data: Dataset): string[] {
   for (const a of data.assignments) {
     if (!personIds.has(a.personId)) errors.push(`배정 ${a.id}: 존재하지 않는 인력 참조 (${a.personId})`);
     if (!projectIds.has(a.projectId)) errors.push(`배정 ${a.id}: 존재하지 않는 과제 참조 (${a.projectId})`);
+  }
+  for (const x of data.externalParticipations) {
+    if (!personIds.has(x.personId)) errors.push(`외부 참여 과제 ${x.id}: 존재하지 않는 인력 참조 (${x.personId})`);
   }
   return errors;
 }
@@ -55,7 +61,8 @@ export function parseBackupJson(text: string): ParseResult {
 
 /** 이미 파싱된 값(IndexedDB 저장값 등)을 검증. 예외를 던지지 않는다 */
 export function parseBackupValue(json: unknown): ParseResult {
-  const result = datasetSchema.safeParse(json);
+  const { value, migratedFrom } = migrateDataset(json);
+  const result = datasetSchema.safeParse(value);
   if (!result.success) {
     const errors = result.error.issues
       .slice(0, MAX_ERRORS)
@@ -69,7 +76,7 @@ export function parseBackupValue(json: unknown): ParseResult {
   const refErrors = checkReferences(result.data);
   if (refErrors.length > 0) return { ok: false, errors: ['백업 데이터 참조 오류', ...refErrors] };
 
-  return { ok: true, data: result.data };
+  return migratedFrom === undefined ? { ok: true, data: result.data } : { ok: true, data: result.data, migratedFrom };
 }
 
 export function serializeBackup(data: Dataset): string {

@@ -1,4 +1,13 @@
-import type { Assignment, Dataset, Person, Project, RulePreset, SalaryComponents } from '../../src/domain/types';
+import type {
+  Assignment,
+  Dataset,
+  ExternalParticipation,
+  Person,
+  Project,
+  RulePreset,
+  SalaryComponents,
+  SalaryRecord,
+} from '../../src/domain/types';
 import { DEFAULT_PRESET } from '../../src/rules';
 
 export function salary(baseSalary: number, extra: Partial<SalaryComponents> = {}): SalaryComponents {
@@ -13,14 +22,26 @@ export function salary(baseSalary: number, extra: Partial<SalaryComponents> = {}
   };
 }
 
-export function person(overrides: Partial<Person> & Pick<Person, 'id'>): Person {
+/** 연도별 급여 표기 → 급여 이력 (각 연도 1월부터 적용) */
+export function yearly(byYear: Record<number, SalaryComponents>): SalaryRecord[] {
+  return Object.entries(byYear)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([year, components]) => ({ effectiveFrom: `${year}-01`, components }));
+}
+
+/** salaryByYear는 테스트 작성 편의용 표기: yearly()로 salaryHistory에 합쳐진다 */
+export function person(
+  overrides: Partial<Person> & Pick<Person, 'id'> & { salaryByYear?: Record<number, SalaryComponents> },
+): Person {
+  const { salaryByYear, ...rest } = overrides;
   return {
     name: overrides.id,
     position: '연구원',
     hireDate: '2020-01-01',
     hireType: 'existing',
-    salaryByYear: {},
-    ...overrides,
+    leaves: [],
+    ...rest,
+    salaryHistory: [...(rest.salaryHistory ?? []), ...(salaryByYear ? yearly(salaryByYear) : [])],
   };
 }
 
@@ -31,6 +52,8 @@ export function project(overrides: Partial<Project> & Pick<Project, 'id'>): Proj
     agency: '전담기관',
     periods: [{ year: 1, start: '2026-01', end: '2027-12' }],
     rulePresetId: 'default',
+    projectType: 'rnd',
+    countsTowardLimit: true,
     ...overrides,
   };
 }
@@ -47,12 +70,29 @@ export function assignment(overrides: Partial<Assignment> & Pick<Assignment, 'pe
   };
 }
 
+let extSeq = 0;
+export function external(
+  overrides: Partial<ExternalParticipation> & Pick<ExternalParticipation, 'personId'>,
+): ExternalParticipation {
+  return {
+    id: `x${++extSeq}`,
+    title: '외부 과제',
+    organization: '외부 기관',
+    role: 'member',
+    start: '2026-01',
+    end: '2026-12',
+    rate: 10,
+    ...overrides,
+  };
+}
+
 export function dataset(parts: Partial<Omit<Dataset, 'version'>>): Dataset {
   return {
-    version: 1,
+    version: 2,
     persons: [],
     projects: [],
     assignments: [],
+    externalParticipations: [],
     presets: [DEFAULT_PRESET],
     ...parts,
   };

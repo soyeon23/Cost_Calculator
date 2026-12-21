@@ -208,7 +208,7 @@ describe('미완성 상태 (isComplete)', () => {
   it('오류 개수는 모든 오류를 센다', () => {
     const data = base('2026-01');
     data.persons[0]!.hireDate = '2026-02-10'; // BEFORE_HIRE 추가
-    data.assignments[0]!.end = '2027-01'; // OUT_OF_PERIOD(유지) + NO_SALARY 추가
+    data.persons[0]!.resignDate = '2026-11-30'; // AFTER_RESIGN 추가 (OUT_OF_PERIOD는 유지)
     const r = computeReport(data);
     expect(r.isComplete).toBe(false);
     expect(r.errorCount).toBe(3);

@@ -4,6 +4,7 @@ import { createAppStore, emptyDataset, hasUserData } from '../../src/store/appSt
 import { createIdbStorage, type AppStorage } from '../../src/store/storage';
 import { createSampleDataset } from '../../src/sample/sampleData';
 
+const SAMPLE_PERSONS = createSampleDataset().persons.length;
 let n = 0;
 /** 테스트마다 별도 DB */
 function setup(dbName = `test-db-${++n}`) {
@@ -60,7 +61,7 @@ describe('저장·불러오기', () => {
     const d = (await reopen()).getState().dataset;
     expect(d.persons.map((p) => p.id)).not.toContain('sample-p1');
     expect(d.assignments.some((a) => a.personId === 'sample-p1' || a.projectId === 'sample-pj-c')).toBe(false);
-    expect(d.assignments.map((a) => a.id)).toEqual(['sample-a3', 'sample-a5', 'sample-a6']);
+    expect(d.assignments.map((a) => a.id)).toEqual(['sample-a3', 'sample-a5', 'sample-a6', 'sample-a9']);
   });
 
   it('배정 추가·수정·삭제가 저장된다', async () => {
@@ -96,7 +97,7 @@ describe('자동저장 켜기/끄기', () => {
     expect(hasUserData(again.getState().dataset)).toBe(false);
     expect(again.getState().save.kind).toBe('off');
     // 메모리의 데이터는 유지
-    expect(store.getState().dataset.persons).toHaveLength(4);
+    expect(store.getState().dataset.persons).toHaveLength(SAMPLE_PERSONS - 1);
   });
 
   it('다시 켜면 현재 데이터를 바로 저장한다', async () => {
@@ -107,7 +108,7 @@ describe('자동저장 켜기/끄기', () => {
     await store.getState().setAutoSave(true);
     const again = await reopen();
     expect(again.getState().settings.autoSave).toBe(true);
-    expect(again.getState().dataset.persons).toHaveLength(5);
+    expect(again.getState().dataset.persons).toHaveLength(SAMPLE_PERSONS);
   });
 });
 
@@ -157,7 +158,7 @@ describe('손상된 저장 데이터', () => {
     store.getState().replaceDataset(createSampleDataset());
     await store.getState().flush();
     expect(store.getState().loadError).toBeUndefined();
-    expect((await reopen()).getState().dataset.persons).toHaveLength(5);
+    expect((await reopen()).getState().dataset.persons).toHaveLength(SAMPLE_PERSONS);
   });
 
   it('모든 데이터 삭제로도 차단이 풀린다', async () => {
@@ -187,6 +188,94 @@ describe('저장 실패', () => {
     store.getState().replaceDataset(createSampleDataset());
     await store.getState().flush();
     expect(store.getState().save).toEqual({ kind: 'error', message: '저장 공간 부족' });
-    expect(store.getState().dataset.persons).toHaveLength(5);
+    expect(store.getState().dataset.persons).toHaveLength(SAMPLE_PERSONS);
+  });
+});
+
+describe('이전 버전(version 1) 저장 데이터', () => {
+  const legacy = {
+    version: 1,
+    persons: [
+      {
+        id: 'p1',
+        name: '가',
+        position: '연구원',
+        hireDate: '2020-01-01',
+        hireType: 'existing',
+        salaryByYear: {
+          2026: {
+            baseSalary: 12_000_000,
+            allowances: 0,
+            bonus: 0,
+            insuranceEmployer: 0,
+            severanceReserve: 0,
+            include: { allowances: true, bonus: true, insuranceEmployer: true, severanceReserve: true },
+          },
+        },
+      },
+    ],
+    projects: [],
+    assignments: [],
+    presets: [],
+  };
+
+  it('불러올 때 새 구조로 변환하고, 자동저장 켜짐이면 새 구조로 다시 저장', async () => {
+    const { store, dbName, storage } = setup();
+    await (createIdbStorage(dbName).saveDataset as (d: unknown) => Promise<void>)(legacy);
+    await store.getState().init();
+    await store.getState().flush();
+    expect(store.getState().loadError).toBeUndefined();
+    expect(store.getState().dataset.persons[0]!.salaryHistory[0]!.effectiveFrom).toBe('2026-01');
+    const raw = (await storage.load()).dataset as { version: number; persons: object[] };
+    expect(raw.version).toBe(2);
+    expect(raw.persons[0]).toHaveProperty('salaryHistory');
+  });
+
+  it('자동저장 꺼짐이면 변환만 하고 저장하지 않음', async () => {
+    const { store, dbName, storage } = setup();
+    const s = createIdbStorage(dbName);
+    await (s.saveDataset as (d: unknown) => Promise<void>)(legacy);
+    await s.saveSettings({ autoSave: false });
+    await store.getState().init();
+    await store.getState().flush();
+    expect(store.getState().dataset.version).toBe(2);
+    expect(((await storage.load()).dataset as { version: number }).version).toBe(1);
+  });
+});
+
+describe('외부 참여 과제', () => {
+  it('추가·삭제가 저장되고, 인력 삭제 시 함께 삭제', async () => {
+    const { store, reopen } = setup();
+    await store.getState().init();
+    store.getState().replaceDataset(createSampleDataset());
+    const pid = store.getState().dataset.persons[0]!.id;
+    store.getState().upsertExternal({
+      id: 'ext-new',
+      personId: pid,
+      title: '외부',
+      organization: '기관',
+      role: 'member',
+      start: '2026-01',
+      end: '2026-03',
+      rate: 5,
+    });
+    await store.getState().flush();
+    expect((await reopen()).getState().dataset.externalParticipations.some((x) => x.id === 'ext-new')).toBe(true);
+
+    store.getState().deletePerson(pid);
+    await store.getState().flush();
+    expect(
+      (await reopen()).getState().dataset.externalParticipations.some((x) => x.personId === pid),
+    ).toBe(false);
+  });
+
+  it('외부 과제 단독 삭제', async () => {
+    const { store } = setup();
+    await store.getState().init();
+    store.getState().replaceDataset(createSampleDataset());
+    const before = store.getState().dataset.externalParticipations.length;
+    const id = store.getState().dataset.externalParticipations[0]!.id;
+    store.getState().deleteExternal(id);
+    expect(store.getState().dataset.externalParticipations).toHaveLength(before - 1);
   });
 });

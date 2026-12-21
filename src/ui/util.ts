@@ -19,6 +19,9 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   CAP_OVER: '인건비 한도 초과',
   CASH_RATIO: '현금 비율 미달',
   CAP_NOT_SET: '연차 인건비 한도 미입력',
+  AFTER_RESIGN: '퇴사 후 배정',
+  ON_LEAVE: '휴직 중 배정',
+  ZERO_RATE: '참여율 0% 배정',
 };
 
 export type ReportResult = { ok: true; report: CostReport } | { ok: false; message: string };

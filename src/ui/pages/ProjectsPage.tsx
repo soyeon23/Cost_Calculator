@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Project, ProjectPeriod } from '../../domain/types';
+import type { Project, ProjectPeriod, ProjectType } from '../../domain/types';
 import { projectSchema } from '../../domain/schema';
 import { indexToYm, isYearMonth, ymToIndex } from '../../domain/yearMonth';
 import { useApp } from '../../store';
@@ -18,7 +18,10 @@ const FIELD_LABELS: Record<string, string> = {
   laborCostCapByYear: '연차별 한도',
   laborCostCap: '전체 기간 한도',
   cashRatioMin: '현금 최소 비율',
+  projectType: '과제 유형',
 };
+
+const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { rnd: 'R&D', voucher: '바우처', other: '기타' };
 
 interface PeriodRow extends ProjectPeriod {
   cap: number | undefined;
@@ -50,6 +53,8 @@ function newProject(presetId: string): Project {
     agency: '',
     periods: [{ year: 1, start, end: indexToYm(ymToIndex(start) + 11) }],
     rulePresetId: presetId,
+    projectType: 'rnd',
+    countsTowardLimit: true,
   };
 }
 
@@ -108,6 +113,7 @@ export function ProjectsPage() {
                 <th className="px-3 py-2">과제번호</th>
                 <th className="px-3 py-2">과제명</th>
                 <th className="px-3 py-2">전담기관</th>
+                <th className="px-3 py-2">유형</th>
                 <th className="px-3 py-2">전체 기간</th>
                 <th className="px-3 py-2">연차별 인건비 한도</th>
                 <th className="px-3 py-2" />
@@ -121,6 +127,12 @@ export function ProjectsPage() {
                     <td className="px-3 py-2 tabular-nums">{p.code}</td>
                     <td className="px-3 py-2 font-medium">{p.name}</td>
                     <td className="px-3 py-2">{p.agency}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {PROJECT_TYPE_LABEL[p.projectType]}
+                      <div className={cx('text-xs', p.countsTowardLimit ? 'text-slate-500' : 'text-amber-700')}>
+                        3책5공 {p.countsTowardLimit ? '산입' : '미산입'}
+                      </div>
+                    </td>
                     <td className="px-3 py-2 tabular-nums whitespace-nowrap">
                       {sorted[0]?.start} ~ {sorted.at(-1)?.end} ({sorted.length}개 연차)
                     </td>
@@ -209,6 +221,8 @@ function ProjectForm(props: {
       agency: p.agency.trim(),
       periods: d.rows.map(({ year, start, end }) => ({ year, start, end })),
       rulePresetId: p.rulePresetId,
+      projectType: p.projectType,
+      countsTowardLimit: p.countsTowardLimit,
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
@@ -231,6 +245,29 @@ function ProjectForm(props: {
         </Field>
         <Field label="전담기관">
           <input className={inputCls} value={p.agency} onChange={(e) => setProject({ agency: e.target.value })} />
+        </Field>
+        <Field label="과제 유형">
+          <select
+            className={inputCls}
+            value={p.projectType}
+            onChange={(e) => setProject({ projectType: e.target.value as ProjectType })}
+          >
+            {(Object.keys(PROJECT_TYPE_LABEL) as ProjectType[]).map((t) => (
+              <option key={t} value={t}>
+                {PROJECT_TYPE_LABEL[t]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="3책5공 산입" hint="해제 시 동시수행·책임자 과제 수에서 제외 (참여율 합계에는 포함) · 해당 여부는 지침 확인">
+          <label className="flex items-center gap-2 py-1">
+            <input
+              type="checkbox"
+              checked={p.countsTowardLimit}
+              onChange={(e) => setProject({ countsTowardLimit: e.target.checked })}
+            />
+            과제 수 산정에 포함
+          </label>
         </Field>
         <Field label="적용 프리셋" hint="기본 프리셋 1개 제공 · 수치는 설정 화면에서 확인">
           <select className={inputCls} value={p.rulePresetId} onChange={(e) => setProject({ rulePresetId: e.target.value })}>

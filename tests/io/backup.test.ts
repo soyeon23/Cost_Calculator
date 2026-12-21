@@ -19,7 +19,7 @@ describe('손상된 JSON 가져오기 — 예외 없이 오류 메시지 반환'
     ['배열', '[]'],
     ['숫자', '42'],
     ['빈 객체', '{}'],
-    ['다른 버전', JSON.stringify({ ...valid, version: 2 })],
+    ['알 수 없는 버전', JSON.stringify({ ...valid, version: 99 })],
     ['필드 타입 오류', JSON.stringify({ ...valid, persons: 'abc' })],
     ['참여율 범위 초과', JSON.stringify({ ...valid, assignments: [{ ...valid.assignments[0], rate: 150 }] })],
     ['연월 형식 오류', JSON.stringify({ ...valid, assignments: [{ ...valid.assignments[0], start: '2026-13' }] })],
@@ -28,7 +28,9 @@ describe('손상된 JSON 가져오기 — 예외 없이 오류 메시지 반환'
       '음수 급여',
       JSON.stringify({
         ...valid,
-        persons: [{ ...valid.persons[0], salaryByYear: { 2026: { ...salary(1), baseSalary: -1 } } }],
+        persons: [
+          { ...valid.persons[0], salaryHistory: [{ effectiveFrom: '2026-01', components: { ...salary(1), baseSalary: -1 } }] },
+        ],
       }),
     ],
     ['존재하지 않는 인력 참조', JSON.stringify({ ...valid, persons: [] })],

@@ -22,16 +22,35 @@ export interface SalaryComponents {
   include: SalaryInclude;
 }
 
+/** 급여 이력 1건: effectiveFrom 월부터 다음 이력 전까지 적용 */
+export interface SalaryRecord {
+  effectiveFrom: YearMonth;
+  /** 연간 금액 */
+  components: SalaryComponents;
+}
+
+export type LeaveType = '육아휴직' | '병가' | '기타';
+
+/** 휴직 기간 (월 단위, 양끝 포함) */
+export interface Leave {
+  start: YearMonth;
+  end: YearMonth;
+  type: LeaveType;
+}
+
 export interface Person {
   id: string;
   name: string;
   position: string;
   /** YYYY-MM-DD */
   hireDate: string;
+  /** YYYY-MM-DD. 퇴사월까지 계상 */
+  resignDate?: string;
   /** 기존 인력(현물) / 신규 채용(현금) */
   hireType: HireType;
-  /** 연도별 급여. JSON 키는 문자열("2027")이지만 숫자 인덱스로도 접근 가능 */
-  salaryByYear: Record<number, SalaryComponents>;
+  /** 급여 이력. 각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 이력 적용 */
+  salaryHistory: SalaryRecord[];
+  leaves: Leave[];
 }
 
 export interface ProjectPeriod {
@@ -41,6 +60,8 @@ export interface ProjectPeriod {
   end: YearMonth;
 }
 
+export type ProjectType = 'rnd' | 'voucher' | 'other';
+
 export interface Project {
   id: string;
   code: string;
@@ -48,6 +69,9 @@ export interface Project {
   agency: string;
   periods: ProjectPeriod[];
   rulePresetId: string;
+  projectType: ProjectType;
+  /** 3책5공(동시수행·책임자 과제 수) 산입 여부. false여도 참여율 합계에는 포함 */
+  countsTowardLimit: boolean;
   /** 연차별 인건비 한도(원). 키 = 연차(ProjectPeriod.year). 한도 검증의 기본 단위 */
   laborCostCapByYear?: Record<number, number>;
   /** 과제 전체 기간 인건비 한도(원, 선택) */
@@ -69,6 +93,18 @@ export interface Assignment {
   fundType?: FundType;
 }
 
+/** 다른 기관 과제 참여 (금액 계산 없음, 참여율·과제 수 검증에만 사용) */
+export interface ExternalParticipation {
+  id: string;
+  personId: string;
+  title: string;
+  organization: string;
+  role: Role;
+  start: YearMonth;
+  end: YearMonth;
+  rate: number;
+}
+
 export type RoundingMode = 'floor' | 'round' | 'ceil';
 
 export interface RoundingRule {
@@ -88,10 +124,11 @@ export interface RulePreset {
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 1;
+  version: 2;
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
+  externalParticipations: ExternalParticipation[];
   presets: RulePreset[];
 }
 
@@ -107,7 +144,10 @@ export type IssueCode =
   | 'NO_SALARY'
   | 'CAP_OVER'
   | 'CASH_RATIO'
-  | 'CAP_NOT_SET';
+  | 'CAP_NOT_SET'
+  | 'AFTER_RESIGN'
+  | 'ON_LEAVE'
+  | 'ZERO_RATE';
 
 export interface Issue {
   level: IssueLevel;
@@ -116,6 +156,7 @@ export interface Issue {
   personId?: string;
   projectId?: string;
   assignmentId?: string;
+  externalId?: string;
   month?: YearMonth;
   /** 과제 연차 (연차별 한도 위반 등) */
   projectYear?: number;

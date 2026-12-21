@@ -95,7 +95,8 @@ export function StatusPanel() {
         })()
       )}
       <div className="border-t border-slate-100 pt-2 text-xs text-slate-600">
-        인력 {dataset.persons.length}명 · 과제 {dataset.projects.length}개 · 배정 {dataset.assignments.length}건
+        인력 {dataset.persons.length}명 · 과제 {dataset.projects.length}개 · 배정 {dataset.assignments.length}건 · 외부 과제{' '}
+        {dataset.externalParticipations.length}건
       </div>
       <div className="text-xs">
         <SaveStatus />

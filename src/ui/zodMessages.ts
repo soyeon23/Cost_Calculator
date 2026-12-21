@@ -10,6 +10,7 @@ export function zodMessages(error: z.ZodError, labels: Record<string, string>): 
         if (/^\d{4}$/.test(key)) return `${key}년`;
         return labels[key] ?? key;
       })
+      .filter((s) => s !== '')
       .join(' ');
     return path ? `${path}: ${issue.message}` : issue.message;
   });

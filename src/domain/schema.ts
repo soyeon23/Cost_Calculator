@@ -2,11 +2,14 @@ import { z } from 'zod';
 import type {
   Assignment,
   Dataset,
+  ExternalParticipation,
+  Leave,
   Person,
   Project,
   ProjectPeriod,
   RulePreset,
   SalaryComponents,
+  SalaryRecord,
 } from './types';
 import { DATE_RE, YEAR_MONTH_RE, compareYm, isYearMonth } from './yearMonth';
 
@@ -44,14 +47,40 @@ export const salarySchema: z.ZodType<SalaryComponents> = z.object({
   }),
 });
 
-export const personSchema: z.ZodType<Person> = z.object({
-  id,
-  name: z.string(),
-  position: z.string(),
-  hireDate: z.string().regex(DATE_RE, 'YYYY-MM-DD 형식이어야 합니다'),
-  hireType: z.enum(['existing', 'new']),
-  salaryByYear: z.record(z.string().regex(/^\d{4}$/, '연도 키는 4자리 숫자여야 합니다'), salarySchema),
+export const salaryRecordSchema: z.ZodType<SalaryRecord> = z.object({
+  effectiveFrom: yearMonth,
+  components: salarySchema,
 });
+
+export const leaveSchema: z.ZodType<Leave> = z
+  .object({
+    start: yearMonth,
+    end: yearMonth,
+    type: z.enum(['육아휴직', '병가', '기타'], { error: '휴직 유형은 육아휴직·병가·기타 중 하나' }),
+  })
+  .refine((l) => ordered(l.start, l.end), { message: '휴직 시작월이 종료월보다 늦습니다', path: ['end'] });
+
+const date = z.string().regex(DATE_RE, 'YYYY-MM-DD 형식이어야 합니다');
+
+export const personSchema: z.ZodType<Person> = z
+  .object({
+    id,
+    name: z.string(),
+    position: z.string(),
+    hireDate: date,
+    resignDate: date.optional(),
+    hireType: z.enum(['existing', 'new']),
+    salaryHistory: z.array(salaryRecordSchema),
+    leaves: z.array(leaveSchema),
+  })
+  .refine((p) => p.resignDate === undefined || p.resignDate >= p.hireDate, {
+    message: '퇴사일이 입사일보다 앞섭니다',
+    path: ['resignDate'],
+  })
+  .refine((p) => new Set(p.salaryHistory.map((r) => r.effectiveFrom)).size === p.salaryHistory.length, {
+    message: '같은 적용 시작월의 급여가 2건 이상입니다',
+    path: ['salaryHistory'],
+  });
 
 export const projectPeriodSchema: z.ZodType<ProjectPeriod> = z
   .object({
@@ -68,6 +97,8 @@ export const projectSchema: z.ZodType<Project> = z.object({
   agency: z.string(),
   periods: z.array(projectPeriodSchema),
   rulePresetId: id,
+  projectType: z.enum(['rnd', 'voucher', 'other']),
+  countsTowardLimit: z.boolean(),
   laborCostCapByYear: z.record(z.string().regex(/^[1-9]\d*$/, '연차 키는 1 이상의 정수여야 합니다'), won).optional(),
   laborCostCap: won.optional(),
   cashRatioMin: percent.optional(),
@@ -86,6 +117,19 @@ export const assignmentSchema: z.ZodType<Assignment> = z
   })
   .refine((a) => ordered(a.start, a.end), { message: '배정 시작월이 종료월보다 늦습니다', path: ['end'] });
 
+export const externalParticipationSchema: z.ZodType<ExternalParticipation> = z
+  .object({
+    id,
+    personId: id,
+    title: z.string(),
+    organization: z.string(),
+    role: z.enum(['PI', 'member']),
+    start: yearMonth,
+    end: yearMonth,
+    rate: percent,
+  })
+  .refine((x) => ordered(x.start, x.end), { message: '참여 시작월이 종료월보다 늦습니다', path: ['end'] });
+
 export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
   id,
   label: z.string(),
@@ -99,9 +143,10 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
 });
 
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(1),
+  version: z.literal(2, { error: '지원하지 않는 데이터 버전입니다' }),
   persons: z.array(personSchema),
   projects: z.array(projectSchema),
   assignments: z.array(assignmentSchema),
+  externalParticipations: z.array(externalParticipationSchema),
   presets: z.array(rulePresetSchema),
 });

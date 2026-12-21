@@ -7,7 +7,7 @@
  *   사용자가 '모든 데이터 삭제' 또는 '예시 데이터 불러오기'를 하기 전까지 원본을 덮어쓰지 않는다.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { Assignment, Dataset, Person, Project } from '../domain/types';
+import type { Assignment, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
 import { parseBackupValue } from '../io/backup';
 import { DEFAULT_PRESET } from '../rules';
 import { DEFAULT_SETTINGS, parseSettings, type AppStorage, type Settings } from './storage';
@@ -30,13 +30,15 @@ export interface AppState {
 
   init(): Promise<void>;
   upsertPerson(person: Person): void;
-  /** 인력과 그 인력의 배정을 함께 삭제 */
+  /** 인력과 그 인력의 배정·외부 참여 과제를 함께 삭제 */
   deletePerson(id: string): void;
   upsertProject(project: Project): void;
   /** 과제와 그 과제의 배정을 함께 삭제 */
   deleteProject(id: string): void;
   upsertAssignment(assignment: Assignment): void;
   deleteAssignment(id: string): void;
+  upsertExternal(external: ExternalParticipation): void;
+  deleteExternal(id: string): void;
   /** 전체 교체 (예시 데이터 불러오기 등). 저장 차단 상태도 해제 */
   replaceDataset(dataset: Dataset): void;
   setAutoSave(on: boolean): Promise<void>;
@@ -47,11 +49,11 @@ export interface AppState {
 }
 
 export function emptyDataset(): Dataset {
-  return { version: 1, persons: [], projects: [], assignments: [], presets: [DEFAULT_PRESET] };
+  return { version: 2, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
 }
 
 export function hasUserData(d: Dataset): boolean {
-  return d.persons.length > 0 || d.projects.length > 0 || d.assignments.length > 0;
+  return d.persons.length > 0 || d.projects.length > 0 || d.assignments.length > 0 || d.externalParticipations.length > 0;
 }
 
 const upsert = <T extends { id: string }>(list: readonly T[], item: T): T[] => {
@@ -88,6 +90,8 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           const parsed = parseBackupValue(raw.dataset);
           if (parsed.ok) {
             set({ ready: true, settings, dataset: parsed.data, save: settings.autoSave ? { kind: 'idle' } : { kind: 'off' } });
+            // 이전 버전 데이터를 변환했으면 새 구조로 바로 다시 저장
+            if (parsed.migratedFrom !== undefined && settings.autoSave) queueSave(parsed.data);
           } else {
             set({ ready: true, settings, loadError: parsed.errors, save: { kind: 'blocked' } });
           }
@@ -102,6 +106,7 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           ...d,
           persons: d.persons.filter((p) => p.id !== id),
           assignments: d.assignments.filter((a) => a.personId !== id),
+          externalParticipations: d.externalParticipations.filter((x) => x.personId !== id),
         })),
       upsertProject: (project) => editDataset((d) => ({ ...d, projects: upsert(d.projects, project) })),
       deleteProject: (id) =>
@@ -114,6 +119,10 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
         editDataset((d) => ({ ...d, assignments: upsert(d.assignments, assignment) })),
       deleteAssignment: (id) =>
         editDataset((d) => ({ ...d, assignments: d.assignments.filter((a) => a.id !== id) })),
+      upsertExternal: (external) =>
+        editDataset((d) => ({ ...d, externalParticipations: upsert(d.externalParticipations, external) })),
+      deleteExternal: (id) =>
+        editDataset((d) => ({ ...d, externalParticipations: d.externalParticipations.filter((x) => x.id !== id) })),
 
       replaceDataset(dataset) {
         const { settings } = get();

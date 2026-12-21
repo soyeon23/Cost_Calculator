@@ -14,11 +14,13 @@ import type {
   Person,
   Project,
   ProjectPeriod,
+  Leave,
   RoundingRule,
   SalaryComponents,
+  SalaryRecord,
   YearMonth,
 } from '../domain/types';
-import { dateToYm, monthRange, ymToIndex, ymYear } from '../domain/yearMonth';
+import { dateToYm, monthRange, ymToIndex } from '../domain/yearMonth';
 
 /** 원 금액의 분모: 12개월 × 10000bp */
 export const RAW_DENOMINATOR = 120000n;
@@ -40,21 +42,48 @@ export function annualTotal(s: SalaryComponents): number {
   return total;
 }
 
-export function salaryForYear(person: Person, year: number): SalaryComponents | undefined {
-  return person.salaryByYear[year];
+/** 그 월에 적용되는 급여: effectiveFrom ≤ month 인 이력 중 가장 최근 것 (입력 순서 무관) */
+export function salaryForMonth(person: Person, month: YearMonth): SalaryRecord | undefined {
+  const idx = ymToIndex(month);
+  let best: SalaryRecord | undefined;
+  let bestIdx = -1;
+  for (const r of person.salaryHistory) {
+    const i = ymToIndex(r.effectiveFrom);
+    if (i <= idx && i > bestIdx) {
+      best = r;
+      bestIdx = i;
+    }
+  }
+  return best;
 }
 
-/** 월 기준단가(원, 표시용 — 소수 포함 가능). 해당 연도 급여가 없으면 undefined */
-export function monthlyUnitPrice(person: Person, year: number): number | undefined {
-  const s = salaryForYear(person, year);
-  return s === undefined ? undefined : annualTotal(s) / 12;
+/** 월 기준단가(원, 표시용 — 소수 포함 가능). 적용할 급여가 없으면 undefined */
+export function monthlyUnitPrice(person: Person, month: YearMonth): number | undefined {
+  const r = salaryForMonth(person, month);
+  return r === undefined ? undefined : annualTotal(r.components) / 12;
 }
 
-/** 월 계상액(정확값). 해당 월이 속한 달력 연도의 급여를 사용 */
+/** 월 계상액(정확값). 그 월에 적용되는 급여 사용 */
 export function monthlyCostRaw(person: Person, month: YearMonth, rate: number): RawAmount | undefined {
-  const s = salaryForYear(person, ymYear(month));
-  if (s === undefined) return undefined;
-  return BigInt(annualTotal(s)) * BigInt(rateToBp(rate));
+  const r = salaryForMonth(person, month);
+  if (r === undefined) return undefined;
+  return BigInt(annualTotal(r.components)) * BigInt(rateToBp(rate));
+}
+
+/** 입사월 이전 */
+export function isBeforeHire(person: Person, month: YearMonth): boolean {
+  return ymToIndex(month) < ymToIndex(dateToYm(person.hireDate));
+}
+
+/** 퇴사월 다음 달 이후 (퇴사월은 재직으로 본다) */
+export function isAfterResign(person: Person, month: YearMonth): boolean {
+  return person.resignDate !== undefined && ymToIndex(month) > ymToIndex(dateToYm(person.resignDate));
+}
+
+/** 그 월이 속한 휴직 (없으면 undefined) */
+export function leaveAt(person: Person, month: YearMonth): Leave | undefined {
+  const i = ymToIndex(month);
+  return person.leaves.find((l) => ymToIndex(l.start) <= i && i <= ymToIndex(l.end));
 }
 
 /** 정확값 → 원(반올림 없음, 표시·디버그용) */
@@ -97,8 +126,8 @@ export interface CostLine {
   personId: string;
   projectId: string;
   month: YearMonth;
-  /** 급여 적용 연도(달력 연도) */
-  salaryYear: number;
+  /** 적용된 급여 이력의 시작월 */
+  salaryFrom: YearMonth;
   /** 과제 연차 */
   projectYear: number;
   fundType: FundType;
@@ -109,7 +138,8 @@ export interface CostLine {
 /**
  * 모든 배정을 월 단위 계상 내역으로 전개한다.
  * 다음 달은 계상하지 않는다(사유는 validate가 보고):
- * - 과제 기간 밖(OUT_OF_PERIOD), 입사월 이전(BEFORE_HIRE), 해당 연도 급여 없음(NO_SALARY)
+ * - 과제 기간 밖(OUT_OF_PERIOD), 입사월 이전(BEFORE_HIRE), 퇴사월 이후(AFTER_RESIGN),
+ *   휴직(ON_LEAVE), 적용할 급여 없음(NO_SALARY)
  * - 존재하지 않는 인력·과제를 참조하는 배정
  */
 export function computeCostLines(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): CostLine[] {
@@ -121,22 +151,22 @@ export function computeCostLines(data: Pick<Dataset, 'persons' | 'projects' | 'a
     const person = persons.get(a.personId);
     const project = projects.get(a.projectId);
     if (!person || !project) continue;
-    const hireIdx = ymToIndex(dateToYm(person.hireDate));
     const fundType = resolveFundType(a, person);
     const rateBp = rateToBp(a.rate);
 
     for (const month of monthRange(a.start, a.end)) {
-      if (ymToIndex(month) < hireIdx) continue;
+      if (isBeforeHire(person, month) || isAfterResign(person, month) || leaveAt(person, month)) continue;
       const period = findPeriod(project, month);
       if (!period) continue;
-      const raw = monthlyCostRaw(person, month, a.rate);
-      if (raw === undefined) continue;
+      const salary = salaryForMonth(person, month);
+      if (!salary) continue;
+      const raw = BigInt(annualTotal(salary.components)) * BigInt(rateBp);
       lines.push({
         assignmentId: a.id,
         personId: person.id,
         projectId: project.id,
         month,
-        salaryYear: ymYear(month),
+        salaryFrom: salary.effectiveFrom,
         projectYear: period.year,
         fundType,
         rateBp,

@@ -3,6 +3,7 @@ import { appStore, hasUserData, useApp } from '../store';
 import { createSampleDataset } from '../sample/sampleData';
 import { StatusPanel } from './components/StatusPanel';
 import { AssignmentsPage } from './pages/AssignmentsPage';
+import { ExternalsPage } from './pages/ExternalsPage';
 import { PersonsPage } from './pages/PersonsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'persons', label: '인력', Page: PersonsPage },
   { id: 'projects', label: '과제', Page: ProjectsPage },
   { id: 'assignments', label: '참여 배정', Page: AssignmentsPage },
+  { id: 'externals', label: '외부 참여 과제', Page: ExternalsPage },
   { id: 'settings', label: '설정', Page: SettingsPage },
 ] as const;
 
@@ -24,7 +26,7 @@ function loadSample() {
   } else if (hasUserData(dataset)) {
     if (
       !window.confirm(
-        `현재 데이터(인력 ${dataset.persons.length}명 · 과제 ${dataset.projects.length}개 · 배정 ${dataset.assignments.length}건)를 예시 데이터로 덮어씁니다.\n되돌릴 수 없습니다. 계속할까요?`,
+        `현재 데이터(인력 ${dataset.persons.length}명 · 과제 ${dataset.projects.length}개 · 배정 ${dataset.assignments.length}건 · 외부 과제 ${dataset.externalParticipations.length}건)를 예시 데이터로 덮어씁니다.\n되돌릴 수 없습니다. 계속할까요?`,
       )
     )
       return;

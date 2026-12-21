@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { CURRENT_DATASET_VERSION, migrateDataset } from '../../src/domain/migrate';
+import { parseBackupJson, parseBackupValue } from '../../src/io/backup';
+import { salary } from '../engine/fixtures';
+
+/** M2 시점(version 1) 백업 형식 */
+const v1 = {
+  version: 1,
+  persons: [
+    {
+      id: 'p1',
+      name: '가',
+      position: '연구원',
+      hireDate: '2020-01-01',
+      hireType: 'existing',
+      salaryByYear: { 2027: salary(24_000_000), 2026: salary(12_000_000) },
+    },
+  ],
+  projects: [
+    {
+      id: 'pj',
+      code: 'X',
+      name: '과제',
+      agency: '기관',
+      periods: [{ year: 1, start: '2026-01', end: '2027-12' }],
+      rulePresetId: 'default',
+    },
+  ],
+  assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2027-12', rate: 50 }],
+  presets: [],
+};
+
+describe('version 1 → 2 자동 변환', () => {
+  it('salaryByYear → salaryHistory (effectiveFrom = YYYY-01, 오름차순)', () => {
+    const r = parseBackupValue(v1);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.version).toBe(CURRENT_DATASET_VERSION);
+    expect(r.migratedFrom).toBe(1);
+    expect(r.data.persons[0]!.salaryHistory).toEqual([
+      { effectiveFrom: '2026-01', components: salary(12_000_000) },
+      { effectiveFrom: '2027-01', components: salary(24_000_000) },
+    ]);
+    expect(r.data.persons[0]).not.toHaveProperty('salaryByYear');
+    expect(r.data.persons[0]!.leaves).toEqual([]);
+  });
+
+  it('과제 유형 rnd, 3책5공 산입, 외부 참여 과제 빈 목록으로 채움', () => {
+    const r = parseBackupValue(v1);
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.data.projects[0]).toMatchObject({ projectType: 'rnd', countsTowardLimit: true });
+    expect(r.data.externalParticipations).toEqual([]);
+  });
+
+  it('JSON 문자열 백업도 변환', () => {
+    expect(parseBackupJson(JSON.stringify(v1)).ok).toBe(true);
+  });
+
+  it('원본 객체를 변경하지 않음', () => {
+    const copy = structuredClone(v1);
+    migrateDataset(copy);
+    expect(copy).toEqual(v1);
+  });
+
+  it('현재 버전은 변환하지 않음 (migratedFrom 없음)', () => {
+    const r = parseBackupValue(v1);
+    if (!r.ok) throw new Error();
+    const again = parseBackupValue(r.data);
+    expect(again.ok && again.migratedFrom).toBe(undefined);
+  });
+
+  it('잘못된 연도 키는 변환 후 형식 오류로 보고 (예외 없음)', () => {
+    const bad = structuredClone(v1) as { persons: { salaryByYear: Record<string, unknown> }[] };
+    bad.persons[0]!.salaryByYear = { abc: salary(1) };
+    const r = parseBackupValue(bad);
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('새 필드 검증', () => {
+  const base = parseBackupValue(v1);
+  if (!base.ok) throw new Error();
+  const valid = base.data;
+  const withPerson = (patch: object) => ({ ...valid, persons: [{ ...valid.persons[0], ...patch }] });
+
+  it.each([
+    ['퇴사일이 입사일보다 앞섬', withPerson({ resignDate: '2019-12-31' })],
+    ['퇴사일 형식 오류', withPerson({ resignDate: '2026-13-01' })],
+    [
+      '같은 적용 시작월 중복',
+      withPerson({
+        salaryHistory: [
+          { effectiveFrom: '2026-01', components: salary(1) },
+          { effectiveFrom: '2026-01', components: salary(2) },
+        ],
+      }),
+    ],
+    ['휴직 시작 > 종료', withPerson({ leaves: [{ start: '2026-05', end: '2026-01', type: '병가' }] })],
+    ['휴직 유형 오류', withPerson({ leaves: [{ start: '2026-01', end: '2026-02', type: '연차' }] })],
+    ['과제 유형 오류', { ...valid, projects: [{ ...valid.projects[0], projectType: 'x' }] }],
+    [
+      '외부 과제의 없는 인력 참조',
+      {
+        ...valid,
+        externalParticipations: [
+          { id: 'x', personId: 'nobody', title: 't', organization: 'o', role: 'member', start: '2026-01', end: '2026-02', rate: 10 },
+        ],
+      },
+    ],
+    [
+      '외부 과제 참여율 범위 초과',
+      {
+        ...valid,
+        externalParticipations: [
+          { id: 'x', personId: 'p1', title: 't', organization: 'o', role: 'member', start: '2026-01', end: '2026-02', rate: 101 },
+        ],
+      },
+    ],
+  ])('%s → 거부', (_label, value) => {
+    expect(parseBackupValue(value).ok).toBe(false);
+  });
+});

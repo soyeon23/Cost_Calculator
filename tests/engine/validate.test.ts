@@ -153,14 +153,24 @@ describe('입사 전 배정 (BEFORE_HIRE)', () => {
 });
 
 describe('급여 미입력 (NO_SALARY)', () => {
-  it('배정 기간 중 급여 없는 연도가 있으면 오류, 그 연도는 계상 제외', () => {
+  it('첫 급여 적용 시작월 이전 달은 오류, 그 달은 계상 제외', () => {
+    const data = dataset({
+      persons: [person({ id: 'p1', salaryHistory: [{ effectiveFrom: '2026-12', components: salary(12_000_000) }] })],
+      projects: [project({ id: 'pj' })],
+      assignments: [assignment({ personId: 'p1', projectId: 'pj', start: '2026-10', end: '2027-02' })],
+    });
+    expect(codes(validate(data), 'NO_SALARY')).toMatchObject([{ level: 'error', month: '2026-10' }]);
+    expect(computeCostLines(data).map((l) => l.month)).toEqual(['2026-12', '2027-01', '2027-02']);
+  });
+
+  it('다음 이력이 없으면 마지막 급여가 계속 적용 (연도가 바뀌어도 오류 아님)', () => {
     const data = dataset({
       persons: [person({ id: 'p1', salaryByYear: { 2026: salary(12_000_000) } })],
       projects: [project({ id: 'pj' })],
       assignments: [assignment({ personId: 'p1', projectId: 'pj', start: '2026-11', end: '2027-02' })],
     });
-    expect(codes(validate(data), 'NO_SALARY')).toMatchObject([{ level: 'error', month: '2027-01' }]);
-    expect(computeCostLines(data).map((l) => l.month)).toEqual(['2026-11', '2026-12']);
+    expect(codes(validate(data), 'NO_SALARY')).toEqual([]);
+    expect(computeCostLines(data).map((l) => l.salaryFrom)).toEqual(['2026-01', '2026-01', '2026-01', '2026-01']);
   });
 });
 

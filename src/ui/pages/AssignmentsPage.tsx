@@ -11,7 +11,8 @@ export function AssignmentsPage() {
   const dataset = useApp((s) => s.dataset);
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const deleteAssignment = useApp((s) => s.deleteAssignment);
-  const { persons, projects, assignments } = dataset;
+  const { persons, projects, assignments, externalParticipations } = dataset;
+  const externalCount = (personId: string) => externalParticipations.filter((x) => x.personId === personId).length;
   const result = getReport(dataset);
   const issues = result.ok ? result.report.issues : [];
 
@@ -62,6 +63,7 @@ export function AssignmentsPage() {
                     <div className="text-xs font-normal tabular-nums">
                       {p.code} · {sorted[0]?.start} ~ {sorted.at(-1)?.end}
                     </div>
+                    {!p.countsTowardLimit && <div className="text-xs font-normal text-amber-700">3책5공 미산입</div>}
                   </th>
                 );
               })}
@@ -78,6 +80,15 @@ export function AssignmentsPage() {
                   <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-normal">
                     <div className="font-medium">{person.name}</div>
                     <div className="text-xs text-slate-500">{person.position}</div>
+                    {person.resignDate && <div className="mt-1 text-xs text-slate-600">퇴사 {person.resignDate}</div>}
+                    {person.leaves.map((l, k) => (
+                      <div key={k} className="text-xs text-slate-600 tabular-nums">
+                        {l.type} {l.start}~{l.end}
+                      </div>
+                    ))}
+                    {externalCount(person.id) > 0 && (
+                      <div className="text-xs text-slate-600">외부 과제 {externalCount(person.id)}건 (참여율 검증 포함)</div>
+                    )}
                     {rateOver > 0 && (
                       <div className="mt-1 text-xs font-medium text-red-700">참여율 초과 {rateOver}개월</div>
                     )}
@@ -223,7 +234,10 @@ function AssignmentEditor(props: {
       {props.issues.length > 0 && (
         <ul className="space-y-0.5 text-xs">
           {props.issues.map((i, k) => (
-            <li key={k} className={i.level === 'error' ? 'text-red-700' : 'text-amber-700'}>
+            <li
+              key={k}
+              className={i.level === 'error' ? 'text-red-700' : i.level === 'warning' ? 'text-amber-700' : 'text-sky-700'}
+            >
               {i.message}
             </li>
           ))}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Person, SalaryComponents } from '../../domain/types';
+import type { Leave, LeaveType, Person, SalaryComponents, SalaryRecord } from '../../domain/types';
 import { personSchema } from '../../domain/schema';
+import { compareYm, dateToYm, indexToYm, isYearMonth, ymToIndex } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
 import { useApp } from '../../store';
 import { ErrorList, Field, MaskedAmount, MoneyInput } from '../components/inputs';
@@ -11,16 +12,30 @@ const FIELD_LABELS: Record<string, string> = {
   name: '이름',
   position: '직급',
   hireDate: '입사일',
+  resignDate: '퇴사일',
   hireType: '구분',
-  salaryByYear: '급여',
+  salaryHistory: '급여 이력',
+  effectiveFrom: '적용 시작월',
+  components: '',
   baseSalary: '기본급',
   allowances: '수당',
   bonus: '상여',
   insuranceEmployer: '4대보험 기관부담',
   severanceReserve: '퇴직급여충당금',
+  leaves: '휴직',
+  start: '시작월',
+  end: '종료월',
+  type: '유형',
 };
 
+const OPTIONAL_ITEMS = ['allowances', 'bonus', 'insuranceEmployer', 'severanceReserve'] as const;
+const LEAVE_TYPES: LeaveType[] = ['육아휴직', '병가', '기타'];
 const HIRE_TYPE_LABEL = { existing: '기존 인력 (현물)', new: '신규 채용 (현금)' } as const;
+
+const thisMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
 
 function emptySalary(): SalaryComponents {
   return {
@@ -40,26 +55,34 @@ function newPerson(): Person {
     position: '',
     hireDate: '',
     hireType: 'existing',
-    salaryByYear: { [new Date().getFullYear()]: emptySalary() },
+    salaryHistory: [{ effectiveFrom: thisMonth(), components: emptySalary() }],
+    leaves: [],
   };
 }
 
-const salaryYears = (p: Person) =>
-  Object.keys(p.salaryByYear)
-    .map(Number)
-    .sort((a, b) => a - b);
+/** 적용 시작월 오름차순 (형식이 틀린 값은 비교하지 않음) */
+const sortedHistory = (h: readonly SalaryRecord[]) =>
+  [...h].sort((a, b) =>
+    isYearMonth(a.effectiveFrom) && isYearMonth(b.effectiveFrom) ? compareYm(a.effectiveFrom, b.effectiveFrom) : 0,
+  );
 
 export function PersonsPage() {
   const persons = useApp((s) => s.dataset.persons);
   const assignments = useApp((s) => s.dataset.assignments);
+  const externals = useApp((s) => s.dataset.externalParticipations);
   const upsertPerson = useApp((s) => s.upsertPerson);
   const deletePerson = useApp((s) => s.deletePerson);
   const [draft, setDraft] = useState<Person | null>(null);
 
   const remove = (p: Person) => {
     const n = assignments.filter((a) => a.personId === p.id).length;
-    const extra = n > 0 ? `\n이 인력의 참여 배정 ${n}건도 함께 삭제됩니다.` : '';
-    if (window.confirm(`'${p.name || '이름 없음'}' 인력을 삭제할까요?${extra}`)) {
+    const x = externals.filter((e) => e.personId === p.id).length;
+    const extra = [
+      n > 0 ? `참여 배정 ${n}건` : '',
+      x > 0 ? `외부 참여 과제 ${x}건` : '',
+    ].filter(Boolean);
+    const msg = extra.length > 0 ? `\n이 인력의 ${extra.join(', ')}도 함께 삭제됩니다.` : '';
+    if (window.confirm(`'${p.name || '이름 없음'}' 인력을 삭제할까요?${msg}`)) {
       deletePerson(p.id);
       if (draft?.id === p.id) setDraft(null);
     }
@@ -85,33 +108,51 @@ export function PersonsPage() {
               <tr>
                 <th className="px-3 py-2">이름</th>
                 <th className="px-3 py-2">직급</th>
-                <th className="px-3 py-2">입사일</th>
+                <th className="px-3 py-2">재직 기간</th>
                 <th className="px-3 py-2">구분</th>
-                <th className="px-3 py-2">급여 입력 연도</th>
-                <th className="px-3 py-2">연간 총액 (최근 연도)</th>
+                <th className="px-3 py-2">급여 이력</th>
+                <th className="px-3 py-2">최근 급여 (연간 총액)</th>
+                <th className="px-3 py-2">휴직</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
             <tbody>
               {persons.map((p) => {
-                const years = salaryYears(p);
-                const last = years.at(-1);
-                const lastSalary = last === undefined ? undefined : p.salaryByYear[last];
+                const history = sortedHistory(p.salaryHistory);
+                const latest = history.at(-1);
                 return (
-                  <tr key={p.id} className={cx('border-t border-slate-100', draft?.id === p.id && 'bg-blue-50')}>
+                  <tr key={p.id} className={cx('border-t border-slate-100 align-top', draft?.id === p.id && 'bg-blue-50')}>
                     <td className="px-3 py-2 font-medium">{p.name}</td>
                     <td className="px-3 py-2">{p.position}</td>
-                    <td className="px-3 py-2 tabular-nums">{p.hireDate}</td>
+                    <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                      {p.hireDate} ~ {p.resignDate ?? <span className="text-slate-500">재직 중</span>}
+                      {p.resignDate && <div className="text-xs text-amber-700">퇴사 (퇴사월까지 계상)</div>}
+                    </td>
                     <td className="px-3 py-2">{HIRE_TYPE_LABEL[p.hireType]}</td>
-                    <td className="px-3 py-2 tabular-nums">{years.length ? years.join(', ') : '없음'}</td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {history.length === 0 ? (
+                        <span className="text-red-700">없음</span>
+                      ) : (
+                        history.map((r) => <div key={r.effectiveFrom}>{r.effectiveFrom}~</div>)
+                      )}
+                    </td>
                     <td className="px-3 py-2">
-                      {lastSalary ? (
+                      {latest ? (
                         <span className="tabular-nums">
-                          {last}년 <MaskedAmount value={annualTotal(lastSalary)} />
+                          {latest.effectiveFrom}~ <MaskedAmount value={annualTotal(latest.components)} />
                         </span>
                       ) : (
                         '—'
                       )}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {p.leaves.length === 0
+                        ? '—'
+                        : p.leaves.map((l, i) => (
+                            <div key={i}>
+                              {l.type} {l.start}~{l.end}
+                            </div>
+                          ))}
                     </td>
                     <td className="space-x-2 px-3 py-2 text-right whitespace-nowrap">
                       <button className={btn.link} onClick={() => setDraft(structuredClone(p))} disabled={draft !== null}>
@@ -149,36 +190,55 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
   const [p, setP] = useState<Person>(props.initial);
   const [showAmounts, setShowAmounts] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
-  const years = salaryYears(p);
 
-  const setSalary = (year: number, s: SalaryComponents) => setP({ ...p, salaryByYear: { ...p.salaryByYear, [year]: s } });
+  const setRecord = (i: number, r: SalaryRecord) =>
+    setP({ ...p, salaryHistory: p.salaryHistory.map((x, j) => (j === i ? r : x)) });
+  const setLeave = (i: number, l: Leave) => setP({ ...p, leaves: p.leaves.map((x, j) => (j === i ? l : x)) });
 
-  const addYear = () => {
-    const last = years.at(-1);
-    const year = last === undefined ? new Date().getFullYear() : last + 1;
-    const copy = last === undefined ? emptySalary() : structuredClone(p.salaryByYear[last]!);
-    setSalary(year, copy);
+  const addRecord = () => {
+    const latest = sortedHistory(p.salaryHistory)
+      .filter((r) => isYearMonth(r.effectiveFrom))
+      .at(-1);
+    const hireYm = isYearMonth(dateToYm(p.hireDate)) ? dateToYm(p.hireDate) : thisMonth();
+    const effectiveFrom = latest ? indexToYm(ymToIndex(latest.effectiveFrom) + 1) : hireYm;
+    const components = latest ? structuredClone(latest.components) : emptySalary();
+    setP({ ...p, salaryHistory: [...p.salaryHistory, { effectiveFrom, components }] });
   };
 
-  const removeYear = (year: number) => {
-    const next = { ...p.salaryByYear };
-    delete next[year];
-    setP({ ...p, salaryByYear: next });
+  const addLeave = () => {
+    const m = thisMonth();
+    setP({ ...p, leaves: [...p.leaves, { start: m, end: m, type: '육아휴직' }] });
   };
 
   const save = () => {
     const errs: string[] = [];
     if (p.name.trim() === '') errs.push('이름: 입력 필요');
-    const result = personSchema.safeParse({ ...p, name: p.name.trim(), position: p.position.trim() });
+    if (p.salaryHistory.length === 0) errs.push('급여 이력: 1건 이상 필요 (없으면 모든 배정이 급여 미입력 오류)');
+    const { resignDate, ...rest } = p;
+    const candidate: Person = {
+      ...rest,
+      name: p.name.trim(),
+      position: p.position.trim(),
+      ...(resignDate ? { resignDate } : {}),
+      salaryHistory: sortedHistory(p.salaryHistory),
+    };
+    const result = personSchema.safeParse(candidate);
     if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
     if (errs.length > 0) return setErrors(errs);
     props.onSave(result.data!);
   };
 
+  // 적용 기간 안내용: 정렬된 순서에서 다음 시작월
+  const sorted = sortedHistory(p.salaryHistory);
+  const untilLabel = (r: SalaryRecord) => {
+    const next = sorted[sorted.indexOf(r) + 1];
+    return next && isYearMonth(next.effectiveFrom) ? `~ ${indexToYm(ymToIndex(next.effectiveFrom) - 1)}` : '~ 계속';
+  };
+
   return (
-    <section className="space-y-4 rounded-md border border-blue-200 bg-white p-4">
+    <section className="space-y-5 rounded-md border border-blue-200 bg-white p-4">
       <h3 className="font-semibold">{props.isNew ? '인력 추가' : '인력 수정'}</h3>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Field label="이름">
           <input className={inputCls} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} />
         </Field>
@@ -187,6 +247,14 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
         </Field>
         <Field label="입사일">
           <input type="date" className={inputCls} value={p.hireDate} onChange={(e) => setP({ ...p, hireDate: e.target.value })} />
+        </Field>
+        <Field label="퇴사일 (선택)" hint="퇴사월까지 계상, 다음 달부터 배정은 오류">
+          <input
+            type="date"
+            className={inputCls}
+            value={p.resignDate ?? ''}
+            onChange={(e) => setP({ ...p, resignDate: e.target.value || undefined })}
+          />
         </Field>
         <Field label="구분" hint="참여 배정의 재원 기본값 결정">
           <select
@@ -201,25 +269,30 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h4 className="font-medium">연도별 급여 (연간 금액, 원)</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-medium">급여 이력 (연간 금액, 원)</h4>
           <div className="space-x-2">
             <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setShowAmounts((v) => !v)}>
               {showAmounts ? '금액 숨기기' : '금액 표시'}
             </button>
-            <button type="button" className={cx(btn.base, btn.secondary)} onClick={addYear}>
-              + 연도 추가
+            <button type="button" className={cx(btn.base, btn.secondary)} onClick={addRecord}>
+              + 급여 변경 추가
             </button>
           </div>
         </div>
-        {years.length === 0 && <p className="text-sm text-slate-500">급여 입력 연도 없음</p>}
+        <ul className="list-disc pl-5 text-xs text-slate-500">
+          <li>각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 급여 적용</li>
+          <li>연봉 인상·변경 시 '급여 변경 추가' → 적용 시작월과 새 연간 금액 입력</li>
+          <li>첫 적용 시작월 이전 달의 배정은 '급여 미입력' 오류</li>
+        </ul>
+        {p.salaryHistory.length === 0 && <p className="text-sm text-red-700">급여 이력 없음</p>}
         <div className="overflow-x-auto">
           <table className="text-sm">
             <thead className="text-left text-slate-600">
               <tr>
-                <th className="px-2 py-1">연도</th>
+                <th className="px-2 py-1">적용 시작월</th>
                 <th className="px-2 py-1">기본급</th>
-                {(['allowances', 'bonus', 'insuranceEmployer', 'severanceReserve'] as const).map((k) => (
+                {OPTIONAL_ITEMS.map((k) => (
                   <th key={k} className="px-2 py-1">
                     {FIELD_LABELS[k]}
                   </th>
@@ -229,34 +302,44 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
               </tr>
             </thead>
             <tbody>
-              {years.map((year) => {
-                const s = p.salaryByYear[year]!;
+              {p.salaryHistory.map((r, i) => {
+                const s = r.components;
+                const setS = (c: SalaryComponents) => setRecord(i, { ...r, components: c });
                 return (
-                  <tr key={year} className="border-t border-slate-100 align-top">
-                    <td className="px-2 py-2 font-medium tabular-nums">{year}</td>
+                  <tr key={i} className="border-t border-slate-100 align-top">
+                    <td className="px-2 py-2">
+                      <input
+                        type="month"
+                        aria-label="적용 시작월"
+                        className={cx(inputCls, 'w-36')}
+                        value={r.effectiveFrom}
+                        onChange={(e) => setRecord(i, { ...r, effectiveFrom: e.target.value })}
+                      />
+                      <div className="mt-1 text-xs text-slate-500 tabular-nums">{untilLabel(r)}</div>
+                    </td>
                     <td className="px-2 py-2">
                       <MoneyInput
-                        ariaLabel={`${year}년 기본급`}
+                        ariaLabel={`${r.effectiveFrom} 기본급`}
                         value={s.baseSalary}
                         masked={!showAmounts}
                         onReveal={() => setShowAmounts(true)}
-                        onChange={(v) => setSalary(year, { ...s, baseSalary: v })}
+                        onChange={(v) => setS({ ...s, baseSalary: v })}
                       />
                     </td>
-                    {(['allowances', 'bonus', 'insuranceEmployer', 'severanceReserve'] as const).map((k) => (
+                    {OPTIONAL_ITEMS.map((k) => (
                       <td key={k} className="px-2 py-2">
                         <MoneyInput
-                          ariaLabel={`${year}년 ${FIELD_LABELS[k]}`}
+                          ariaLabel={`${r.effectiveFrom} ${FIELD_LABELS[k]}`}
                           value={s[k]}
                           masked={!showAmounts}
                           onReveal={() => setShowAmounts(true)}
-                          onChange={(v) => setSalary(year, { ...s, [k]: v })}
+                          onChange={(v) => setS({ ...s, [k]: v })}
                         />
                         <label className="mt-1 flex items-center gap-1 text-xs text-slate-600">
                           <input
                             type="checkbox"
                             checked={s.include[k]}
-                            onChange={(e) => setSalary(year, { ...s, include: { ...s.include, [k]: e.target.checked } })}
+                            onChange={(e) => setS({ ...s, include: { ...s.include, [k]: e.target.checked } })}
                           />
                           단가 포함
                         </label>
@@ -269,7 +352,11 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
                       </div>
                     </td>
                     <td className="px-2 py-2 pt-3">
-                      <button type="button" className="text-sm text-red-700 hover:underline" onClick={() => removeYear(year)}>
+                      <button
+                        type="button"
+                        className="text-sm text-red-700 hover:underline"
+                        onClick={() => setP({ ...p, salaryHistory: p.salaryHistory.filter((_, j) => j !== i) })}
+                      >
                         삭제
                       </button>
                     </td>
@@ -282,6 +369,75 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
         <p className="text-xs text-slate-500">
           연간 총액 = 기본급 + '단가 포함' 체크 항목 · 월 기준단가 = 연간 총액 ÷ 12 (표시는 원 미만 절사, 계산은 정확값)
         </p>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h4 className="font-medium">휴직 기간</h4>
+          <button type="button" className={cx(btn.base, btn.secondary)} onClick={addLeave}>
+            + 휴직 추가
+          </button>
+        </div>
+        <p className="text-xs text-slate-500">휴직 기간과 겹치는 배정 월은 오류 · 계상 제외 (월 단위)</p>
+        {p.leaves.length === 0 ? (
+          <p className="text-sm text-slate-500">휴직 없음</p>
+        ) : (
+          <table className="text-sm">
+            <thead className="text-left text-slate-600">
+              <tr>
+                <th className="px-2 py-1">유형</th>
+                <th className="px-2 py-1">시작월</th>
+                <th className="px-2 py-1">종료월</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {p.leaves.map((l, i) => (
+                <tr key={i} className="border-t border-slate-100">
+                  <td className="px-2 py-2">
+                    <select
+                      aria-label="휴직 유형"
+                      className={inputCls}
+                      value={l.type}
+                      onChange={(e) => setLeave(i, { ...l, type: e.target.value as LeaveType })}
+                    >
+                      {LEAVE_TYPES.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      type="month"
+                      aria-label="휴직 시작월"
+                      className={inputCls}
+                      value={l.start}
+                      onChange={(e) => setLeave(i, { ...l, start: e.target.value })}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <input
+                      type="month"
+                      aria-label="휴직 종료월"
+                      className={inputCls}
+                      value={l.end}
+                      onChange={(e) => setLeave(i, { ...l, end: e.target.value })}
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    <button
+                      type="button"
+                      className="text-sm text-red-700 hover:underline"
+                      onClick={() => setP({ ...p, leaves: p.leaves.filter((_, j) => j !== i) })}
+                    >
+                      삭제
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <ErrorList errors={errors} />

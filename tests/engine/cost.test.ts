@@ -23,14 +23,14 @@ describe('연도 경계를 넘는 배정 — 연도별 단가 전환', () => {
   });
   const a = assignment({ personId: 'p1', projectId: 'pj', start: '2026-11', end: '2027-02', rate: 50 });
 
-  it('월별 계상액이 해당 달력 연도의 급여로 계산된다', () => {
+  it('월별 계상액이 그 달에 적용되는 급여(연도별 1월 시작)로 계산된다', () => {
     const data = dataset({ persons: [p], projects: [project({ id: 'pj' })], assignments: [a] });
     const lines = computeCostLines(data);
-    expect(lines.map((l) => [l.month, l.salaryYear, won(l.raw)])).toEqual([
-      ['2026-11', 2026, 1_500_000],
-      ['2026-12', 2026, 1_500_000],
-      ['2027-01', 2027, 2_000_000],
-      ['2027-02', 2027, 2_000_000],
+    expect(lines.map((l) => [l.month, l.salaryFrom, won(l.raw)])).toEqual([
+      ['2026-11', '2026-01', 1_500_000],
+      ['2026-12', '2026-01', 1_500_000],
+      ['2027-01', '2027-01', 2_000_000],
+      ['2027-02', '2027-01', 2_000_000],
     ]);
   });
 
@@ -55,7 +55,7 @@ describe('연도 경계를 넘는 배정 — 연도별 단가 전환', () => {
     const data = dataset({ persons: [p], projects: [pj], assignments: [a] });
     const lines = computeCostLines(data);
     expect(new Set(lines.map((l) => l.projectYear))).toEqual(new Set([1]));
-    expect(new Set(lines.map((l) => l.salaryYear))).toEqual(new Set([2026, 2027]));
+    expect(new Set(lines.map((l) => l.salaryFrom))).toEqual(new Set(['2026-01', '2027-01']));
     const [report] = projectsOf(data);
     expect(report!.byYear).toHaveLength(1);
     expect(report!.byYear[0]!.total.total).toBe(7_000_000);
@@ -77,7 +77,7 @@ describe('포함 체크 해제 항목이 단가에서 빠짐', () => {
   it('상여·퇴직급여충당금 해제 시 해당 금액 제외', () => {
     const s = { ...full, include: { ...full.include, bonus: false, severanceReserve: false } };
     expect(annualTotal(s)).toBe(40_800_000);
-    expect(monthlyUnitPrice(person({ id: 'x', salaryByYear: { 2026: s } }), 2026)).toBe(3_400_000);
+    expect(monthlyUnitPrice(person({ id: 'x', salaryByYear: { 2026: s } }), '2026-05')).toBe(3_400_000);
   });
 
   it('모두 해제 시 기본급만 남음', () => {
