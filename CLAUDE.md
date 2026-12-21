@@ -1,0 +1,171 @@
+# 연구과제 인건비 계상 계산기 (R&D Personnel Cost Calculator)
+
+## 1. 목적
+- 정부 R&D 과제의 참여연구원 인건비 계상액을 연차·과제·인원별로 계산하고, 참여율·동시수행 규정 위반을 사전에 경고하는 웹앱.
+- 대상 사용자: 중소기업 R&D 과제 담당자(사업기획·과제관리).
+
+## 2. 절대 원칙 (위반 금지)
+1. **서버 저장 없음**: 모든 데이터(연봉 포함)는 브라우저 안에서만 처리한다. 백엔드·DB·API 서버를 만들지 않는다.
+2. **외부 전송 없음**: 분석 도구(GA 등), 외부 폰트 CDN, 오류 수집 서비스, 외부 API 호출을 넣지 않는다. 빌드 결과물은 정적 파일만으로 동작해야 한다.
+3. **로컬 저장은 선택 사항**: 기본은 IndexedDB 자동 저장. 설정에서 끌 수 있어야 하며, "모든 데이터 삭제" 버튼을 제공한다.
+4. **백업은 파일로만**: JSON 내보내기/가져오기로 데이터를 옮긴다.
+5. **규정 수치는 하드코딩 금지**: 참여율 상한, 동시수행 과제 수, 반올림 단위 등은 모두 `rules` 설정(프리셋 JSON)으로 관리한다.
+6. 계산 엔진은 UI와 분리된 순수 함수로 작성하고, 테스트 없이 계산 로직을 변경하지 않는다.
+
+## 3. 기술 스택
+- Vite + React + TypeScript (strict)
+- 상태관리: Zustand
+- 로컬 저장: IndexedDB (idb 라이브러리)
+- 스키마 검증: Zod (가져오기 JSON 검증에 필수)
+- 엑셀 출력: SheetJS(xlsx) — 브라우저에서 파일 생성
+- UI: Tailwind CSS, 시스템 폰트(Pretendard는 로컬 번들로만 허용)
+- 테스트: Vitest (계산 엔진 단위 테스트), Playwright (주요 화면 E2E, 선택)
+- 배포: 정적 호스팅 (GitHub Pages / Cloudflare Pages / Vercel 중 택1)
+- `index.html`에 CSP 메타 태그 적용: `default-src 'self'; connect-src 'self'` (외부 통신 차단)
+
+## 4. 폴더 구조
+```
+src/
+  domain/          # 타입, Zod 스키마
+  engine/          # 계산·검증 순수 함수 (UI 의존 금지)
+    cost.ts        # 기준단가, 월별 계상액
+    validate.ts    # 규정 검증
+    aggregate.ts   # 과제·연차·인원별 집계
+  rules/presets/   # 규정 프리셋 JSON
+  store/           # Zustand + IndexedDB 영속화
+  io/              # JSON 백업, 엑셀 내보내기
+  ui/
+    pages/         # 인력, 과제, 참여배정, 결과, 설정
+    components/
+tests/engine/      # 계산 엔진 테스트
+```
+
+## 5. 도메인 모델
+```ts
+type YearMonth = string; // "2027-03"
+
+interface Person {
+  id: string;
+  name: string;
+  position: string;          // 직급
+  hireDate: string;          // YYYY-MM-DD
+  hireType: 'existing' | 'new'; // 기존 인력(현물) / 신규 채용(현금)
+  salaryByYear: Record<number, SalaryComponents>; // 연도별 급여
+}
+
+interface SalaryComponents {
+  baseSalary: number;        // 기본급(연)
+  allowances: number;        // 수당(연)
+  bonus: number;             // 상여(연)
+  insuranceEmployer: number; // 4대보험 기관부담분(연) — 직접 입력 또는 요율 자동계산
+  severanceReserve: number;  // 퇴직급여충당금(연)
+  include: { allowances: boolean; bonus: boolean; insuranceEmployer: boolean; severanceReserve: boolean };
+}
+
+interface Project {
+  id: string;
+  code: string;              // 과제번호 (예: RS-2026-...)
+  name: string;
+  agency: string;            // 전담기관
+  periods: ProjectPeriod[];  // 연차별 기간
+  rulePresetId: string;
+  laborCostCapByYear?: Record<number, number>; // 연차별 인건비 한도(키 = 연차). 한도 검증의 기본
+  laborCostCap?: number;     // 과제 전체 기간 인건비 한도(선택)
+  cashRatioMin?: number;     // 현금 부담 최소 비율(%, 0~100, 선택)
+}
+
+interface ProjectPeriod { year: number; start: YearMonth; end: YearMonth; }
+
+interface Assignment {
+  id: string;
+  personId: string;
+  projectId: string;
+  role: 'PI' | 'member';     // 연구책임자 / 참여연구원
+  start: YearMonth;
+  end: YearMonth;
+  rate: number;              // 참여율 (0~100, 소수 둘째 자리까지)
+  fundType?: 'cash' | 'inKind'; // 미지정 시 hireType 기준 자동
+}
+```
+
+## 6. 계산 규칙 (engine/cost.ts, aggregate.ts, report.ts)
+- 연간 총액 = 기본급 + (포함 체크된 항목들의 합)
+- 월 기준단가 = 연간 총액 ÷ 12 (해당 달력 연도 급여 사용, 연도 경계에서 단가 전환)
+- 월 계상액 = 월 기준단가 × 참여율/100
+- 계산은 **월 단위**로 수행한 뒤 집계한다.
+- **반올림 위치**: '과제 × 인원 × 연차 × 현금/현물' 셀 단위로 월 계상액을 합산한 뒤, 과제 프리셋의 `rules.rounding`(예: 천 원 미만 절사)을 셀마다 1회만 적용한다.
+  - 그보다 위의 모든 합계(인원 합계, 연차 합계, 과제 합계, 현금+현물 합계)는 반올림된 셀 금액의 **단순 합**. 상위 합계에서 다시 반올림하지 않는다.
+  - 항상 성립해야 하는 식: '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합 = 연차별 금액의 합' (무작위 데이터 테스트로 확인).
+- 셀 안의 월 계상액은 반올림 전 정확값(1/120000원 단위 정수, bigint)으로 합산한다. 원 미만 누적 오차 없음.
+- 참여율은 소수 둘째 자리까지 받아 basis point(1% = 100bp) 정수로 변환해 계산·비교한다.
+- **계상 제외 달**: 과제 기간 밖, 입사월 이전, 급여 미입력 연도의 달은 금액에 넣지 않고 검증 오류로 보고한다.
+- **미완성 상태**: 검증 결과에 error가 1건이라도 있으면 보고서(`computeReport`)에 `isComplete: false`와 `errorCount`를 함께 반환한다. UI는 이 상태의 금액을 확정값처럼 보이게 하지 않는다.
+- 부분월(월 중 입사 등)은 v1에서는 월 단위로만 처리하고, 일할 계산은 v2 옵션으로 둔다.
+- 설계 판단의 근거는 `docs/decisions.md` 참고.
+
+## 7. 검증 규칙 (engine/validate.ts)
+결과는 `{ level: 'error' | 'warning', code, message, personId?, projectId?, assignmentId?, month?, projectYear? }[]` 로 반환.
+| code | 내용 | 기본 수준 |
+|---|---|---|
+| RATE_OVER | 한 사람의 같은 달 참여율 합계 > `rules.maxTotalRate` | error |
+| CONCURRENT_OVER | 같은 달 참여 과제 수 > `rules.maxConcurrentProjects` | warning |
+| PI_OVER | 같은 달 책임자 과제 수 > `rules.maxPIProjects` | warning |
+| OUT_OF_PERIOD | 배정 기간이 과제 기간을 벗어남 (해당 달은 계상 제외) | error |
+| BEFORE_HIRE | 배정 시작월이 입사월보다 앞섬 (해당 달은 계상 제외) | error |
+| NO_SALARY | 해당 연도 급여 미입력 (해당 달은 계상 제외) | error |
+| CAP_OVER | 연차별 인건비 합계 > `laborCostCapByYear[연차]` (기본, `projectYear` 포함) / 전체 기간 합계 > `laborCostCap` (선택) | warning |
+| CASH_RATIO | 과제 현금 비율(%) < `cashRatioMin` | warning |
+- RATE_OVER·CONCURRENT_OVER·PI_OVER: 그 달에 참여한 과제들의 프리셋 중 **가장 엄격한 값**(최솟값)을 적용한다.
+- CAP_OVER·CASH_RATIO: 계상표와 같은 금액(반올림된 셀의 합)으로 판정한다.
+- error가 1건이라도 있으면 집계 결과는 미완성(`isComplete: false`)이다 (6번 참고).
+
+## 8. 규정 프리셋 (rules/presets/default.json)
+```json
+{
+  "id": "default",
+  "label": "기본 (사용 전 최신 지침으로 확인)",
+  "maxTotalRate": 100,
+  "maxConcurrentProjects": 5,
+  "maxPIProjects": 3,
+  "rounding": { "unit": 1000, "mode": "floor" }
+}
+```
+- UI 설정 화면에서 프리셋 복제·수정 가능. 프리셋 화면 상단에 "수치는 해당 연도 연구개발비 사용 기준·전담기관 지침으로 확인 필요" 문구 고정 표시.
+
+## 9. 화면
+1. **인력**: 목록 + 연도별 급여 입력. 연봉 열은 기본 마스킹(●●●), 클릭 시 표시.
+2. **과제**: 과제 정보, 연차 기간, 적용 프리셋.
+3. **참여 배정**: 인력 × 과제 매트릭스 입력. 행=인력, 열=과제, 셀=참여율/기간.
+4. **참여율 현황**: 인력별 월 단위 히트맵. 규정 위반 셀 빨간색, 마우스오버 시 사유.
+5. **결과**: 과제별·연차별·인원별 계상표 (현금/현물 분리, 합계). 엑셀 내보내기.
+6. **시나리오**: 현재 데이터 복제 → 참여율 조정 → 총액 차이 비교.
+7. **설정**: 자동저장 on/off, JSON 백업/복원, 전체 삭제, 규정 프리셋 관리.
+- 첫 화면에 "데이터는 이 브라우저에만 저장됩니다" 안내 배너.
+
+## 10. 개발 단계
+- **M1 계산 엔진 (완료)**: 타입·Zod 스키마, cost/validate/aggregate/report, Vitest 테스트(경계 케이스 포함). UI 없음.
+- **M2 입력 화면**: 인력·과제·참여배정 입력 + IndexedDB 자동저장 + '예시 데이터 불러오기' 버튼 (가상 인력 5명, 과제 3개).
+- **M3 결과·검증 화면**: 결과 계상표, 참여율 히트맵, 경고 목록, 미완성 상태 표시.
+- **M4 입출력**: JSON 백업/복원(Zod 검증), 엑셀 내보내기.
+- **M5 시나리오 비교**: 프리셋은 기본 프리셋 1개와 JSON 수정만 지원 (관리 화면 없음).
+- **M6 최종 검증**: AI로 생성한 가상 참여인력의 연봉·참여율 데이터를 넣어 수기 계산값과 대조. 통과한 뒤에만 배포 진행.
+- **배포**(GitHub 원격 저장소, Pages): M6 통과 후 사용자가 요청할 때만 진행. 그 전에는 원격 저장소를 만들거나 push하지 않는다.
+
+## 11. 테스트 필수 케이스
+- 연도 경계를 넘는 배정에서 연도별 단가 전환
+- 참여율 합계 정확히 100% (통과) / 101% (오류)
+- 과제 기간 밖 배정, 입사 전 배정
+- 포함 체크 해제 항목이 단가에서 빠지는지
+- 반올림이 '인원 × 연차 × 현금/현물' 셀에서 1회만 적용되는지 (월별 반올림 누적 오차 없음)
+- '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합'이 항상 성립하는지
+- 검증 오류가 있으면 `isComplete: false`와 오류 개수가 반환되는지
+- 연차별 인건비 한도 초과 판정
+- 손상된 JSON 가져오기 시 앱이 깨지지 않고 오류 메시지 표시
+
+## 12. 작업 규칙 (Claude Code용)
+- 마일스톤 단위로 작업하고, 각 단계 끝에 `npm run test`와 `npm run build` 통과 확인.
+- 마일스톤이 끝날 때마다 테스트가 통과한 상태에서 로컬 git 커밋. 원격 저장소 생성·push는 사용자 요청 시에만.
+- 설계 판단을 새로 내리거나 바꾸면 `docs/decisions.md`에 기록.
+- 외부 네트워크를 호출하는 의존성 추가 전 반드시 사용자에게 확인.
+- 계산 로직 변경 시 관련 테스트를 먼저 추가·수정.
+- UI 문구는 한국어, 개조식.

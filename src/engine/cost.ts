@@ -1,0 +1,148 @@
+/**
+ * 기준단가·월별 계상액 계산 (순수 함수, UI 의존 금지)
+ *
+ * 정밀도 설계
+ * - 참여율은 basis point(1% = 100bp) 정수로 변환한다.
+ * - 월 계상액 = 연간총액 × bp / (12 × 10000) 이므로, 분모 RAW_DENOMINATOR(120000)를 고정하고
+ *   분자(연간총액 × bp)만 bigint로 보관한다. → 월별 금액에 소수가 생겨도 오차 없이 합산 가능.
+ * - 원 단위 변환·반올림은 aggregate.ts의 셀(과제 × 인원 × 연차 × 현금/현물) 단위에서 1회만 적용한다.
+ */
+import type {
+  Assignment,
+  Dataset,
+  FundType,
+  Person,
+  Project,
+  ProjectPeriod,
+  RoundingRule,
+  SalaryComponents,
+  YearMonth,
+} from '../domain/types';
+import { dateToYm, monthRange, ymToIndex, ymYear } from '../domain/yearMonth';
+
+/** 원 금액의 분모: 12개월 × 10000bp */
+export const RAW_DENOMINATOR = 120000n;
+
+/** 1/120000 원 단위의 정확한 금액 */
+export type RawAmount = bigint;
+
+export function rateToBp(rate: number): number {
+  return Math.round(rate * 100);
+}
+
+/** 연간 총액 = 기본급 + 포함 체크된 항목 합 */
+export function annualTotal(s: SalaryComponents): number {
+  let total = s.baseSalary;
+  if (s.include.allowances) total += s.allowances;
+  if (s.include.bonus) total += s.bonus;
+  if (s.include.insuranceEmployer) total += s.insuranceEmployer;
+  if (s.include.severanceReserve) total += s.severanceReserve;
+  return total;
+}
+
+export function salaryForYear(person: Person, year: number): SalaryComponents | undefined {
+  return person.salaryByYear[year];
+}
+
+/** 월 기준단가(원, 표시용 — 소수 포함 가능). 해당 연도 급여가 없으면 undefined */
+export function monthlyUnitPrice(person: Person, year: number): number | undefined {
+  const s = salaryForYear(person, year);
+  return s === undefined ? undefined : annualTotal(s) / 12;
+}
+
+/** 월 계상액(정확값). 해당 월이 속한 달력 연도의 급여를 사용 */
+export function monthlyCostRaw(person: Person, month: YearMonth, rate: number): RawAmount | undefined {
+  const s = salaryForYear(person, ymYear(month));
+  if (s === undefined) return undefined;
+  return BigInt(annualTotal(s)) * BigInt(rateToBp(rate));
+}
+
+/** 정확값 → 원(반올림 없음, 표시·디버그용) */
+export function rawToWonExact(raw: RawAmount): number {
+  return Number(raw) / Number(RAW_DENOMINATOR);
+}
+
+/** 정확값 → 원 단위 정수. 반올림 규칙을 적용하는 유일한 지점 */
+export function applyRounding(raw: RawAmount, rule: RoundingRule): number {
+  const unit = BigInt(rule.unit);
+  const den = RAW_DENOMINATOR * unit;
+  let units: bigint;
+  switch (rule.mode) {
+    case 'floor':
+      units = raw / den;
+      break;
+    case 'ceil':
+      units = (raw + den - 1n) / den;
+      break;
+    case 'round':
+      // 사사오입(0.5 이상 올림)
+      units = (raw * 2n + den) / (den * 2n);
+      break;
+  }
+  return Number(units * unit);
+}
+
+export function resolveFundType(assignment: Assignment, person: Person): FundType {
+  return assignment.fundType ?? (person.hireType === 'new' ? 'cash' : 'inKind');
+}
+
+export function findPeriod(project: Project, month: YearMonth): ProjectPeriod | undefined {
+  const idx = ymToIndex(month);
+  return project.periods.find((p) => ymToIndex(p.start) <= idx && idx <= ymToIndex(p.end));
+}
+
+/** 월 단위 계상 내역 1행 */
+export interface CostLine {
+  assignmentId: string;
+  personId: string;
+  projectId: string;
+  month: YearMonth;
+  /** 급여 적용 연도(달력 연도) */
+  salaryYear: number;
+  /** 과제 연차 */
+  projectYear: number;
+  fundType: FundType;
+  rateBp: number;
+  raw: RawAmount;
+}
+
+/**
+ * 모든 배정을 월 단위 계상 내역으로 전개한다.
+ * 다음 달은 계상하지 않는다(사유는 validate가 보고):
+ * - 과제 기간 밖(OUT_OF_PERIOD), 입사월 이전(BEFORE_HIRE), 해당 연도 급여 없음(NO_SALARY)
+ * - 존재하지 않는 인력·과제를 참조하는 배정
+ */
+export function computeCostLines(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): CostLine[] {
+  const persons = new Map(data.persons.map((p) => [p.id, p]));
+  const projects = new Map(data.projects.map((p) => [p.id, p]));
+  const lines: CostLine[] = [];
+
+  for (const a of data.assignments) {
+    const person = persons.get(a.personId);
+    const project = projects.get(a.projectId);
+    if (!person || !project) continue;
+    const hireIdx = ymToIndex(dateToYm(person.hireDate));
+    const fundType = resolveFundType(a, person);
+    const rateBp = rateToBp(a.rate);
+
+    for (const month of monthRange(a.start, a.end)) {
+      if (ymToIndex(month) < hireIdx) continue;
+      const period = findPeriod(project, month);
+      if (!period) continue;
+      const raw = monthlyCostRaw(person, month, a.rate);
+      if (raw === undefined) continue;
+      lines.push({
+        assignmentId: a.id,
+        personId: person.id,
+        projectId: project.id,
+        month,
+        salaryYear: ymYear(month),
+        projectYear: period.year,
+        fundType,
+        rateBp,
+        raw,
+      });
+    }
+  }
+  return lines;
+}

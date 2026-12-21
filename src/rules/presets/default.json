@@ -1,0 +1,8 @@
+{
+  "id": "default",
+  "label": "기본 (사용 전 최신 지침으로 확인)",
+  "maxTotalRate": 100,
+  "maxConcurrentProjects": 5,
+  "maxPIProjects": 3,
+  "rounding": { "unit": 1000, "mode": "floor" }
+}
