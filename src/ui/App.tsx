@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import type { ComponentType } from 'react';
 import { appStore, hasUserData, useApp } from '../store';
 import { createSampleDataset } from '../sample/sampleData';
 import { StatusPanel } from './components/StatusPanel';
 import { AssignmentsPage } from './pages/AssignmentsPage';
 import { ExternalsPage } from './pages/ExternalsPage';
+import { HeatmapPage } from './pages/HeatmapPage';
+import { IssuesPage } from './pages/IssuesPage';
+import { ResultsPage } from './pages/ResultsPage';
+import { navStore, useNav, type TabId } from './nav';
 import { PersonsPage } from './pages/PersonsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -14,10 +18,11 @@ const TABS = [
   { id: 'projects', label: '과제', Page: ProjectsPage },
   { id: 'assignments', label: '참여 배정', Page: AssignmentsPage },
   { id: 'externals', label: '외부 참여 과제', Page: ExternalsPage },
+  { id: 'results', label: '결과', Page: ResultsPage },
+  { id: 'heatmap', label: '참여율 현황', Page: HeatmapPage },
+  { id: 'issues', label: '검증 목록', Page: IssuesPage },
   { id: 'settings', label: '설정', Page: SettingsPage },
-] as const;
-
-type TabId = (typeof TABS)[number]['id'];
+] as const satisfies readonly { id: TabId; label: string; Page: ComponentType }[];
 
 function loadSample() {
   const { dataset, loadError } = appStore.getState();
@@ -38,7 +43,8 @@ export function App() {
   const ready = useApp((s) => s.ready);
   const autoSave = useApp((s) => s.settings.autoSave);
   const loadError = useApp((s) => s.loadError);
-  const [tab, setTab] = useState<TabId>('persons');
+  const tab = useNav((s) => s.tab);
+  const setTab = (t: TabId) => navStore.getState().go(t);
   const Page = TABS.find((t) => t.id === tab)!.Page;
 
   return (
@@ -51,7 +57,7 @@ export function App() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center gap-4 px-4 py-3">
           <h1 className="text-lg font-bold">연구과제 인건비 계상 계산기</h1>
-          <nav className="flex gap-1" aria-label="화면">
+          <nav className="flex flex-wrap gap-1" aria-label="화면">
             {TABS.map((t) => (
               <button
                 key={t.id}

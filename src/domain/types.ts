@@ -120,11 +120,13 @@ export interface RulePreset {
   maxConcurrentProjects: number;
   maxPIProjects: number;
   rounding: RoundingRule;
+  /** 적용 중인 급여의 시작월이 이 개월 수 이상 지나면 SALARY_STALE(info) */
+  salaryStaleMonths: number;
 }
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 2;
+  version: 3;
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
@@ -147,7 +149,8 @@ export type IssueCode =
   | 'CAP_NOT_SET'
   | 'AFTER_RESIGN'
   | 'ON_LEAVE'
-  | 'ZERO_RATE';
+  | 'ZERO_RATE'
+  | 'SALARY_STALE';
 
 export interface Issue {
   level: IssueLevel;
@@ -158,6 +161,10 @@ export interface Issue {
   assignmentId?: string;
   externalId?: string;
   month?: YearMonth;
+  /** 기간형 알림의 종료월 (month ~ monthEnd) */
+  monthEnd?: YearMonth;
+  /** 관련 급여 이력의 적용 시작월 */
+  salaryFrom?: YearMonth;
   /** 과제 연차 (연차별 한도 위반 등) */
   projectYear?: number;
 }

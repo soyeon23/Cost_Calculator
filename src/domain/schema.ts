@@ -140,10 +140,11 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
     unit: z.number().int().positive(),
     mode: z.enum(['floor', 'round', 'ceil']),
   }),
+  salaryStaleMonths: z.number().int().positive(),
 });
 
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(2, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(3, { error: '지원하지 않는 데이터 버전입니다' }),
   persons: z.array(personSchema),
   projects: z.array(projectSchema),
   assignments: z.array(assignmentSchema),

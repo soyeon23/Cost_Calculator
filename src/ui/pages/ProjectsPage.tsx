@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Project, ProjectPeriod, ProjectType } from '../../domain/types';
 import { projectSchema } from '../../domain/schema';
 import { indexToYm, isYearMonth, ymToIndex } from '../../domain/yearMonth';
@@ -6,6 +6,7 @@ import { useApp } from '../../store';
 import { ErrorList, Field, OptionalMoneyInput } from '../components/inputs';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
+import { focusRing, scrollToElement, useNav } from '../nav';
 
 const FIELD_LABELS: Record<string, string> = {
   code: '과제번호',
@@ -78,6 +79,19 @@ export function ProjectsPage() {
   const upsertProject = useApp((s) => s.upsertProject);
   const deleteProject = useApp((s) => s.deleteProject);
   const [draft, setDraft] = useState<Project | null>(null);
+  const focus = useNav((s) => s.focus);
+  const focusedId = focus?.kind === 'project' ? focus.id : undefined;
+
+  // 검증 목록에서 이동: 편집 중이 아니면 해당 과제 수정 폼을 연다
+  useEffect(() => {
+    if (focus?.kind !== 'project') return;
+    const p = projects.find((x) => x.id === focus.id);
+    if (p && draft === null) {
+      setDraft(structuredClone(p));
+      scrollToElement('project-form');
+    } else scrollToElement(`project-row-${focus.id}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.seq]);
 
   const remove = (p: Project) => {
     const n = assignments.filter((a) => a.projectId === p.id).length;
@@ -123,7 +137,11 @@ export function ProjectsPage() {
               {projects.map((p) => {
                 const sorted = [...p.periods].sort((a, b) => a.year - b.year);
                 return (
-                  <tr key={p.id} className={cx('border-t border-slate-100 align-top', draft?.id === p.id && 'bg-blue-50')}>
+                  <tr
+                    key={p.id}
+                    id={`project-row-${p.id}`}
+                    className={cx('border-t border-slate-100 align-top', draft?.id === p.id && 'bg-blue-50', focusedId === p.id && focusRing)}
+                  >
                     <td className="px-3 py-2 tabular-nums">{p.code}</td>
                     <td className="px-3 py-2 font-medium">{p.name}</td>
                     <td className="px-3 py-2">{p.agency}</td>
@@ -234,7 +252,7 @@ function ProjectForm(props: {
   };
 
   return (
-    <section className="space-y-4 rounded-md border border-blue-200 bg-white p-4">
+    <section id="project-form" className="space-y-4 rounded-md border border-blue-200 bg-white p-4">
       <h3 className="font-semibold">{props.isNew ? '과제 추가' : '과제 수정'}</h3>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Field label="과제번호">

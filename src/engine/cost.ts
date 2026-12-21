@@ -135,6 +135,75 @@ export interface CostLine {
   raw: RawAmount;
 }
 
+export type ExcludeReason = 'BEFORE_HIRE' | 'AFTER_RESIGN' | 'ON_LEAVE' | 'OUT_OF_PERIOD' | 'NO_SALARY';
+
+/** 계상에서 빠진 배정 월 1건 (사유는 1개: 입사 전 > 퇴사 후 > 휴직 > 과제 기간 밖 > 급여 없음 순) */
+export interface ExcludedMonth {
+  assignmentId: string;
+  personId: string;
+  projectId: string;
+  month: YearMonth;
+  /** 과제 기간 안이면 연차 */
+  projectYear?: number;
+  reason: ExcludeReason;
+}
+
+type MonthOutcome =
+  | { kind: 'line'; line: CostLine }
+  | { kind: 'excluded'; excluded: ExcludedMonth };
+
+/** 배정의 각 월을 '계상' 또는 '제외(사유)'로 분류. computeCostLines와 computeExcludedMonths가 공유 */
+function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): MonthOutcome[] {
+  const persons = new Map(data.persons.map((p) => [p.id, p]));
+  const projects = new Map(data.projects.map((p) => [p.id, p]));
+  const out: MonthOutcome[] = [];
+
+  for (const a of data.assignments) {
+    const person = persons.get(a.personId);
+    const project = projects.get(a.projectId);
+    if (!person || !project) continue;
+    const fundType = resolveFundType(a, person);
+    const rateBp = rateToBp(a.rate);
+    const ids = { assignmentId: a.id, personId: person.id, projectId: project.id };
+
+    for (const month of monthRange(a.start, a.end)) {
+      const period = findPeriod(project, month);
+      const salary = salaryForMonth(person, month);
+      const reason: ExcludeReason | undefined = isBeforeHire(person, month)
+        ? 'BEFORE_HIRE'
+        : isAfterResign(person, month)
+          ? 'AFTER_RESIGN'
+          : leaveAt(person, month)
+            ? 'ON_LEAVE'
+            : !period
+              ? 'OUT_OF_PERIOD'
+              : !salary
+                ? 'NO_SALARY'
+                : undefined;
+      if (reason || !period || !salary) {
+        out.push({
+          kind: 'excluded',
+          excluded: { ...ids, month, ...(period ? { projectYear: period.year } : {}), reason: reason ?? 'NO_SALARY' },
+        });
+        continue;
+      }
+      out.push({
+        kind: 'line',
+        line: {
+          ...ids,
+          month,
+          salaryFrom: salary.effectiveFrom,
+          projectYear: period.year,
+          fundType,
+          rateBp,
+          raw: BigInt(annualTotal(salary.components)) * BigInt(rateBp),
+        },
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * 모든 배정을 월 단위 계상 내역으로 전개한다.
  * 다음 달은 계상하지 않는다(사유는 validate가 보고):
@@ -143,36 +212,10 @@ export interface CostLine {
  * - 존재하지 않는 인력·과제를 참조하는 배정
  */
 export function computeCostLines(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): CostLine[] {
-  const persons = new Map(data.persons.map((p) => [p.id, p]));
-  const projects = new Map(data.projects.map((p) => [p.id, p]));
-  const lines: CostLine[] = [];
+  return classifyMonths(data).flatMap((o) => (o.kind === 'line' ? [o.line] : []));
+}
 
-  for (const a of data.assignments) {
-    const person = persons.get(a.personId);
-    const project = projects.get(a.projectId);
-    if (!person || !project) continue;
-    const fundType = resolveFundType(a, person);
-    const rateBp = rateToBp(a.rate);
-
-    for (const month of monthRange(a.start, a.end)) {
-      if (isBeforeHire(person, month) || isAfterResign(person, month) || leaveAt(person, month)) continue;
-      const period = findPeriod(project, month);
-      if (!period) continue;
-      const salary = salaryForMonth(person, month);
-      if (!salary) continue;
-      const raw = BigInt(annualTotal(salary.components)) * BigInt(rateBp);
-      lines.push({
-        assignmentId: a.id,
-        personId: person.id,
-        projectId: project.id,
-        month,
-        salaryFrom: salary.effectiveFrom,
-        projectYear: period.year,
-        fundType,
-        rateBp,
-        raw,
-      });
-    }
-  }
-  return lines;
+/** 계상에서 빠진 배정 월 목록 (사유 포함). 계상 월 + 제외 월 = 배정 전체 월 */
+export function computeExcludedMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): ExcludedMonth[] {
+  return classifyMonths(data).flatMap((o) => (o.kind === 'excluded' ? [o.excluded] : []));
 }

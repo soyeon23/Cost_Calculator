@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Leave, LeaveType, Person, SalaryComponents, SalaryRecord } from '../../domain/types';
 import { personSchema } from '../../domain/schema';
 import { compareYm, dateToYm, indexToYm, isYearMonth, ymToIndex } from '../../domain/yearMonth';
@@ -7,6 +7,7 @@ import { useApp } from '../../store';
 import { ErrorList, Field, MaskedAmount, MoneyInput } from '../components/inputs';
 import { btn, cx, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
+import { focusRing, scrollToElement, useNav } from '../nav';
 
 const FIELD_LABELS: Record<string, string> = {
   name: '이름',
@@ -73,6 +74,19 @@ export function PersonsPage() {
   const upsertPerson = useApp((s) => s.upsertPerson);
   const deletePerson = useApp((s) => s.deletePerson);
   const [draft, setDraft] = useState<Person | null>(null);
+  const focus = useNav((s) => s.focus);
+  const focusedId = focus?.kind === 'person' ? focus.id : undefined;
+
+  // 검증 목록에서 이동: 편집 중이 아니면 해당 인력 수정 폼을 연다
+  useEffect(() => {
+    if (focus?.kind !== 'person') return;
+    const p = persons.find((x) => x.id === focus.id);
+    if (p && draft === null) {
+      setDraft(structuredClone(p));
+      scrollToElement('person-form');
+    } else scrollToElement(`person-row-${focus.id}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.seq]);
 
   const remove = (p: Person) => {
     const n = assignments.filter((a) => a.personId === p.id).length;
@@ -121,7 +135,11 @@ export function PersonsPage() {
                 const history = sortedHistory(p.salaryHistory);
                 const latest = history.at(-1);
                 return (
-                  <tr key={p.id} className={cx('border-t border-slate-100 align-top', draft?.id === p.id && 'bg-blue-50')}>
+                  <tr
+                    key={p.id}
+                    id={`person-row-${p.id}`}
+                    className={cx('border-t border-slate-100 align-top', draft?.id === p.id && 'bg-blue-50', focusedId === p.id && focusRing)}
+                  >
                     <td className="px-3 py-2 font-medium">{p.name}</td>
                     <td className="px-3 py-2">{p.position}</td>
                     <td className="px-3 py-2 tabular-nums whitespace-nowrap">
@@ -236,7 +254,7 @@ function PersonForm(props: { initial: Person; isNew: boolean; onSave: (p: Person
   };
 
   return (
-    <section className="space-y-5 rounded-md border border-blue-200 bg-white p-4">
+    <section id="person-form" className="space-y-5 rounded-md border border-blue-200 bg-white p-4">
       <h3 className="font-semibold">{props.isNew ? '인력 추가' : '인력 수정'}</h3>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Field label="이름">

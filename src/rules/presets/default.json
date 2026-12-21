@@ -4,5 +4,6 @@
   "maxTotalRate": 100,
   "maxConcurrentProjects": 5,
   "maxPIProjects": 3,
-  "rounding": { "unit": 1000, "mode": "floor" }
+  "rounding": { "unit": 1000, "mode": "floor" },
+  "salaryStaleMonths": 12
 }

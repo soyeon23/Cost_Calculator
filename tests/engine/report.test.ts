@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Assignment, Dataset, Person, Project, RulePreset } from '../../src/domain/types';
 import { computeReport } from '../../src/engine/report';
+import { computeCostLines } from '../../src/engine/cost';
+import { monthRange } from '../../src/domain/yearMonth';
 import type { CostSummary } from '../../src/engine/aggregate';
 import { assignment, dataset, person, preset, project, salary } from './fixtures';
 
@@ -237,5 +239,18 @@ describe('info 수준 (CAP_NOT_SET)', () => {
     const r = computeReport(data);
     expect(r).toMatchObject({ isComplete: true, errorCount: 0, warningCount: 0, infoCount: 1 });
     expect(r.issues.map((i) => i.code)).toEqual(['CAP_NOT_SET']);
+  });
+});
+
+describe('계상 달 + 제외 달 = 배정 전체 달 (무작위 데이터 200건)', () => {
+  it.each(Array.from({ length: 200 }, (_, i) => i + 1))('seed %i', (seed) => {
+    const data = randomDataset(seed);
+    const r = computeReport(data);
+    const lines = computeCostLines(data);
+    for (const a of data.assignments) {
+      const counted = lines.filter((l) => l.assignmentId === a.id).map((l) => l.month);
+      const excluded = r.excluded.filter((e) => e.assignmentId === a.id).map((e) => e.month);
+      expect([...counted, ...excluded].sort()).toEqual(monthRange(a.start, a.end));
+    }
   });
 });

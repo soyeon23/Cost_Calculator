@@ -10,27 +10,51 @@
 import type { Assignment, Dataset, Issue, Person, Project, RulePreset, YearMonth } from '../domain/types';
 import { compareYm, dateToYm, monthRange, ymToIndex } from '../domain/yearMonth';
 import { resolvePreset } from '../rules';
-import { findPeriod, isAfterResign, isBeforeHire, leaveAt, rateToBp, salaryForMonth } from './cost';
+import {
+  computeCostLines,
+  findPeriod,
+  isAfterResign,
+  isBeforeHire,
+  leaveAt,
+  rateToBp,
+  salaryForMonth,
+  type CostLine,
+} from './cost';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
 
 const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 const fmtRate = (bp: number) => `${(bp / 100).toString()}%`;
 
-interface PersonMonthEntry {
-  /** 내부 과제 id 또는 'ext:' + 외부 과제 id (과제 수 집계 키) */
-  key: string;
+/** 인력·월별 참여율 항목 1건 */
+export interface RateItem {
+  kind: 'project' | 'external';
+  /** 내부 과제 id 또는 외부 과제 id */
+  id: string;
+  assignmentId?: string;
   role: Assignment['role'];
   rateBp: number;
-  /** 동시수행·책임자 과제 수에 산입 */
-  counts: boolean;
-  external: boolean;
+  /** 동시수행·책임자 과제 수에 산입 (3책5공 산입 과제이고 0%가 아님) */
+  counted: boolean;
+}
+
+/** 인력·월별 참여율 합계 (외부 과제 포함). RATE_OVER 판정과 같은 값 */
+export interface PersonMonthRate {
+  personId: string;
+  month: YearMonth;
+  totalBp: number;
+  items: RateItem[];
+}
+
+interface PersonMonthEntry {
+  item: RateItem;
   preset: RulePreset;
 }
 
-function validatePersonMonths(data: Dataset, persons: Map<string, Person>, projects: Map<string, Project>): Issue[] {
-  const issues: Issue[] = [];
+/** personId → month → 항목. 존재하는 인력·과제만 */
+function buildPersonMonthTable(data: Dataset): Map<string, Map<YearMonth, PersonMonthEntry[]>> {
+  const persons = new Set(data.persons.map((p) => p.id));
+  const projects = new Map(data.projects.map((p) => [p.id, p]));
   const defaultPreset = resolvePreset(data.presets, undefined);
-  // personId → month → entries
   const table = new Map<string, Map<YearMonth, PersonMonthEntry[]>>();
   const add = (personId: string, start: YearMonth, end: YearMonth, entry: PersonMonthEntry) => {
     let byMonth = table.get(personId);
@@ -47,11 +71,14 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>, proje
     if (!project || !persons.has(a.personId)) continue;
     const rateBp = rateToBp(a.rate);
     add(a.personId, a.start, a.end, {
-      key: project.id,
-      role: a.role,
-      rateBp,
-      counts: project.countsTowardLimit && rateBp > 0,
-      external: false,
+      item: {
+        kind: 'project',
+        id: project.id,
+        assignmentId: a.id,
+        role: a.role,
+        rateBp,
+        counted: project.countsTowardLimit && rateBp > 0,
+      },
       preset: resolvePreset(data.presets, project.rulePresetId),
     });
   }
@@ -59,28 +86,45 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>, proje
     if (!persons.has(x.personId)) continue;
     const rateBp = rateToBp(x.rate);
     add(x.personId, x.start, x.end, {
-      key: `ext:${x.id}`,
-      role: x.role,
-      rateBp,
-      counts: rateBp > 0,
-      external: true,
+      item: { kind: 'external', id: x.id, role: x.role, rateBp, counted: rateBp > 0 },
       preset: defaultPreset,
     });
   }
+  return table;
+}
+
+/** 인력·월별 참여율 합계 목록 (인력 입력 순서, 월 오름차순) */
+export function computePersonMonthRates(data: Dataset): PersonMonthRate[] {
+  const table = buildPersonMonthTable(data);
+  const out: PersonMonthRate[] = [];
+  for (const p of data.persons) {
+    const byMonth = table.get(p.id);
+    if (!byMonth) continue;
+    for (const month of [...byMonth.keys()].sort(compareYm)) {
+      const items = byMonth.get(month)!.map((e) => e.item);
+      out.push({ personId: p.id, month, totalBp: items.reduce((s, i) => s + i.rateBp, 0), items });
+    }
+  }
+  return out;
+}
+
+function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issue[] {
+  const issues: Issue[] = [];
+  const table = buildPersonMonthTable(data);
 
   for (const [personId, byMonth] of table) {
     const name = persons.get(personId)?.name ?? personId;
     const months = [...byMonth.keys()].sort(compareYm);
     for (const month of months) {
       const entries = byMonth.get(month)!;
-      const internal = entries.filter((e) => !e.external);
+      const internal = entries.filter((e) => e.item.kind === 'project');
       const presets = (internal.length > 0 ? internal : entries).map((e) => e.preset);
       const maxRate = Math.min(...presets.map((p) => p.maxTotalRate));
       const maxConcurrent = Math.min(...presets.map((p) => p.maxConcurrentProjects));
       const maxPI = Math.min(...presets.map((p) => p.maxPIProjects));
-      const extNote = entries.some((e) => e.external) ? ', 외부 과제 포함' : '';
+      const extNote = entries.some((e) => e.item.kind === 'external') ? ', 외부 과제 포함' : '';
 
-      const totalBp = entries.reduce((sum, e) => sum + e.rateBp, 0);
+      const totalBp = entries.reduce((sum, e) => sum + e.item.rateBp, 0);
       if (totalBp > rateToBp(maxRate)) {
         issues.push({
           level: 'error',
@@ -91,8 +135,9 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>, proje
         });
       }
 
-      const counted = entries.filter((e) => e.counts);
-      const projectKeys = new Set(counted.map((e) => e.key));
+      const keyOf = (i: RateItem) => `${i.kind}:${i.id}`;
+      const counted = entries.filter((e) => e.item.counted).map((e) => e.item);
+      const projectKeys = new Set(counted.map(keyOf));
       if (projectKeys.size > maxConcurrent) {
         issues.push({
           level: 'warning',
@@ -103,7 +148,7 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>, proje
         });
       }
 
-      const piKeys = new Set(counted.filter((e) => e.role === 'PI').map((e) => e.key));
+      const piKeys = new Set(counted.filter((i) => i.role === 'PI').map(keyOf));
       if (piKeys.size > maxPI) {
         issues.push({
           level: 'warning',
@@ -202,6 +247,51 @@ function validateAssignment(a: Assignment, person: Person, project: Project): Is
   return issues;
 }
 
+/**
+ * 급여 갱신 누락 (SALARY_STALE, info)
+ * 계상된 달(CostLine)마다 적용 급여의 시작월이 그 달보다 salaryStaleMonths개월 이상 앞서는지 본다.
+ * 기준 개월 수는 그 달 계상된 과제들의 프리셋 중 가장 엄격한 값. 사람별·급여 이력별 1건(첫 달~마지막 달).
+ */
+function validateSalaryStale(data: Dataset, persons: Map<string, Person>, lines: readonly CostLine[]): Issue[] {
+  const projectPreset = new Map(data.projects.map((p) => [p.id, resolvePreset(data.presets, p.rulePresetId)]));
+  // personId|month → 최소 기준 개월 수, 적용 급여 시작월
+  const months = new Map<string, { personId: string; month: YearMonth; salaryFrom: YearMonth; threshold: number }>();
+  for (const l of lines) {
+    const threshold = projectPreset.get(l.projectId)!.salaryStaleMonths;
+    const key = `${l.personId}|${l.month}`;
+    const cur = months.get(key);
+    if (!cur) months.set(key, { personId: l.personId, month: l.month, salaryFrom: l.salaryFrom, threshold });
+    else cur.threshold = Math.min(cur.threshold, threshold);
+  }
+
+  // personId|salaryFrom → 해당 달 범위
+  const ranges = new Map<string, { personId: string; salaryFrom: YearMonth; first: YearMonth; last: YearMonth; threshold: number }>();
+  for (const m of months.values()) {
+    if (ymToIndex(m.month) - ymToIndex(m.salaryFrom) < m.threshold) continue;
+    const key = `${m.personId}|${m.salaryFrom}`;
+    const r = ranges.get(key);
+    if (!r) ranges.set(key, { personId: m.personId, salaryFrom: m.salaryFrom, first: m.month, last: m.month, threshold: m.threshold });
+    else {
+      if (compareYm(m.month, r.first) < 0) r.first = m.month;
+      if (compareYm(m.month, r.last) > 0) r.last = m.month;
+      r.threshold = Math.min(r.threshold, m.threshold);
+    }
+  }
+
+  const order = new Map(data.persons.map((p, i) => [p.id, i]));
+  return [...ranges.values()]
+    .sort((a, b) => order.get(a.personId)! - order.get(b.personId)! || compareYm(a.salaryFrom, b.salaryFrom))
+    .map((r) => ({
+      level: 'info' as const,
+      code: 'SALARY_STALE' as const,
+      message: `${persons.get(r.personId)?.name ?? r.personId}: ${r.salaryFrom}부터 적용된 급여가 ${r.first}~${r.last}에도 적용 중 (${r.threshold}개월 이상 갱신 없음)`,
+      personId: r.personId,
+      month: r.first,
+      monthEnd: r.last,
+      salaryFrom: r.salaryFrom,
+    }));
+}
+
 function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue[] {
   const issues: Issue[] = [];
   for (const project of data.projects) {
@@ -269,7 +359,11 @@ function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue
  * 규정 검증. 한도·현금 비율은 계상표와 같은 금액(반올림된 셀의 합)으로 판정한다.
  * cells를 넘기지 않으면 data로부터 계산한다.
  */
-export function validate(data: Dataset, cells: readonly CostCell[] = computeCellsFromData(data)): Issue[] {
+export function validate(
+  data: Dataset,
+  cells: readonly CostCell[] = computeCellsFromData(data),
+  lines: readonly CostLine[] = computeCostLines(data),
+): Issue[] {
   const persons = new Map(data.persons.map((p) => [p.id, p]));
   const projects = new Map(data.projects.map((p) => [p.id, p]));
   const issues: Issue[] = [];
@@ -291,7 +385,8 @@ export function validate(data: Dataset, cells: readonly CostCell[] = computeCell
       });
     }
   }
-  issues.push(...validatePersonMonths(data, persons, projects));
+  issues.push(...validatePersonMonths(data, persons));
   issues.push(...validateProjectTotals(data, cells));
+  issues.push(...validateSalaryStale(data, persons, lines));
   return issues;
 }

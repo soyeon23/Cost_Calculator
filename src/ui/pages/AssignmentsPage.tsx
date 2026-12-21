@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Assignment, FundType, Issue, Person, Project, Role } from '../../domain/types';
 import { assignmentSchema } from '../../domain/schema';
 import { useApp } from '../../store';
 import { btn, cx, getReport, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
+import { focusRing, scrollToElement, useNav } from '../nav';
 
 const FIELD_LABELS: Record<string, string> = { rate: '참여율', start: '시작월', end: '종료월', role: '역할' };
 
@@ -14,6 +15,12 @@ export function AssignmentsPage() {
   const { persons, projects, assignments, externalParticipations } = dataset;
   const externalCount = (personId: string) => externalParticipations.filter((x) => x.personId === personId).length;
   const result = getReport(dataset);
+  const focus = useNav((s) => s.focus);
+
+  useEffect(() => {
+    if (focus?.kind === 'assignment') scrollToElement(`assign-${focus.id}`);
+    if (focus?.kind === 'personRow') scrollToElement(`assign-row-${focus.id}`);
+  }, [focus?.seq, focus?.kind, focus?.id]);
   const issues = result.ok ? result.report.issues : [];
 
   if (persons.length === 0 || projects.length === 0) {
@@ -76,7 +83,14 @@ export function AssignmentsPage() {
                 (i) => (i.code === 'CONCURRENT_OVER' || i.code === 'PI_OVER') && i.personId === person.id,
               ).length;
               return (
-                <tr key={person.id} className="border-t border-slate-200 align-top">
+                <tr
+                  key={person.id}
+                  id={`assign-row-${person.id}`}
+                  className={cx(
+                    'border-t border-slate-200 align-top',
+                    focus?.kind === 'personRow' && focus.id === person.id && 'bg-blue-50 outline-2 outline-blue-500',
+                  )}
+                >
                   <th className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-normal">
                     <div className="font-medium">{person.name}</div>
                     <div className="text-xs text-slate-500">{person.position}</div>
@@ -102,6 +116,7 @@ export function AssignmentsPage() {
                           <AssignmentEditor
                             key={a.id}
                             assignment={a}
+                            focused={focus?.kind === 'assignment' && focus.id === a.id}
                             issues={issues.filter((i) => i.assignmentId === a.id)}
                             onCommit={upsertAssignment}
                             onDelete={() => {
@@ -135,6 +150,7 @@ interface EditorDraft {
 
 function AssignmentEditor(props: {
   assignment: Assignment;
+  focused: boolean;
   issues: Issue[];
   onCommit: (a: Assignment) => void;
   onDelete: () => void;
@@ -174,7 +190,14 @@ function AssignmentEditor(props: {
   const hasError = errors.length > 0 || props.issues.some((i) => i.level === 'error');
 
   return (
-    <div className={cx('space-y-1.5 rounded-md border p-2', hasError ? 'border-red-300 bg-red-50/50' : 'border-slate-200')}>
+    <div
+      id={`assign-${a.id}`}
+      className={cx(
+        'space-y-1.5 rounded-md border p-2',
+        hasError ? 'border-red-300 bg-red-50/50' : 'border-slate-200',
+        props.focused && focusRing,
+      )}
+    >
       <div className="flex flex-wrap items-center gap-1.5">
         <input
           inputMode="decimal"

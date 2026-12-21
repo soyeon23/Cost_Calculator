@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createAppStore, emptyDataset, hasUserData } from '../../src/store/appStore';
 import { createIdbStorage, type AppStorage } from '../../src/store/storage';
 import { createSampleDataset } from '../../src/sample/sampleData';
+import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
 
 const SAMPLE_PERSONS = createSampleDataset().persons.length;
 let n = 0;
@@ -227,7 +228,7 @@ describe('이전 버전(version 1) 저장 데이터', () => {
     expect(store.getState().loadError).toBeUndefined();
     expect(store.getState().dataset.persons[0]!.salaryHistory[0]!.effectiveFrom).toBe('2026-01');
     const raw = (await storage.load()).dataset as { version: number; persons: object[] };
-    expect(raw.version).toBe(2);
+    expect(raw.version).toBe(CURRENT_DATASET_VERSION);
     expect(raw.persons[0]).toHaveProperty('salaryHistory');
   });
 
@@ -238,7 +239,7 @@ describe('이전 버전(version 1) 저장 데이터', () => {
     await s.saveSettings({ autoSave: false });
     await store.getState().init();
     await store.getState().flush();
-    expect(store.getState().dataset.version).toBe(2);
+    expect(store.getState().dataset.version).toBe(CURRENT_DATASET_VERSION);
     expect(((await storage.load()).dataset as { version: number }).version).toBe(1);
   });
 });

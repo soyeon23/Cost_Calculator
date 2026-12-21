@@ -120,3 +120,29 @@ describe('새 필드 검증', () => {
     expect(parseBackupValue(value).ok).toBe(false);
   });
 });
+
+describe('version 2 → 3 자동 변환', () => {
+  it('프리셋에 salaryStaleMonths가 없으면 기본 프리셋 값으로 채움', () => {
+    const v1r = parseBackupValue(v1);
+    if (!v1r.ok) throw new Error();
+    const v2 = {
+      ...v1r.data,
+      version: 2,
+      presets: [{ id: 'default', label: '기본', maxTotalRate: 100, maxConcurrentProjects: 5, maxPIProjects: 3, rounding: { unit: 1000, mode: 'floor' } }],
+    };
+    const r = parseBackupValue(v2);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.migratedFrom).toBe(2);
+    expect(r.data.version).toBe(3);
+    expect(r.data.presets[0]!.salaryStaleMonths).toBe(12);
+  });
+
+  it('이미 값이 있으면 유지', () => {
+    const v1r = parseBackupValue(v1);
+    if (!v1r.ok) throw new Error();
+    const v2 = { ...v1r.data, version: 2, presets: [{ ...v1r.data.presets[0], id: 'x', label: 'x', maxTotalRate: 100, maxConcurrentProjects: 5, maxPIProjects: 3, rounding: { unit: 1, mode: 'floor' }, salaryStaleMonths: 6 }] };
+    const r = parseBackupValue(v2);
+    expect(r.ok && r.data.presets[0]!.salaryStaleMonths).toBe(6);
+  });
+});

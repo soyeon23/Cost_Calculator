@@ -6,7 +6,7 @@
  * 이 상태의 금액을 확정값으로 다루면 안 된다.
  */
 import type { Dataset, Issue } from '../domain/types';
-import { computeCostLines } from './cost';
+import { computeCostLines, computeExcludedMonths, type ExcludedMonth } from './cost';
 import {
   aggregateByPerson,
   aggregateByProject,
@@ -17,7 +17,7 @@ import {
   type PersonReport,
   type ProjectReport,
 } from './aggregate';
-import { validate } from './validate';
+import { computePersonMonthRates, validate, type PersonMonthRate } from './validate';
 
 export interface CostReport {
   /** 검증 오류가 0건일 때만 true */
@@ -32,11 +32,16 @@ export interface CostReport {
   projects: ProjectReport[];
   persons: PersonReport[];
   cells: CostCell[];
+  /** 오류 등으로 계상에서 빠진 배정 월 (사유 포함) */
+  excluded: ExcludedMonth[];
+  /** 인력·월별 참여율 합계 (외부 과제 포함) */
+  personMonths: PersonMonthRate[];
 }
 
 export function computeReport(data: Dataset): CostReport {
-  const cells = computeCells(data, computeCostLines(data));
-  const issues = validate(data, cells);
+  const lines = computeCostLines(data);
+  const cells = computeCells(data, lines);
+  const issues = validate(data, cells, lines);
   const errorCount = issues.filter((i) => i.level === 'error').length;
   return {
     isComplete: errorCount === 0,
@@ -48,5 +53,7 @@ export function computeReport(data: Dataset): CostReport {
     projects: aggregateByProject(data, cells),
     persons: aggregateByPerson(cells),
     cells,
+    excluded: computeExcludedMonths(data),
+    personMonths: computePersonMonthRates(data),
   };
 }

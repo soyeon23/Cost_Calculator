@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ExternalParticipation, Issue, Person, Role } from '../../domain/types';
 import { externalParticipationSchema } from '../../domain/schema';
 import { indexToYm, ymToIndex } from '../../domain/yearMonth';
 import { useApp } from '../../store';
 import { btn, cx, getReport, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
+import { scrollToElement, useNav } from '../nav';
 
 const FIELD_LABELS: Record<string, string> = {
   personId: '인력',
@@ -28,6 +29,11 @@ export function ExternalsPage() {
   const { persons, externalParticipations } = dataset;
   const result = getReport(dataset);
   const issues = result.ok ? result.report.issues : [];
+  const focus = useNav((s) => s.focus);
+
+  useEffect(() => {
+    if (focus?.kind === 'external') scrollToElement(`ext-row-${focus.id}`);
+  }, [focus?.seq, focus?.kind, focus?.id]);
 
   const add = () => {
     const start = thisMonth();
@@ -91,6 +97,7 @@ export function ExternalsPage() {
                 <ExternalRow
                   key={x.id}
                   external={x}
+                  focused={focus?.kind === 'external' && focus.id === x.id}
                   persons={persons}
                   issues={issues.filter(
                     (i) => i.externalId === x.id || (i.code === 'RATE_OVER' && i.personId === x.personId && inRange(i, x)),
@@ -123,6 +130,7 @@ interface RowDraft {
 
 function ExternalRow(props: {
   external: ExternalParticipation;
+  focused: boolean;
   persons: Person[];
   issues: Issue[];
   onCommit: (x: ExternalParticipation) => void;
@@ -153,7 +161,14 @@ function ExternalRow(props: {
 
   return (
     <>
-      <tr className={cx('border-t border-slate-100 align-top', (errors.length > 0 || rateOverMonths > 0) && 'bg-red-50/50')}>
+      <tr
+        id={`ext-row-${x.id}`}
+        className={cx(
+          'border-t border-slate-100 align-top',
+          (errors.length > 0 || rateOverMonths > 0) && 'bg-red-50/50',
+          props.focused && 'outline-2 outline-blue-500',
+        )}
+      >
         <td className="px-3 py-2">
           <select
             aria-label="인력"

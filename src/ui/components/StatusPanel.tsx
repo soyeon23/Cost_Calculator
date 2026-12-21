@@ -1,6 +1,9 @@
 import type { IssueCode, IssueLevel } from '../../domain/types';
 import { useApp } from '../../store';
 import { cx, getReport, ISSUE_LABEL } from '../util';
+import { navStore } from '../nav';
+
+const openIssues = (level?: IssueLevel) => navStore.getState().go('issues', undefined, level ? { issueLevel: level } : undefined);
 
 const hms = (t: number) => {
   const d = new Date(t);
@@ -65,20 +68,35 @@ export function StatusPanel() {
               >
                 {r.isComplete ? '오류 없음' : `미완성 · 오류 ${r.errorCount}건 (금액 확정 불가)`}
               </div>
-              <dl className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-md bg-red-50 py-2">
-                  <dt className="text-xs text-red-700">오류</dt>
-                  <dd className="text-lg font-semibold text-red-800 tabular-nums">{r.errorCount}</dd>
-                </div>
-                <div className="rounded-md bg-amber-50 py-2">
-                  <dt className="text-xs text-amber-700">경고</dt>
-                  <dd className="text-lg font-semibold text-amber-800 tabular-nums">{r.warningCount}</dd>
-                </div>
-                <div className="rounded-md bg-sky-50 py-2">
-                  <dt className="text-xs text-sky-700">참고</dt>
-                  <dd className="text-lg font-semibold text-sky-800 tabular-nums">{r.infoCount}</dd>
-                </div>
-              </dl>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => openIssues('error')}
+                  title="검증 목록에서 오류만 보기"
+                  className="rounded-md bg-red-50 py-2 hover:ring-2 hover:ring-red-300"
+                >
+                  <span className="block text-xs text-red-700">오류</span>
+                  <span className="block text-lg font-semibold text-red-800 tabular-nums">{r.errorCount}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openIssues('warning')}
+                  title="검증 목록에서 경고만 보기"
+                  className="rounded-md bg-amber-50 py-2 hover:ring-2 hover:ring-amber-300"
+                >
+                  <span className="block text-xs text-amber-700">경고</span>
+                  <span className="block text-lg font-semibold text-amber-800 tabular-nums">{r.warningCount}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openIssues('info')}
+                  title="검증 목록에서 참고만 보기"
+                  className="rounded-md bg-sky-50 py-2 hover:ring-2 hover:ring-sky-300"
+                >
+                  <span className="block text-xs text-sky-700">참고</span>
+                  <span className="block text-lg font-semibold text-sky-800 tabular-nums">{r.infoCount}</span>
+                </button>
+              </div>
               {rows.length > 0 && (
                 <ul className="space-y-1">
                   {rows.map(([code, { level, count }]) => (
@@ -90,6 +108,9 @@ export function StatusPanel() {
                 </ul>
               )}
               <p className="text-xs text-slate-500">참고(info)는 오류·경고 수와 완성 여부에 영향 없음</p>
+              <button type="button" className="text-xs text-blue-700 hover:underline" onClick={() => openIssues()}>
+                검증 목록 전체 보기 →
+              </button>
             </>
           );
         })()

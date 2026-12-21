@@ -1,0 +1,190 @@
+/**
+ * 검증 목록: 오류·경고·참고를 수준·코드·인력·과제로 거르고, 항목을 누르면 원인을 고칠 입력 화면으로 이동.
+ */
+import { useEffect, useState } from 'react';
+import type { Issue, IssueCode, IssueLevel } from '../../domain/types';
+import { useApp } from '../../store';
+import { issueTarget, navStore, useNav } from '../nav';
+import { cx, getReport, inputCls, ISSUE_LABEL } from '../util';
+
+const LEVEL_LABEL: Record<IssueLevel, string> = { error: '오류', warning: '경고', info: '참고' };
+const LEVEL_STYLE: Record<IssueLevel, string> = {
+  error: 'bg-red-100 text-red-800',
+  warning: 'bg-amber-100 text-amber-800',
+  info: 'bg-sky-100 text-sky-800',
+};
+const LEVEL_ORDER: IssueLevel[] = ['error', 'warning', 'info'];
+
+export function IssuesPage() {
+  const dataset = useApp((s) => s.dataset);
+  const presetLevel = useNav((s) => s.issueLevel);
+  const result = getReport(dataset);
+  const [level, setLevel] = useState<IssueLevel | ''>(presetLevel ?? '');
+  const [code, setCode] = useState<IssueCode | ''>('');
+  const [personId, setPersonId] = useState('');
+  const [projectId, setProjectId] = useState('');
+
+  // 다른 화면에서 수준을 지정해 이동해 오면 반영
+  useEffect(() => {
+    if (presetLevel) setLevel(presetLevel);
+  }, [presetLevel]);
+
+  if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
+  const r = result.report;
+
+  const personName = new Map(dataset.persons.map((p) => [p.id, p.name]));
+  const projectName = new Map(dataset.projects.map((p) => [p.id, p.name]));
+  const rateAt = new Map(r.personMonths.map((x) => [`${x.personId}|${x.month}`, x]));
+
+  /** 인력·월 단위 항목(과제 id 없음)은 그 달 해당 과제에 참여했으면 과제 필터에 포함 */
+  const matchesProject = (i: Issue) => {
+    if (!projectId) return true;
+    if (i.projectId) return i.projectId === projectId;
+    if (i.personId && i.month) {
+      return rateAt.get(`${i.personId}|${i.month}`)?.items.some((it) => it.kind === 'project' && it.id === projectId) ?? false;
+    }
+    return false;
+  };
+
+  const sorted = [...r.issues].sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level));
+  const filtered = sorted.filter(
+    (i) =>
+      (!level || i.level === level) &&
+      (!code || i.code === code) &&
+      (!personId || i.personId === personId) &&
+      matchesProject(i),
+  );
+  const codesPresent = [...new Set(r.issues.map((i) => i.code))];
+
+  const reset = () => {
+    setLevel('');
+    setCode('');
+    setPersonId('');
+    setProjectId('');
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold">검증 목록</h2>
+        <p className="mt-1 text-xs text-slate-500">항목을 누르면 원인을 고칠 수 있는 입력 화면으로 이동</p>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-600">수준</span>
+          <select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value as IssueLevel | '')}>
+            <option value="">전체</option>
+            {LEVEL_ORDER.map((l) => (
+              <option key={l} value={l}>
+                {LEVEL_LABEL[l]} ({r.issues.filter((i) => i.level === l).length})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-600">코드</span>
+          <select className={inputCls} value={code} onChange={(e) => setCode(e.target.value as IssueCode | '')}>
+            <option value="">전체</option>
+            {codesPresent.map((c) => (
+              <option key={c} value={c}>
+                {ISSUE_LABEL[c]} ({c})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-600">인력</span>
+          <select className={inputCls} value={personId} onChange={(e) => setPersonId(e.target.value)}>
+            <option value="">전체</option>
+            {dataset.persons.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-600">과제</span>
+          <select className={inputCls} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">전체</option>
+            {dataset.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="text-sm text-blue-700 hover:underline" onClick={reset}>
+          필터 초기화
+        </button>
+        <span className="ml-auto text-xs text-slate-600 tabular-nums">
+          {filtered.length}건 / 전체 {r.issues.length}건
+        </span>
+      </div>
+
+      {filtered.length === 0 ? (
+        <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+          {r.issues.length === 0 ? '검증 항목 없음' : '조건에 맞는 항목 없음'}
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-slate-600">
+              <tr>
+                <th className="px-3 py-2">수준</th>
+                <th className="px-3 py-2">항목</th>
+                <th className="px-3 py-2">인력</th>
+                <th className="px-3 py-2">과제</th>
+                <th className="px-3 py-2">시기</th>
+                <th className="px-3 py-2">내용</th>
+                <th className="px-3 py-2">이동</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((i, k) => {
+                const target = issueTarget(i);
+                const go = () => target && navStore.getState().go(target.tab, target.focus);
+                return (
+                  <tr
+                    key={k}
+                    onClick={go}
+                    className={cx('border-t border-slate-100 align-top', target && 'cursor-pointer hover:bg-blue-50')}
+                  >
+                    <td className="px-3 py-2">
+                      <span className={cx('rounded px-1.5 py-0.5 text-xs font-medium', LEVEL_STYLE[i.level])}>
+                        {LEVEL_LABEL[i.level]}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">{ISSUE_LABEL[i.code]}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{i.personId ? personName.get(i.personId) : '—'}</td>
+                    <td className="px-3 py-2">{i.projectId ? projectName.get(i.projectId) : '—'}</td>
+                    <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                      {i.month ? (i.monthEnd && i.monthEnd !== i.month ? `${i.month}~${i.monthEnd}` : i.month) : i.projectYear ? `${i.projectYear}차년도` : '—'}
+                    </td>
+                    <td className="px-3 py-2">{i.message}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {target ? (
+                        <button
+                          className="text-blue-700 hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            go();
+                          }}
+                        >
+                          {target.label} →
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

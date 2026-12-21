@@ -4,3 +4,8 @@
 @theme {
   --font-sans: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
 }
+
+/* 참여율 현황: 퇴사 후·휴직 달 회색 빗금 */
+.hatch {
+  background-image: repeating-linear-gradient(135deg, rgb(148 163 184 / 0.75) 0 2px, transparent 2px 6px);
+}

@@ -51,7 +51,7 @@ tests/io/          # 백업 JSON 파싱
 type YearMonth = string; // "2027-03"
 
 interface Dataset {
-  version: 2;                // 1(M2 이전)은 불러올 때 자동 변환 (domain/migrate.ts)
+  version: 3;                // 1·2는 불러올 때 자동 변환 (domain/migrate.ts)
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
@@ -126,6 +126,7 @@ interface ExternalParticipation {
 }
 ```
 - 이전 형식(version 1)의 `salaryByYear`는 불러올 때 `effectiveFrom = 'YYYY-01'` 이력으로 변환한다. IndexedDB 데이터는 변환 후 자동저장이 켜져 있으면 새 형식으로 다시 저장한다.
+- version 2의 프리셋에 `salaryStaleMonths`가 없으면 기본 프리셋 값(12)으로 채워 version 3으로 변환한다.
 
 ## 6. 계산 규칙 (engine/cost.ts, aggregate.ts, report.ts)
 - 연간 총액 = 기본급 + (포함 체크된 항목들의 합)
@@ -147,7 +148,7 @@ interface ExternalParticipation {
 - 설계 판단의 근거는 `docs/decisions.md` 참고.
 
 ## 7. 검증 규칙 (engine/validate.ts)
-결과는 `{ level: 'error' | 'warning' | 'info', code, message, personId?, projectId?, assignmentId?, externalId?, month?, projectYear? }[]` 로 반환.
+결과는 `{ level: 'error' | 'warning' | 'info', code, message, personId?, projectId?, assignmentId?, externalId?, month?, monthEnd?, salaryFrom?, projectYear? }[]` 로 반환.
 | code | 내용 | 기본 수준 |
 |---|---|---|
 | RATE_OVER | 한 사람의 같은 달 참여율 합계 > `rules.maxTotalRate` (외부 과제·3책5공 미산입 과제·0% 포함) | error |
@@ -162,11 +163,16 @@ interface ExternalParticipation {
 | CASH_RATIO | 과제 현금 비율(%) < `cashRatioMin` | warning |
 | CAP_NOT_SET | 연차별 인건비 한도가 비어 있는 연차 (`projectYear` 포함) | info |
 | ZERO_RATE | 참여율 0% 배정·외부 과제 (과제 수 산정 제외 안내) | info |
+| SALARY_STALE | 계상된 달에 적용된 급여의 적용 시작월이 그 달보다 `rules.salaryStaleMonths`개월 이상 앞섬 (사람별·급여 이력별 1건, `month`~`monthEnd` 기간, `salaryFrom` 포함) | info |
 - RATE_OVER·CONCURRENT_OVER·PI_OVER: 그 달에 참여한 내부 과제들의 프리셋 중 **가장 엄격한 값**(최솟값)을 적용한다. 외부 과제만 있는 달은 기본 프리셋.
 - NO_SALARY는 계상 대상이 될 달(과제 기간 안, 재직, 휴직 아님)만 본다. 다른 오류와 중복 보고하지 않기 위함.
 - CAP_OVER·CASH_RATIO: 계상표와 같은 금액(반올림된 셀의 합)으로 판정한다.
 - error가 1건이라도 있으면 집계 결과는 미완성(`isComplete: false`)이다 (6번 참고).
 - info는 위반이 아닌 입력 누락 안내. `isComplete`와 경고 수에 영향을 주지 않는다.
+- SALARY_STALE: 계상된 달만 판정. 기준 개월 수는 그 달 계상된 과제들의 프리셋 중 가장 엄격한 값(최솟값). 금액에는 영향 없음.
+- 보고서(`computeReport`)는 화면용으로 다음도 함께 반환한다 (엔진이 계산, 화면은 다시 계산하지 않음).
+  - `excluded`: 계상에서 빠진 배정 월과 사유(입사 전 > 퇴사 후 > 휴직 > 과제 기간 밖 > 급여 없음 순으로 1개). 계상 월 + 제외 월 = 배정 전체 월.
+  - `personMonths`: 인력·월별 참여율 합계와 항목(내부·외부 과제, 과제 수 산입 여부). RATE_OVER 판정과 같은 값.
 
 ## 8. 규정 프리셋 (rules/presets/default.json)
 ```json
@@ -176,7 +182,8 @@ interface ExternalParticipation {
   "maxTotalRate": 100,
   "maxConcurrentProjects": 5,
   "maxPIProjects": 3,
-  "rounding": { "unit": 1000, "mode": "floor" }
+  "rounding": { "unit": 1000, "mode": "floor" },
+  "salaryStaleMonths": 12
 }
 ```
 - 프리셋은 **기본 프리셋 1개**만 제공한다. 수치 변경은 `rules/presets/default.json`을 직접 수정한다 (프리셋 관리·복제 화면 없음).
@@ -187,8 +194,19 @@ interface ExternalParticipation {
 2. **과제**: 과제 정보, 유형(R&D·바우처·기타), 3책5공 산입 여부, 연차 기간, 연차별 인건비 한도(선택), 적용 프리셋.
 3. **참여 배정**: 인력 × 과제 매트릭스 입력. 행=인력, 열=과제, 셀=참여율/기간/역할/재원.
 3-1. **외부 참여 과제**: 인력별 다른 기관 과제(과제명, 기관, 역할, 기간, 참여율). 금액 없이 검증에만 반영.
-4. **참여율 현황**: 인력별 월 단위 히트맵. 규정 위반 셀 빨간색, 마우스오버 시 사유.
-5. **결과**: 과제별·연차별·인원별 계상표 (현금/현물 분리, 합계). 엑셀 내보내기.
+4. **결과**: 과제 → 연차 → 인원 순 계상표. 현금·현물·합계 열, 연차 소계·과제 합계·전체 합계.
+   - 금액·합계는 `computeReport` 값을 그대로 표시 (화면에서 다시 계산하지 않음). 엑셀 내보내기(M4).
+   - 금액은 마스킹하지 않는다. 대신 상단에 "결과 화면에는 개인별 인건비가 그대로 표시됩니다" 안내.
+   - `isComplete: false`면 표 위에 "오류 N건이 있어 확정값이 아닙니다" 배너 고정, 표·합계에 '미완성' 표시.
+   - 오류로 계상에서 빠진 달이 있는 인원은 행에 표시(사유·개월 수). 계상액이 전혀 없는 인원도 행으로 표시.
+5. **참여율 현황**: 행=인력, 열=월 히트맵. 기간은 데이터(배정·외부 과제·과제 기간)의 첫 달~마지막 달.
+   - 칸 = 그 달 참여율 합계(외부 과제 포함, `personMonths`).
+   - 상한 초과 빨간색, 정확히 100% 진한 색, 퇴사 후·휴직 달 회색 빗금. 과제 수 경고는 노란 테두리, 계상 제외 달은 빨간 테두리.
+   - 마우스를 올리거나 키보드로 칸에 이동하면 과제별 참여율과 위반·계상 제외 사유 표시.
+5-1. **검증 목록**: 오류·경고·참고를 수준·코드·인력·과제로 거르기. 항목을 누르면 원인을 고칠 입력 화면으로 이동해 대상 강조.
+   - 급여 없음·급여 갱신 누락 → 인력(수정 폼) / 한도·현금 비율·한도 미입력 → 과제(수정 폼)
+   - 기간 밖·입사 전·퇴사 후·휴직·0% 배정 → 참여 배정(해당 칸) / 참여율 합계·과제 수 → 참여 배정(해당 인력 행) / 외부 과제 0% → 외부 참여 과제
+   - 오른쪽 검증 현황 패널의 오류·경고·참고 수를 누르면 해당 수준으로 거른 검증 목록으로 이동.
 6. **시나리오**: 현재 데이터 복제 → 참여율 조정 → 총액 차이 비교.
 7. **설정**: 자동저장 on/off, JSON 백업/복원, 전체 삭제, 기본 프리셋 수치 보기(읽기 전용, 수정은 JSON 직접 수정).
 - 모든 화면 상단에 "입력한 데이터는 이 브라우저에만 저장되며 서버로 전송되지 않습니다" 안내 배너 고정.
@@ -197,7 +215,7 @@ interface ExternalParticipation {
 - **M1 계산 엔진 (완료)**: 타입·Zod 스키마, cost/validate/aggregate/report, Vitest 테스트(경계 케이스 포함). UI 없음.
 - **M2 입력 화면 (완료)**: 인력·과제·참여배정 입력 + IndexedDB 자동저장 + '예시 데이터 불러오기' 버튼 (가상 인력 5명, 과제 3개).
 - **M2.5 도메인 확장 (완료)**: 퇴사, 급여 이력, 휴직, 외부 참여 과제, 과제 유형·3책5공 산입, 참여율 0% 처리. 예시 데이터 7명(퇴사자·4월 연봉 인상자 추가).
-- **M3 결과·검증 화면**: 결과 계상표, 참여율 히트맵, 경고 목록, 미완성 상태 표시.
+- **M3 결과·검증 화면 (완료)**: 결과 계상표, 참여율 히트맵, 검증 목록(필터·입력 화면 이동), 미완성 상태 표시, 급여 갱신 누락 알림(SALARY_STALE).
 - **M4 입출력**: JSON 백업/복원(Zod 검증), 엑셀 내보내기.
 - **M5 시나리오 비교**: 프리셋은 기본 프리셋 1개와 JSON 수정만 지원 (관리 화면 없음).
 - **M6 최종 검증**: AI로 생성한 가상 참여인력의 연봉·참여율 데이터를 넣어 수기 계산값과 대조. 통과한 뒤에만 배포 진행.

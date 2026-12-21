@@ -1,4 +1,5 @@
 import type { Dataset, IssueCode } from '../domain/types';
+import type { ExcludeReason } from '../engine/cost';
 import { computeReport, type CostReport } from '../engine/report';
 
 export const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -22,6 +23,15 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   AFTER_RESIGN: '퇴사 후 배정',
   ON_LEAVE: '휴직 중 배정',
   ZERO_RATE: '참여율 0% 배정',
+  SALARY_STALE: '급여 갱신 누락',
+};
+
+export const EXCLUDE_LABEL: Record<ExcludeReason, string> = {
+  BEFORE_HIRE: '입사 전',
+  AFTER_RESIGN: '퇴사 후',
+  ON_LEAVE: '휴직',
+  OUT_OF_PERIOD: '과제 기간 밖',
+  NO_SALARY: '급여 없음',
 };
 
 export type ReportResult = { ok: true; report: CostReport } | { ok: false; message: string };
