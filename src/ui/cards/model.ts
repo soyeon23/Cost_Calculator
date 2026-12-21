@@ -2,7 +2,7 @@
  * 카드 화면용 순수 함수. 값은 모두 computeReport 결과(personMonths·issues·persons·projects)에서 옮긴다.
  * 금액은 전체 기간 엔진 값만 쓴다.
  */
-import type { Assignment, Dataset, ExternalParticipation, Project, YearMonth } from '../../domain/types';
+import type { Assignment, Dataset, ExternalParticipation, Issue, IssueCode, Project, YearMonth } from '../../domain/types';
 import { compareYm, ymToIndex } from '../../domain/yearMonth';
 import type { ExcludedMonth } from '../../engine/cost';
 import type { CostReport } from '../../engine/report';
@@ -55,6 +55,7 @@ export interface RateSummary {
   /** 과제 수(외부 포함, 미산입·0% 제외) 최댓값과 그 사람에게 적용되는 상한(가장 엄격한 값) */
   maxProjects: number;
   projectLimit: number;
+  piLimit: number;
   /** 막대 전체 폭 = 참여율 상한(bp) */
   limitBp: number;
   /** 과제 수 산입 / 제외 (배정·외부 과제 기간 전체, 엔진의 counted 값) */
@@ -98,6 +99,7 @@ export function rateSummary(d: Dataset, r: CostReport, personId: string): RateSu
     overRanges: monthRanges(overMonths),
     maxProjects,
     projectLimit: Math.min(...limits.map((p) => p.maxConcurrentProjects)),
+    piLimit: Math.min(...limits.map((p) => p.maxPIProjects)),
     limitBp: Math.round(Math.min(...limits.map((p) => p.maxTotalRate)) * 100),
   };
 }
@@ -184,3 +186,73 @@ export function countTitle(s: RateSummary): string {
   lines.push('외부 과제 포함 · 3책5공 미산입 과제·0% 배정 제외');
   return lines.join('\n');
 }
+
+/**
+ * 상태 배지 사유: 그 사람의 오류·경고(엔진 검증 결과)를 우선 표시. 오류 > 경고 > 참여율.
+ * 계상 제외 오류의 개월 수는 엔진의 excluded(배정·월 단위, 사유 1개)에서 센다.
+ */
+const BADGE_ORDER: IssueCode[] = ['RATE_OVER', 'AFTER_RESIGN', 'ON_LEAVE', 'BEFORE_HIRE', 'OUT_OF_PERIOD', 'NO_SALARY', 'PI_OVER', 'CONCURRENT_OVER'];
+const EXCLUDED_TEXT: Partial<Record<IssueCode, string>> = {
+  AFTER_RESIGN: '퇴사 후 배정',
+  ON_LEAVE: '휴직 중 배정',
+  BEFORE_HIRE: '입사 전 배정',
+  OUT_OF_PERIOD: '과제 기간 밖 배정',
+  NO_SALARY: '급여 없음',
+};
+
+export interface BadgeInfo {
+  /** 배지·카드 테두리 색 (같은 이유를 가리킴) */
+  level?: 'error' | 'warning';
+  text: string;
+  /** 마우스를 올리면 보이는 전체 목록 */
+  title: string;
+  reasons: string[];
+}
+
+export function badgeInfo(d: Dataset, r: CostReport, personId: string, s: RateSummary, personIssues: readonly Issue[]): BadgeInfo {
+  const issues = personIssues.filter((i) => i.level !== 'info');
+  const months = r.personMonths.filter((m) => m.personId === personId);
+  const codeMonths = (code: IssueCode) => issues.filter((i) => i.code === code && i.month).map((i) => i.month!);
+  const reasons: { level: 'error' | 'warning'; text: string }[] = [];
+  const codes = [...new Set(issues.map((i) => i.code))].sort((a, b) => rank(a) - rank(b));
+  for (const code of codes) {
+    const level = issues.find((i) => i.code === code)!.level as 'error' | 'warning';
+    let text: string;
+    if (code === 'RATE_OVER') {
+      text = `상한 초과 ${bpToPct(s.maxBp)} (${fmtRanges(s.overRanges, 1)})`;
+    } else if (code === 'PI_OVER' || code === 'CONCURRENT_OVER') {
+      const ms = new Set(codeMonths(code));
+      const count = (m: PersonMonthRate) =>
+        new Set(m.items.filter((i) => i.counted && (code === 'CONCURRENT_OVER' || i.role === 'PI')).map((i) => `${i.kind}:${i.id}`)).size;
+      const max = months.filter((m) => ms.has(m.month)).reduce((n, m) => Math.max(n, count(m)), 0);
+      const limit = code === 'PI_OVER' ? s.piLimit : s.projectLimit;
+      text = `${code === 'PI_OVER' ? '책임자' : '동시수행'} ${max}/${limit} (${fmtRanges(monthRanges([...ms]), 1)})`;
+    } else if (EXCLUDED_TEXT[code]) {
+      const n = r.excluded.filter((e) => e.personId === personId && e.reason === code).length;
+      text = n > 0 ? `${EXCLUDED_TEXT[code]} ${n}개월` : EXCLUDED_TEXT[code]!;
+    } else {
+      text = issues.find((i) => i.code === code)!.message;
+    }
+    reasons.push({ level, text });
+  }
+  if (reasons.length === 0) {
+    const st = statusLabel(s);
+    return { text: st.text, title: '월 참여율 합계 (외부 과제 포함)', reasons: [] };
+  }
+  const level = reasons.some((x) => x.level === 'error') ? 'error' : 'warning';
+  return {
+    level,
+    text: reasons[0]!.text + (reasons.length > 1 ? ` 외 ${reasons.length - 1}건` : ''),
+    title: reasons.map((x) => `${x.level === 'error' ? '오류' : '경고'} ${x.text}`).join('\n'),
+    reasons: reasons.map((x) => x.text),
+  };
+}
+
+const rank = (code: IssueCode) => {
+  const i = BADGE_ORDER.indexOf(code);
+  return i < 0 ? BADGE_ORDER.length : i;
+};
+
+/** 비참여: 내부 배정도 외부 참여 과제도 없는 인원 */
+export const isIdle = (d: Dataset, personId: string) =>
+  !d.assignments.some((a) => a.personId === personId) && !d.externalParticipations.some((x) => x.personId === personId);

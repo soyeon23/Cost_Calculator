@@ -91,6 +91,7 @@ describe('카드 화면 금액 = 엔진 값 (전체 기간)', () => {
   it('슬라이더·숫자 입력 → 기본값 배정 생성, 금액이 바로 엔진 값으로 갱신', () => {
     load(one());
     render(<CardsPage />);
+    fireEvent.click(screen.getByLabelText('참여 없는 인원 숨기기')); // 배정 없는 인원은 기본 숨김
     fireEvent.click(screen.getByRole('button', { name: '모두 펼치기' }));
     fireEvent.click(screen.getByRole('button', { name: '⊕ 과제 배정 추가' }));
     fireEvent.click(within(screen.getByTestId('card-p1')).getByRole('button', { name: '과제' }));
@@ -238,5 +239,90 @@ describe('연구원 추가', () => {
     expect(within(screen.getByTestId(`card-${p.id}`)).getByText('추정')).toBeTruthy();
     expect(computeReport(current()).issues.filter((i) => i.code === 'ESTIMATED_INPUT')).toHaveLength(1);
     expect(screen.getByText(/1명 추정값/)).toBeTruthy();
+  });
+});
+
+describe('상태 배지: 오류 > 경고 > 참여율, 테두리와 같은 사유', () => {
+  const pj = (id: string, name: string) => project({ id, name, periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e12 } });
+  const asg = (id: string, personId: string, projectId: string, rate: number, role: 'PI' | 'member' = 'member') =>
+    ({ id, personId, projectId, role, start: '2026-01', end: '2026-12', rate });
+
+  it('퇴사 후 배정(오류)이 책임자 초과(경고)보다 먼저, 외 N건, 말풍선에 전체 목록', () => {
+    load(
+      dataset({
+        persons: [person({ id: 'p', name: '가나다', resignDate: '2026-06-30', salaryByYear: { 2026: salary(36_000_000) } })],
+        projects: [pj('a', 'A'), pj('b', 'B'), pj('c', 'C'), pj('d', 'D')],
+        assignments: [asg('1', 'p', 'a', 10, 'PI'), asg('2', 'p', 'b', 10, 'PI'), asg('3', 'p', 'c', 10, 'PI'), asg('4', 'p', 'd', 10, 'PI')],
+      }),
+    );
+    render(<CardsPage />);
+    const badge = screen.getByTestId('status-p');
+    // 퇴사 후 6개월 × 배정 4건 = 계상 제외 24개월 (엔진 excluded 기준)
+    expect(badge.textContent).toBe('퇴사 후 배정 24개월 외 1건');
+    expect(badge.title).toBe('오류 퇴사 후 배정 24개월\n경고 책임자 4/3 (2026-01~12)'); // 엔진은 퇴사 후 달도 과제 수에 셈 (배정이 남아 있으므로)
+    expect(badge.className).toContain('bg-red-100');
+    expect(screen.getByTestId('card-p').className).toContain('border-red-400');
+  });
+
+  it('경고만 있으면 주황 배지·주황 테두리 (동시수행)', () => {
+    load(
+      dataset({
+        persons: [person({ id: 'p', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
+        projects: ['a', 'b', 'c', 'd', 'e', 'f'].map((x) => pj(x, x.toUpperCase())),
+        assignments: ['a', 'b', 'c', 'd', 'e', 'f'].map((x, i) => asg(String(i), 'p', x, 10)),
+      }),
+    );
+    render(<CardsPage />);
+    const badge = screen.getByTestId('status-p');
+    expect(badge.textContent).toBe('동시수행 6/5 (2026-01~12)');
+    expect(badge.className).toContain('bg-orange-100');
+    expect(screen.getByTestId('card-p').className).toContain('border-orange-300');
+  });
+
+  it('휴직 중 배정, 예시 데이터의 상한 초과', () => {
+    load(createSampleDataset());
+    render(<CardsPage />);
+    const lee = current().persons.find((p) => p.name === '이예시')!;
+    expect(screen.getByTestId(`status-${lee.id}`).textContent).toBe('상한 초과 110% (2027-01~03)');
+    const yoon = current().persons.find((p) => p.name === '윤인상')!;
+    act(() => appStore.getState().upsertPerson({ ...yoon, leaves: [{ start: '2027-06', end: '2027-11', type: '육아휴직' }] }));
+    expect(screen.getByTestId(`status-${yoon.id}`).textContent).toBe('휴직 중 배정 6개월');
+  });
+});
+
+describe('참여 없는 인원 숨기기', () => {
+  const data = () =>
+    dataset({
+      persons: [
+        person({ id: 'p1', name: '가', salaryByYear: { 2026: salary(36_000_000) } }),
+        person({ id: 'p2', name: '나', salaryByYear: { 2026: salary(36_000_000) } }),
+        person({ id: 'p3', name: '다', salaryByYear: { 2026: salary(36_000_000) } }),
+        person({ id: 'p4', name: '라', salaryByYear: { 2026: salary(36_000_000) } }),
+      ],
+      projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
+      assignments: [{ id: 'a', personId: 'p2', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30 }],
+      externalParticipations: [{ id: 'x', personId: 'p4', title: '외부', organization: '가상대', role: 'member', start: '2026-01', end: '2026-03', rate: 10 }],
+    });
+
+  it('기본으로 숨김, 숨긴 수 표시, 끄면 맨 아래 (외부 과제만 있는 인원은 참여)', () => {
+    load(data());
+    render(<CardsPage />);
+    expect((screen.getByLabelText('참여 없는 인원 숨기기') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByTestId(/^card-/).map((e) => e.dataset.testid)).toEqual(['card-p2', 'card-p4']);
+    expect(screen.getByTestId('shown-count').textContent).toBe('표시 2명 / 전체 4명 · 비참여 2명 숨김');
+    fireEvent.click(screen.getByLabelText('참여 없는 인원 숨기기'));
+    expect(screen.getAllByTestId(/^card-/).map((e) => e.dataset.testid)).toEqual(['card-p2', 'card-p4', 'card-p1', 'card-p3']);
+    expect(screen.getByTestId('shown-count').textContent).toBe('표시 4명 / 전체 4명');
+  });
+
+  it('연구원 추가 직후에는 배정이 없어도 표시', () => {
+    load(data());
+    render(<CardsPage />);
+    act(() => navStore.getState().setAddPerson(true));
+    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
+    fireEvent.change(screen.getByLabelText('새 연구원 기본급(연)'), { target: { value: '48000000' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    const p = current().persons.at(-1)!;
+    expect(screen.getByTestId(`card-${p.id}`)).toBeTruthy();
   });
 });

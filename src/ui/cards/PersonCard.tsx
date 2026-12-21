@@ -24,6 +24,7 @@ import {
   initials,
   personProjectTotal,
   projectColor,
+  badgeInfo,
   countTitle,
   rateSummary,
   statusLabel,
@@ -51,9 +52,10 @@ export function PersonCard(props: {
   const { dataset: d, report: r, row } = props;
   const p = row.person;
   const s = rateSummary(d, r, p.id);
-  const status = statusLabel(s);
-  const over = status.over;
-  const level = row.level;
+  const over = statusLabel(s).over;
+  // 배지와 카드 테두리는 같은 사유(오류 > 경고 > 참여율)를 가리킨다
+  const badge = badgeInfo(d, r, p.id, s, row.issues);
+  const level = badge.level;
   const exByAsg = excludedByAssignment(r);
   const onLeave = p.leaves.length > 0;
   const estimatedTitle = [
@@ -118,11 +120,12 @@ export function PersonCard(props: {
       <span
         className={cx(
           'num w-52 shrink-0 truncate rounded-full px-2 py-0.5 text-center text-xs',
-          over ? 'bg-red-100 font-medium text-red-800' : level === 'error' ? 'bg-red-50 text-red-800' : level === 'warning' ? 'bg-orange-100 text-orange-800' : 'bg-sage-100 text-slate-700',
+          level === 'error' ? 'bg-red-100 font-medium text-red-800' : level === 'warning' ? 'bg-orange-100 font-medium text-orange-800' : 'bg-sage-100 text-slate-700',
         )}
+        title={badge.title}
         data-testid={`status-${p.id}`}
       >
-        {status.text}
+        {badge.text}
       </span>
       <span className="w-3 shrink-0 text-xs text-slate-400" aria-hidden>
         {props.expanded ? '▴' : '▾'}
@@ -137,7 +140,7 @@ export function PersonCard(props: {
       data-testid={`card-${p.id}`}
       className={cx(
         'scroll-mt-24 rounded-xl border bg-white',
-        over || level === 'error' ? 'border-red-400' : level === 'warning' ? 'border-orange-300' : 'border-sage-200',
+        level === 'error' ? 'border-red-400' : level === 'warning' ? 'border-orange-300' : 'border-sage-200',
         props.expanded && 'rounded-2xl shadow-sm',
         props.highlight && 'ring-2 ring-brand-500 ring-offset-1',
       )}

@@ -9,7 +9,7 @@ import { buildGrid, createQuickPerson, projectSpan } from '../calculator/model';
 import { navStore, scrollToElement, useNav } from '../nav';
 import { NEW_PROJECT } from '../panels/ProjectPanel';
 import { cx, getReport, inputCls, newId } from '../util';
-import { projectColor } from './model';
+import { isIdle, projectColor } from './model';
 import { PersonCard, type PopoverRequest } from './PersonCard';
 import { SummaryPanel } from './SummaryPanel';
 
@@ -22,6 +22,9 @@ export function CardsPage() {
   const [overrides, setOverrides] = useState<Map<string, boolean>>(new Map());
   const [allMode, setAllMode] = useState<boolean | undefined>();
   const [showSalary, setShowSalary] = useState(false);
+  const [hideIdle, setHideIdle] = useState(true);
+  // 방금 추가했거나 이동해 온 인원은 비참여여도 계속 표시 (연구원 추가 직후 사라지지 않게)
+  const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [popover, setPopover] = useState<PopoverRequest | null>(null);
 
   // 검증 목록·연구원 추가에서 이동해 오면 그 카드를 펼치고 스크롤, 잠시 뒤 강조 해제
@@ -31,6 +34,7 @@ export function CardsPage() {
     else {
       const personId = highlight.personId;
       setOverrides((m) => new Map(m).set(personId, true));
+      setPinned((x) => new Set(x).add(personId));
       if (highlight.kind === 'cell') {
         setFilter(undefined);
         scrollToElement(`block-${personId}-${highlight.projectId}`);
@@ -45,11 +49,17 @@ export function CardsPage() {
   const r = result.report;
 
   const q = query.trim();
-  const rows = grid.rows.filter(
+  const matched = grid.rows.filter(
     (row) =>
       (!q || row.person.name.includes(q)) &&
       (!filter || row.cells.find((c) => c.projectId === filter)!.assignments.length > 0),
   );
+  const idle = (id: string) => isIdle(dataset, id) && !pinned.has(id);
+  const hiddenCount = hideIdle ? matched.filter((row) => idle(row.person.id)).length : 0;
+  // 숨기기를 끄면 비참여 인원은 맨 아래
+  const rows = hideIdle
+    ? matched.filter((row) => !idle(row.person.id))
+    : [...matched.filter((row) => !idle(row.person.id)), ...matched.filter((row) => idle(row.person.id))];
   const isExpanded = (personId: string, level: string | undefined) =>
     overrides.get(personId) ?? allMode ?? (level === 'error' || level === 'warning');
   const setAll = (open: boolean) => {
@@ -121,8 +131,12 @@ export function CardsPage() {
               <input type="checkbox" checked={showSalary} onChange={(e) => setShowSalary(e.target.checked)} />
               급여 표시
             </label>
-            <span className="num ml-auto text-slate-500">
-              표시 {rows.length}명 / 전체 {grid.rows.length}명 · 오류·경고 카드는 기본 펼침
+            <label className="flex items-center gap-1.5 text-slate-600" title="내부 배정도 외부 참여 과제도 없는 인원">
+              <input type="checkbox" checked={hideIdle} onChange={(e) => setHideIdle(e.target.checked)} />
+              참여 없는 인원 숨기기
+            </label>
+            <span className="num ml-auto text-slate-500" data-testid="shown-count">
+              표시 {rows.length}명 / 전체 {grid.rows.length}명{hiddenCount > 0 ? ` · 비참여 ${hiddenCount}명 숨김` : ''}
             </span>
           </div>
         </div>

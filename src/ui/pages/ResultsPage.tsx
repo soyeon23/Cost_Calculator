@@ -59,7 +59,7 @@ export function ResultsPage() {
     );
   } else {
     body = (
-      <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
+      <div className="rounded-xl border border-sage-200 bg-white">
         <table className="w-full text-sm">
           <caption className="px-3 py-1.5 text-left text-sm font-medium text-slate-700">
             과제별·연차별·인원별 인건비 계상액 (원)
@@ -71,11 +71,11 @@ export function ResultsPage() {
           </caption>
           <thead className="bg-sage-50 text-slate-600">
             <tr>
-              <th className="px-3 py-1.5 text-left">과제 / 연차 / 인원</th>
-              <th className="px-3 py-1.5 text-right">현금</th>
-              <th className="px-3 py-1.5 text-right">현물</th>
-              <th className="px-3 py-1.5 text-right">합계</th>
-              <th className="px-3 py-1.5 text-left">비고</th>
+              <th className="sticky top-16 z-10 border-b border-sage-200 bg-sage-50 px-3 py-1.5 text-left">과제 / 연차 / 인원</th>
+              <th className="sticky top-16 z-10 border-b border-sage-200 bg-sage-50 px-3 py-1.5 text-right">현금</th>
+              <th className="sticky top-16 z-10 border-b border-sage-200 bg-sage-50 px-3 py-1.5 text-right">현물</th>
+              <th className="sticky top-16 z-10 border-b border-sage-200 bg-sage-50 px-3 py-1.5 text-right">합계</th>
+              <th className="sticky top-16 z-10 border-b border-sage-200 bg-sage-50 px-3 py-1.5 text-left">비고</th>
             </tr>
           </thead>
           {r.projects.map((pr) => {
@@ -161,7 +161,7 @@ export function ResultsPage() {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="max-w-[1200px] space-y-2" data-testid="results-page">
       <ul className="flex flex-wrap gap-x-4 text-xs text-slate-500">
         <li>결과 화면에는 개인별 인건비가 그대로 표시됩니다</li>
         <li>반올림: 인원 × 연차 × 현금/현물 단위에서 1회 · 소계·합계는 반올림된 금액의 단순 합</li>

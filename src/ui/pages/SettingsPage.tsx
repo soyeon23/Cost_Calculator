@@ -110,7 +110,7 @@ export function SettingsPage() {
             </dd>
           </dl>
         ))}
-        <p className="text-xs text-slate-500">수치 변경: 소스의 src/rules/presets/default.json 직접 수정</p>
+        <p className="text-xs text-slate-500">수치 변경은 프리셋 파일(JSON)을 수정해야 합니다</p>
       </section>
     </div>
   );
