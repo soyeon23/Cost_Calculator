@@ -1,0 +1,172 @@
+{
+  "version": 4,
+  "persons": [
+    {
+      "id": "p-1",
+      "name": "가상일",
+      "position": "책임연구원",
+      "hireDate": "2015-03-01",
+      "hireType": "existing",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 60000000,
+            "allowances": 2400000,
+            "bonus": 3000000,
+            "insuranceEmployer": 6300000,
+            "severanceReserve": 5000000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        },
+        {
+          "effectiveFrom": "2027-01",
+          "components": {
+            "baseSalary": 63000000,
+            "allowances": 2400000,
+            "bonus": 3000000,
+            "insuranceEmployer": 6615000,
+            "severanceReserve": 5250000,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    },
+    {
+      "id": "p-2",
+      "name": "가상이",
+      "position": "연구원",
+      "hireDate": "2026-05-02",
+      "hireType": "new",
+      "salaryHistory": [
+        {
+          "effectiveFrom": "2026-01",
+          "components": {
+            "baseSalary": 38000000,
+            "allowances": 2400000,
+            "bonus": 3000000,
+            "insuranceEmployer": 3990000,
+            "severanceReserve": 3166666,
+            "include": {
+              "allowances": true,
+              "bonus": true,
+              "insuranceEmployer": true,
+              "severanceReserve": true
+            }
+          }
+        }
+      ],
+      "leaves": []
+    }
+  ],
+  "projects": [
+    {
+      "id": "pj-a",
+      "code": "RS-2026-00001",
+      "name": "가상 과제 A",
+      "agency": "가상 전담기관",
+      "periods": [
+        {
+          "year": 1,
+          "start": "2026-04",
+          "end": "2026-12"
+        },
+        {
+          "year": 2,
+          "start": "2027-01",
+          "end": "2027-12"
+        }
+      ],
+      "rulePresetId": "default",
+      "laborCostCapByYear": {
+        "1": 200000000,
+        "2": 300000000
+      },
+      "projectType": "rnd",
+      "countsTowardLimit": true
+    },
+    {
+      "id": "pj-b",
+      "code": "RS-2026-00002",
+      "name": "가상 과제 B",
+      "agency": "가상 전담기관",
+      "periods": [
+        {
+          "year": 1,
+          "start": "2026-07",
+          "end": "2027-06"
+        }
+      ],
+      "rulePresetId": "default",
+      "cashRatioMin": 10,
+      "projectType": "rnd",
+      "countsTowardLimit": true
+    }
+  ],
+  "assignments": [
+    {
+      "id": "a-1",
+      "personId": "p-1",
+      "projectId": "pj-a",
+      "role": "PI",
+      "start": "2026-04",
+      "end": "2027-12",
+      "rate": 40
+    },
+    {
+      "id": "a-2",
+      "personId": "p-1",
+      "projectId": "pj-b",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-06",
+      "rate": 33.33
+    },
+    {
+      "id": "a-3",
+      "personId": "p-2",
+      "projectId": "pj-a",
+      "role": "member",
+      "start": "2026-05",
+      "end": "2027-12",
+      "rate": 70
+    },
+    {
+      "id": "a-4",
+      "personId": "p-2",
+      "projectId": "pj-b",
+      "role": "member",
+      "start": "2026-07",
+      "end": "2027-06",
+      "rate": 30,
+      "fundType": "cash"
+    }
+  ],
+  "externalParticipations": [],
+  "presets": [
+    {
+      "id": "default",
+      "label": "기본 (사용 전 최신 지침으로 확인)",
+      "maxTotalRate": 100,
+      "maxConcurrentProjects": 5,
+      "maxPIProjects": 3,
+      "rounding": {
+        "unit": 1000,
+        "mode": "floor"
+      },
+      "salaryStaleMonths": 12,
+      "insuranceEmployerRate": 0.105
+    }
+  ]
+}

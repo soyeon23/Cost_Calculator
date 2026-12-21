@@ -1,4 +1,7 @@
+import { useRef, useState } from 'react';
+import { parseBackupJson } from '../../io/backup';
 import { appStore, hasUserData, useApp } from '../../store';
+import { downloadBackup } from '../fileActions';
 import { createSampleDataset } from '../../sample/sampleData';
 import { SaveStatus } from '../components/SaveStatus';
 import { navStore, useNav } from '../nav';
@@ -29,15 +32,54 @@ export function SettingsPage() {
   const presets = useApp((s) => s.dataset.presets);
   const showSalary = useNav((s) => s.showSalary);
 
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; lines: string[] } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
   const toggleAutoSave = (on: boolean) => {
-    if (
-      !on &&
-      !window.confirm(
-        '자동저장을 끌까요?\n\n- 이 브라우저에 저장된 데이터가 삭제됩니다.\n- 이후 입력 내용은 탭을 닫거나 새로고침하면 사라집니다.\n- 지금 화면의 데이터는 유지됩니다.',
-      )
-    )
+    if (on) void setAutoSave(true);
+    else setConfirmOff(true);
+  };
+  const turnOff = (backup: boolean) => {
+    if (backup) downloadBackup(appStore.getState().dataset);
+    setConfirmOff(false);
+    void setAutoSave(false);
+  };
+
+  const backup = () => {
+    const name = downloadBackup(appStore.getState().dataset);
+    setImportMsg({ ok: true, lines: [`내려받음: ${name}`] });
+  };
+
+  const importFile = async (file: File) => {
+    const text = await file.text();
+    const r = parseBackupJson(text);
+    // 실패하면 기존 데이터는 그대로 두고 오류만 보여준다
+    if (!r.ok) {
+      setImportMsg({ ok: false, lines: [`'${file.name}'을(를) 불러오지 못함 · 현재 데이터는 그대로`, ...r.errors] });
       return;
-    void setAutoSave(on);
+    }
+    const cur = appStore.getState().dataset;
+    const next = r.data;
+    const curText = hasUserData(cur)
+      ? `현재: 인력 ${cur.persons.length}명 · 과제 ${cur.projects.length}개 · 배정 ${cur.assignments.length}건 · 외부 과제 ${cur.externalParticipations.length}건`
+      : '현재: 데이터 없음';
+    if (
+      !window.confirm(
+        `현재 데이터를 덮어씁니다.\n\n- ${curText}\n- 불러올 파일: 인력 ${next.persons.length}명 · 과제 ${next.projects.length}개 · 배정 ${next.assignments.length}건 · 외부 과제 ${next.externalParticipations.length}건\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
+      )
+    ) {
+      setImportMsg({ ok: true, lines: ['불러오기 취소 · 현재 데이터는 그대로'] });
+      return;
+    }
+    appStore.getState().replaceDataset(next);
+    setImportMsg({
+      ok: true,
+      lines: [
+        `불러옴: ${file.name}`,
+        ...(r.migratedFrom !== undefined ? [`이전 형식(version ${r.migratedFrom})을 최신 형식(version ${next.version})으로 변환`] : []),
+      ],
+    });
   };
 
   const clearAll = () => {
@@ -82,9 +124,54 @@ export function SettingsPage() {
           </button>
         </section>
 
-        <section className={section}>
+        <section className={section} aria-label="백업 · 엑셀">
           <h3 className="font-medium">백업 · 엑셀</h3>
-          <p className="text-xs text-slate-500">JSON 백업/복원, 엑셀 내보내기 (M4에서 추가 예정)</p>
+          <div className="flex flex-wrap gap-2">
+            <button className={cx(btn.base, btn.secondary)} onClick={backup}>
+              JSON 백업 내려받기
+            </button>
+            <button className={cx(btn.base, btn.secondary)} onClick={() => fileRef.current?.click()}>
+              JSON 불러오기
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,application/json"
+              aria-label="백업 파일 선택"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void importFile(f);
+              }}
+            />
+          </div>
+          <ul className="list-disc pl-5 text-xs text-slate-500">
+            <li>백업 파일: rnd-cost-backup-YYYYMMDD-HHmm.json (인력·급여 포함, 보관 주의)</li>
+            <li>불러오기: 형식 검사 후 현재 데이터를 덮어씀 · 이전 버전 백업은 자동 변환</li>
+            <li>
+              엑셀:{' '}
+              <button className="underline underline-offset-2 hover:text-brand-700" onClick={() => navStore.getState().showDetail('table')}>
+                상세 결과 › 계상표
+              </button>
+              의 '엑셀 내려받기'
+            </li>
+          </ul>
+          {importMsg && (
+            <div
+              role={importMsg.ok ? 'status' : 'alert'}
+              className={cx('rounded border px-2 py-1.5 text-[13px]', importMsg.ok ? 'border-sage-200 bg-sage-50 text-slate-700' : 'border-red-300 bg-red-50 text-red-800')}
+            >
+              <p className={cx(!importMsg.ok && 'font-medium')}>{importMsg.lines[0]}</p>
+              {importMsg.lines.length > 1 && (
+                <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5">
+                  {importMsg.lines.slice(1).map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
 
         <section className={cx(section, 'border-red-200')}>
@@ -95,6 +182,8 @@ export function SettingsPage() {
           </button>
         </section>
       </div>
+
+      {confirmOff && <AutoSaveOffDialog onCancel={() => setConfirmOff(false)} onOff={turnOff} />}
 
       <section className={section}>
         <h3 className="font-medium">규정 프리셋 (읽기 전용)</h3>
@@ -126,6 +215,41 @@ export function SettingsPage() {
         ))}
         <p className="text-xs text-slate-500">수치 변경은 프리셋 파일(JSON)을 수정해야 합니다</p>
       </section>
+    </div>
+  );
+}
+
+function AutoSaveOffDialog(props: { onCancel: () => void; onOff: (backup: boolean) => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30" onClick={props.onCancel}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="autosave-off-title"
+        className="w-[26rem] space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && props.onCancel()}
+      >
+        <h3 id="autosave-off-title" className="text-base font-semibold">
+          자동저장을 끌까요?
+        </h3>
+        <ul className="list-disc pl-5 text-sm text-slate-700">
+          <li>이 브라우저에 저장된 데이터가 삭제됨</li>
+          <li>이후 입력 내용은 탭을 닫거나 새로고침하면 사라짐</li>
+          <li>지금 화면의 데이터는 유지</li>
+        </ul>
+        <div className="flex justify-end gap-2 pt-1">
+          <button className={cx(btn.base, btn.secondary)} onClick={props.onCancel} autoFocus>
+            취소
+          </button>
+          <button className={cx(btn.base, btn.secondary)} onClick={() => props.onOff(false)}>
+            끄기
+          </button>
+          <button className={cx(btn.base, btn.primary)} onClick={() => props.onOff(true)}>
+            JSON 백업 후 끄기
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

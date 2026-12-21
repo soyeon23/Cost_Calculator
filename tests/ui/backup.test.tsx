@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { serializeBackup } from '../../src/io/backup';
+import { createSampleDataset } from '../../src/sample/sampleData';
+import { appStore } from '../../src/store';
+import { SettingsPage } from '../../src/ui/pages/SettingsPage';
+import { ResultsPage } from '../../src/ui/pages/ResultsPage';
+import v1 from '../fixtures/backup-v1.json';
+
+const blobs: { name: string; blob: Blob }[] = [];
+beforeEach(() => {
+  blobs.length = 0;
+  let last: Blob | undefined;
+  URL.createObjectURL = vi.fn((b: Blob) => ((last = b), 'blob:x'));
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    blobs.push({ name: this.download, blob: last! });
+  });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  act(() => appStore.getState().replaceDataset(createSampleDataset()));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const choose = (text: string, name = 'backup.json') => {
+  const input = screen.getByLabelText('백업 파일 선택') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File([text], name, { type: 'application/json' })] } });
+};
+
+describe('JSON 백업/불러오기', () => {
+  it('내려받기: 파일 이름 rnd-cost-backup-YYYYMMDD-HHmm.json, 내용 = 현재 데이터', async () => {
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'JSON 백업 내려받기' }));
+    expect(blobs).toHaveLength(1);
+    expect(blobs[0]!.name).toMatch(/^rnd-cost-backup-\d{8}-\d{4}\.json$/);
+    expect(await blobs[0]!.blob.text()).toBe(serializeBackup(appStore.getState().dataset));
+  });
+
+  it('손상된 파일: 기존 데이터 그대로, 한국어 오류 목록, 확인창 없음', async () => {
+    const before = appStore.getState().dataset;
+    render(<SettingsPage />);
+    choose('{"version": 4, "persons": [', 'broken.json');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("'broken.json'을(를) 불러오지 못함 · 현재 데이터는 그대로");
+    expect(alert.textContent).toContain('JSON 형식이 올바르지 않습니다');
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(appStore.getState().dataset).toBe(before);
+  });
+
+  it('형식 오류도 항목별 오류 목록', async () => {
+    render(<SettingsPage />);
+    choose(JSON.stringify({ ...createSampleDataset(), persons: [{ id: 'x' }] }));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getAllByRole('listitem').length).toBeGreaterThan(1);
+    expect(alert.textContent).toContain('백업 데이터 형식 오류');
+  });
+
+  it('성공: 덮어쓰기 확인 후 반영, 이전 버전이면 변환 안내', async () => {
+    render(<SettingsPage />);
+    choose(JSON.stringify(v1), 'old.json');
+    await waitFor(() => expect(appStore.getState().dataset.persons.map((p) => p.name)).toEqual(['가상일', '가상이']));
+    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toMatch(/^현재 데이터를 덮어씁니다\./);
+    expect(appStore.getState().dataset.version).toBe(4);
+    expect(screen.getByRole('status').textContent).toContain('이전 형식(version 1)을 최신 형식(version 4)으로 변환');
+  });
+
+  it('확인창에서 취소하면 그대로', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    const before = appStore.getState().dataset;
+    render(<SettingsPage />);
+    choose(JSON.stringify(v1));
+    expect((await screen.findByRole('status')).textContent).toContain('불러오기 취소');
+    expect(appStore.getState().dataset).toBe(before);
+  });
+});
+
+describe('자동저장 끄기 확인창', () => {
+  it('JSON 백업 후 끄기: 백업 파일을 내려받고 끔', async () => {
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByLabelText('입력 내용을 이 브라우저(IndexedDB)에 자동저장'));
+    const dlg = screen.getByRole('dialog', { name: '자동저장을 끌까요?' });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'JSON 백업 후 끄기' }));
+    expect(blobs.map((b) => b.name)).toEqual([expect.stringMatching(/^rnd-cost-backup-/)]);
+    await waitFor(() => expect(appStore.getState().settings.autoSave).toBe(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(() => appStore.getState().setAutoSave(true));
+  });
+
+  it('취소하면 켜진 그대로, 끄기는 백업 없이 끔', async () => {
+    render(<SettingsPage />);
+    const box = screen.getByLabelText('입력 내용을 이 브라우저(IndexedDB)에 자동저장');
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(appStore.getState().settings.autoSave).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: '끄기' }));
+    await waitFor(() => expect(appStore.getState().settings.autoSave).toBe(false));
+    expect(blobs).toEqual([]);
+    await act(() => appStore.getState().setAutoSave(true));
+  });
+});
+
+describe('엑셀 내려받기 (계상표)', () => {
+  it('과제 필터가 걸려 있어도 전체 과제로, 미완성이면 파일 이름에 _미완성', async () => {
+    render(<ResultsPage />);
+    const d = appStore.getState().dataset;
+    fireEvent.click(within(screen.getByRole('group', { name: '과제 필터' })).getByRole('button', { name: d.projects[0]!.name }));
+    expect(screen.getByText(/과제 필터와 관계없이 항상 전체 과제/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 내려받기' }));
+    await screen.findByText(/^내려받음: /);
+    expect(blobs[0]!.name).toMatch(/^rnd-cost-\d{8}-\d{4}_미완성\.xlsx$/);
+    const XLSX = await import('xlsx');
+    const wb = XLSX.read(new Uint8Array(await blobs[0]!.blob.arrayBuffer()), { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['계상표']!, { header: 1, defval: null });
+    const codes = new Set(rows.slice(3).map((r) => r[1]).filter(Boolean));
+    expect(codes).toEqual(new Set(d.projects.map((p) => p.code)));
+  });
+});

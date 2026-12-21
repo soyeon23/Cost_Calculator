@@ -6,10 +6,11 @@
 //   node scripts/capture.mjs --data data/private/company.json 앱 형식(Dataset) JSON
 //   node scripts/capture.mjs --empty                          빈 화면 (과제 0개)
 //   node scripts/capture.mjs --projects-only data/private/company.json   빈 화면 (과제만, 연구원 0명)
+//   --excel 을 붙이면 상세 결과 › 계상표의 '엑셀 내려받기'를 눌러 data/private/exports/ 에 저장 (화면 캡처는 생략)
 // 옵션: --url http://localhost:4173  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -20,6 +21,7 @@ const opt = (name, def) => {
 };
 const sample = args.includes('--sample');
 const empty = args.includes('--empty');
+const excel = args.includes('--excel');
 const projectsOnly = opt('projects-only');
 const dataFile = opt('data') ?? projectsOnly;
 if (!sample && !empty && !dataFile) {
@@ -57,9 +59,15 @@ try {
   await new Promise((r) => ws.addEventListener('open', r));
   let id = 0;
   const pending = new Map();
+  const problems = [];
+  let downloaded;
   ws.addEventListener('message', (e) => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) (pending.get(m.id)(m), pending.delete(m.id));
+    if (m.method === 'Runtime.exceptionThrown') problems.push('exception: ' + m.params.exceptionDetails.exception?.description);
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push('console.error: ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') problems.push('log: ' + m.params.entry.text);
+    if (m.method === 'Browser.downloadProgress' && m.params.state === 'completed') downloaded = m.params.filePath;
   });
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const ev = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -101,6 +109,25 @@ try {
   await sleep(800);
   const err = await ev(`document.querySelector('[role=alert]')?.innerText ?? ''`);
   if (err) console.log('불러오기 오류:', err);
+  if (excel) {
+    const dir = resolve('data/private/exports');
+    mkdirSync(dir, { recursive: true });
+    await send('Log.enable');
+    await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: dir, eventsEnabled: true });
+    await click('상세 결과');
+    await click('계상표');
+    await sleep(300);
+    await click('엑셀 내려받기');
+    for (let i = 0; i < 50 && !downloaded; i++) await sleep(200);
+    const name = await ev(`document.querySelector('[role=status]')?.textContent ?? ''`);
+    if (!downloaded) throw new Error('엑셀 내려받기 실패: ' + name + ' ' + problems.join(' / '));
+    // allowAndName은 임시 이름(GUID)으로 저장하므로 화면에 표시된 파일 이름으로 바꾼다
+    const target = join(dir, name.replace(/^내려받음: /, ''));
+    renameSync(downloaded, target);
+    console.log('엑셀 저장:', target);
+    console.log(problems.length ? '콘솔 오류: ' + problems.join(' / ') : '콘솔 오류 없음 (CSP 포함)');
+    ws.close();
+  } else {
   await click('계산기');
   await shot('1-calc');
   if (!empty && !projectsOnly) {
@@ -116,6 +143,7 @@ try {
     await shot('5-settings');
   }
   ws.close();
+  }
 } finally {
   chrome.kill();
   await sleep(500);
