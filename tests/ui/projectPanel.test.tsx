@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStore } from '../../src/store';
 import { navStore } from '../../src/ui/nav';
 import { NEW_PROJECT, ProjectPanel } from '../../src/ui/panels/ProjectPanel';
-import { assignment, dataset, person, project } from '../engine/fixtures';
+import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -77,5 +77,20 @@ describe('계상 표기 방식 (D39)', () => {
     expect((screen.getByLabelText('1차년도 조정 인원') as HTMLSelectElement).value).toBe('B');
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(appStore.getState().dataset.projects[0]).toMatchObject({ costMethod: 'finalRate', finalRateAdjust: { 1: { target: 26_500_000, personId: 'B' } } });
+  });
+});
+
+describe('연차별 계상액 · 연구수당 한도 (B3)', () => {
+  it('모든 연차의 값, 연구수당 한도 = 연차 인건비 × 20%', () => {
+    appStore.getState().replaceDataset(
+      dataset({
+        persons: [person({ id: 'B', name: '가상B', salaryByYear: { 2026: salary(48_000_000), 2027: salary(48_000_000) } })],
+        projects: [project({ id: 'old', name: '이전 과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }, { year: 2, start: '2027-01', end: '2027-06' }] })],
+        assignments: [assignment({ id: 'b1', personId: 'B', projectId: 'old', start: '2026-01', end: '2027-06', rate: 50 })],
+      }),
+    );
+    render(<ProjectPanel projectId="old" />);
+    expect(screen.getByTestId('allowance-1').textContent).toBe('4,800,000');
+    expect(screen.getByTestId('allowance-2').textContent).toBe('2,400,000');
   });
 });

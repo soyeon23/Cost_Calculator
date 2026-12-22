@@ -183,6 +183,7 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
     .optional(),
   salaryStaleMonths: z.number().int().positive(),
   insuranceEmployerRate: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1, '1 이하여야 합니다'),
+  researchAllowanceRate: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1, '1 이하여야 합니다').optional(),
 });
 
 export const companySchema: z.ZodType<CompanySettings> = z.object({

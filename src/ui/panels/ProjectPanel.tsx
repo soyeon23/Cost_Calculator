@@ -6,12 +6,13 @@ import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
 import { projectTags } from '../calculator/tags';
+import { allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
 import { navStore } from '../nav';
-import { btn, cx, inputCls, newId } from '../util';
+import { btn, cx, fmtNum, getReport, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
 import { Section, SidePanel } from './SidePanel';
 
@@ -276,6 +277,12 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </ul>
       </Section>
 
+      {!props.isNew && (
+        <Section title="연차별 계상액 · 연구수당 한도">
+          <YearAmounts project={props.initial} />
+        </Section>
+      )}
+
       <Section title="월 중 시작·종료 달 계산">
         <PartialMonthField value={p.partialMonth ?? 'full'} onChange={(partialMonth) => set({ partialMonth })} />
       </Section>
@@ -314,6 +321,48 @@ const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
   half: '그 달 계상 시작일 1~15일 + 종료일 16일~말일이면 1개월, 아니면 0.5개월 · 입사·퇴사일에도 적용 · 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인',
   full: '월 중 시작·종료도 그 달 전체 (입사월·퇴사월 전체 계상)',
 };
+
+/** 저장된 과제의 연차별 계상액(엔진 값)과 연구수당 계상 한도 (B3, 고시 제26조①) */
+function YearAmounts({ project }: { project: Project }) {
+  const dataset = useApp((s) => s.dataset);
+  const result = getReport(dataset);
+  if (!result.ok) return null;
+  const years = projectYears(dataset, result.report, project);
+  const rate = allowanceRateOf(dataset, project);
+  return (
+    <div className="space-y-1">
+      <table className="w-full text-sm" data-testid="year-amounts">
+        <thead>
+          <tr className="text-left text-[13px] text-slate-500">
+            <th className="font-normal">연차</th>
+            <th className="font-normal">기간</th>
+            <th className="text-right font-normal">계상액</th>
+            <th className="text-right font-normal">한도</th>
+            <th className="text-right font-normal">연구수당 한도</th>
+          </tr>
+        </thead>
+        <tbody>
+          {years.map((y) => (
+            <tr key={y.year} className="tabular-nums">
+              <td>{y.year}차년도</td>
+              <td className="text-[13px] text-slate-600">
+                {y.start}~{y.end}
+              </td>
+              <td className={cx('text-right', y.overCap && 'font-semibold text-red-700')}>{fmtNum(y.amount)}</td>
+              <td className="text-right text-slate-600">{y.cap !== undefined ? fmtNum(y.cap) : '미입력'}</td>
+              <td className="text-right" data-testid={`allowance-${y.year}`}>
+                {fmtNum(y.allowance)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-slate-500">
+        연구수당 한도 = 연차 인건비(현금 + 현물) × {Math.round(rate * 1000) / 10}% · 고시 제26조①: 수정인건비의 20% 이내(미지급 인건비가 있으면 제외) · 저장된 값 기준
+      </p>
+    </div>
+  );
+}
 
 /**
  * 계상 표기 방식 (D39): ① 구간별 분리(기본) / ② 최종 참여율 + 연차별 끝자리 조정(목표 금액 · 조정 인원).

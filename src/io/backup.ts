@@ -82,10 +82,14 @@ export function parseBackupValue(json: unknown): ParseResult {
   const refErrors = checkReferences(result.data);
   if (refErrors.length > 0) return { ok: false, errors: ['백업 데이터 참조 오류', ...refErrors] };
 
-  // 프리셋의 선택 항목(최종 참여율 자릿수, D39)이 없으면 기본 프리셋 값으로 채움 (계산 결과는 같음)
+  // 프리셋의 선택 항목(최종 참여율 자릿수 D39, 연구수당 비율 D40)이 없으면 기본 프리셋 값으로 채움 (계산 결과는 같음)
   const data: Dataset = {
     ...result.data,
-    presets: result.data.presets.map((p) => (p.finalRateRounding ? p : { ...p, finalRateRounding: DEFAULT_PRESET.finalRateRounding! })),
+    presets: result.data.presets.map((p) => ({
+      ...p,
+      finalRateRounding: p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!,
+      researchAllowanceRate: p.researchAllowanceRate ?? DEFAULT_PRESET.researchAllowanceRate!,
+    })),
   };
   return migratedFrom === undefined ? { ok: true, data } : { ok: true, data, migratedFrom, ...(notes ? { notes } : {}) };
 }

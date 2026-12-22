@@ -219,6 +219,11 @@ export function SettingsPage() {
               })()}
               <span className="ml-1 text-xs text-slate-500">(최종 참여율 방식 과제에만 사용 · 임시 기본값)</span>
             </dd>
+            <dt className="text-slate-500">연구수당 계상 한도</dt>
+            <dd>
+              연차 인건비 × {Math.round((p.researchAllowanceRate ?? DEFAULT_PRESET.researchAllowanceRate!) * 1000) / 10}%
+              <span className="ml-1 text-xs text-slate-500">(고시 제26조①: 수정인건비의 20% 이내, 미지급 인건비가 있으면 제외)</span>
+            </dd>
             <dt className="text-slate-500">급여 갱신 알림 기준</dt>
             <dd>{p.salaryStaleMonths}개월</dd>
             <dt className="text-slate-500">4대보험 기관부담 추정 요율</dt>

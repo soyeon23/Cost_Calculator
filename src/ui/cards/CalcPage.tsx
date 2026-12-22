@@ -10,7 +10,8 @@ import { buildGrid, thisMonth, type GridRow } from '../calculator/model';
 import { navStore, scrollToElement, useNav } from '../nav';
 import { NEW_PROJECT } from '../panels/ProjectPanel';
 import { loadSample } from '../pages/SettingsPage';
-import { cx, fmtNum, getReport, inputCls } from '../util';
+import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
+import { SummaryCards } from './SummaryCards';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
 import { employmentStatus, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
@@ -108,7 +109,19 @@ export function CalcPage() {
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-4">
-      <SummaryCards r={r} sum={sum} hasAssignments={dataset.assignments.length > 0} onCheck={showCheck} />
+      <SummaryCards
+        d={dataset}
+        r={r}
+        sum={sum}
+        today={todayDate()}
+        hasAssignments={dataset.assignments.length > 0}
+        projectFilter={projectFilter}
+        onCheck={showCheck}
+        onProject={(id) => {
+          setProjectFilter((cur) => (cur === id ? '' : id));
+          listRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+        }}
+      />
       {sum.rateOnlyPersons > 0 && (
         <p role="note" data-testid="rate-only-note" className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-[13px] text-orange-900">
           <span className="font-semibold">급여 미입력: 참여율 점검 전용</span> · {sum.rateOnlyPersons}명은 급여가 없어 인건비 0원 · 참여율·과제 수 규정 점검은 그대로 · 이
@@ -307,128 +320,6 @@ export function CalcPage() {
 }
 
 const primaryBtn = 'rounded-full bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800';
-const card = 'rounded-2xl border bg-white p-5 text-left';
-
-function SummaryCards(props: { r: CostReport; sum: ReturnType<typeof summarize>; hasAssignments: boolean; onCheck: () => void }) {
-  const { r, sum } = props;
-  const check = sum.errorPersons + sum.warningPersons;
-  const top = sum.projects.slice(0, 2);
-  const rest = sum.projects.slice(2);
-  const toTable = () => navStore.getState().showDetail('table');
-  const errorPeople = sum.errorPersons;
-
-  return (
-    <div className="grid gap-4 md:grid-cols-3">
-      <section className={cx(card, 'border-sage-200')} aria-label="전체 기간 총 인건비">
-        <p className="text-[13px] text-slate-600">전체 기간 총 인건비</p>
-        <p className="num mt-2 text-[2rem] leading-tight font-bold text-brand-800" data-testid="total">
-          {fmtNum(r.total.total)}원
-        </p>
-        <p className="num mt-1 text-[13px] text-slate-600">
-          <span data-testid="cash-inkind">
-            현금 {fmtNum(r.total.cash)} · 현물 {fmtNum(r.total.inKind)}
-          </span>
-          {' · '}
-          {!r.isComplete && errorPeople === 0 && sum.rateOnlyPersons > 0 && sum.projectErrors === 0 ? (
-            // 엔진 오류가 모두 급여 미입력 인원의 '급여 없음'뿐: 확정이 아니라 참여율 점검 전용
-            <span className="font-medium text-orange-700" data-testid="completeness">
-              참여율 점검 전용
-            </span>
-          ) : !r.isComplete ? (
-            <span className="font-medium text-red-700" data-testid="completeness">
-              미완성 · 오류 {errorPeople > 0 ? `${errorPeople}명` : `${r.errorCount}건`}
-            </span>
-          ) : props.hasAssignments ? (
-            <span className="font-medium text-brand-700" data-testid="completeness">
-              확정
-            </span>
-          ) : (
-            <span className="text-slate-500" data-testid="completeness">
-              입력 전
-            </span>
-          )}
-        </p>
-      </section>
-
-      <section
-        role="button"
-        tabIndex={0}
-        aria-label={`확인 필요 ${check}명`}
-        onClick={props.onCheck}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), props.onCheck())}
-        className={cx(card, 'cursor-pointer', check > 0 ? 'border-red-300 hover:bg-red-50/40' : 'border-sage-200 hover:bg-sage-50')}
-      >
-        <p className={cx('text-[13px]', check > 0 ? 'text-red-700' : 'text-slate-600')}>확인 필요</p>
-        <p className={cx('num mt-2 text-[2rem] leading-tight font-bold', check > 0 ? 'text-red-700' : 'text-slate-700')} data-testid="check-count">
-          {check}명
-        </p>
-        <p className="mt-1 text-[13px] text-slate-600" data-testid="check-detail">
-          오류 {sum.errorPersons}명 · 경고 {sum.warningPersons}명
-          {sum.projectWarnings > 0 && (
-            <>
-              {' · '}
-              <button
-                type="button"
-                className="text-orange-700 underline-offset-2 hover:underline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  navStore.getState().showDetail('issues', { issueLevel: 'warning' });
-                }}
-              >
-                과제 경고 {sum.projectWarnings}건
-              </button>
-            </>
-          )}
-        </p>
-      </section>
-
-      <section
-        role="button"
-        tabIndex={0}
-        aria-label="과제별 인건비 (상세 결과 › 계상표)"
-        onClick={toTable}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toTable())}
-        className={cx(card, 'cursor-pointer border-sage-200 hover:bg-sage-50')}
-      >
-        <p className="text-[13px] text-slate-600">과제별 인건비</p>
-        {sum.projects.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500" data-testid="project-summary">
-            과제 없음
-          </p>
-        ) : (
-          <ul className="mt-2 space-y-1.5 text-sm" data-testid="project-summary">
-            {top.map((p) => (
-              <li key={p.projectId} className="flex items-baseline justify-between gap-3">
-                <button
-                  type="button"
-                  className="min-w-0 truncate text-left hover:text-brand-700 hover:underline"
-                  title={`${p.name} · 눌러서 과제 정보`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navStore.getState().openPanel({ kind: 'project', id: p.projectId });
-                  }}
-                >
-                  {p.name}
-                </button>
-                <span className="num shrink-0" data-testid={`project-total-${p.projectId}`}>
-                  {fmtNum(p.total)}
-                </span>
-              </li>
-            ))}
-            {rest.length > 0 && (
-              <li className="flex items-baseline justify-between gap-3 text-slate-600">
-                <span>그 외 {rest.length}개 과제</span>
-                <span className="num shrink-0" data-testid="project-rest">
-                  {fmtNum(rest.reduce((s, p) => s + p.total, 0))}
-                </span>
-              </li>
-            )}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
-}
 
 function Empty(props: { title: string; action: ReactNode; extra?: ReactNode }) {
   return (

@@ -134,6 +134,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
       ['  책임자 과제 수 상한', `${p.maxPIProjects}개`],
       ['  금액 처리', `${p.rounding.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[p.rounding.mode]}`],
       ['  최종 참여율 자릿수', `소수 ${(p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!).decimals}자리 ${ROUNDING_MODE[(p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!).mode]}`],
+      ['  연구수당 계상 한도', `연차 인건비 × ${Math.round((p.researchAllowanceRate ?? DEFAULT_PRESET.researchAllowanceRate!) * 1000) / 10}% (고시 제26조①)`],
       ['  급여 갱신 알림 기준', `${p.salaryStaleMonths}개월`],
       ['  4대보험 기관부담 추정 요율', `${Math.round(p.insuranceEmployerRate * 10000) / 100}%`],
     );

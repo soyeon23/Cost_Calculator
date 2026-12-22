@@ -7,5 +7,6 @@
   "rounding": { "unit": 1000, "mode": "floor" },
   "salaryStaleMonths": 12,
   "insuranceEmployerRate": 0.105,
-  "finalRateRounding": { "decimals": 2, "mode": "round" }
+  "finalRateRounding": { "decimals": 2, "mode": "round" },
+  "researchAllowanceRate": 0.2
 }

@@ -9,10 +9,11 @@ import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
 import { employmentStatus } from '../../src/ui/cards/model';
 import { thisMonth } from '../../src/ui/calculator/model';
+import { projectTable } from '../../src/ui/cards/projectTable';
 import { navStore } from '../../src/ui/nav';
 import { ResultsPage } from '../../src/ui/pages/ResultsPage';
 import { NEW_PROJECT } from '../../src/ui/panels/ProjectPanel';
-import { fmtNum } from '../../src/ui/util';
+import { fmtNum, todayDate } from '../../src/ui/util';
 import { dataset, person, project, salary } from '../engine/fixtures';
 
 const load = (d: Dataset) => appStore.getState().replaceDataset(d);
@@ -26,11 +27,11 @@ function expectMatchesEngine() {
   const r = computeReport(d);
   expect(screen.getByTestId('total').textContent).toBe(`${fmtNum(r.total.total)}원`);
   expect(screen.getByTestId('cash-inkind').textContent).toBe(`현금 ${fmtNum(r.total.cash)} · 현물 ${fmtNum(r.total.inKind)}`);
-  const byAmount = d.projects
-    .map((p) => ({ id: p.id, total: r.projects.find((x) => x.projectId === p.id)?.total.total ?? 0 }))
-    .sort((a, b) => b.total - a.total);
-  for (const p of byAmount.slice(0, 2)) expect(screen.getByTestId(`project-total-${p.id}`).textContent).toBe(fmtNum(p.total));
-  if (byAmount.length > 2) expect(screen.getByTestId('project-rest').textContent).toBe(fmtNum(byAmount.slice(2).reduce((s, p) => s + p.total, 0)));
+  // 과제별 표: 현재 연차 계상액 · 연구수당 한도 = 엔진 셀 합 (C10·B3)
+  for (const row of projectTable(d, r, todayDate())) {
+    expect(screen.getByTestId(`project-year-amount-${row.projectId}`).textContent).toBe(row.current ? fmtNum(row.current.amount) : '-');
+    expect(screen.getByTestId(`project-allowance-${row.projectId}`).textContent).toBe(row.current ? fmtNum(Math.floor(row.current.amount * 0.2)) : '-');
+  }
   for (const id of rowIds()) {
     const pr = r.persons.find((x) => x.personId === id);
     expect(screen.getByTestId(`person-total-${id}`).textContent).toBe(fmtNum(pr?.total.total ?? 0));
@@ -311,17 +312,36 @@ describe('빈 화면', () => {
   });
 });
 
-describe('과제별 인건비 칸', () => {
-  it('과제명 → 과제 패널, 그 외·빈 곳 → 상세 결과 › 계상표', () => {
+describe('과제별 표 (C10)', () => {
+  it('과제명 → 과제 패널, 행 → 목록을 그 과제로 거름(다시 누르면 해제), 계상표 › → 상세 결과', () => {
     const d = sample();
-    const top = d.projects
-      .map((p) => ({ p, t: computeReport(d).projects.find((x) => x.projectId === p.id)!.total.total }))
-      .sort((a, b) => b.t - a.t)[0]!.p;
-    fireEvent.click(screen.getByRole('button', { name: top.name }));
-    expect(navStore.getState().panel).toEqual({ kind: 'project', id: top.id });
-    expect(navStore.getState().tab).toBe('calc');
-    fireEvent.click(screen.getByText(/^그 외 \d+개 과제$/));
+    const pj = d.projects[0]!;
+    fireEvent.click(within(screen.getByTestId(`project-row-${pj.id}`)).getByRole('button', { name: pj.name }));
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: pj.id });
+    expect((screen.getByLabelText('과제로 거르기') as HTMLSelectElement).value).toBe(''); // 이름은 패널만
+    fireEvent.click(screen.getByTestId(`project-row-${pj.id}`));
+    expect((screen.getByLabelText('과제로 거르기') as HTMLSelectElement).value).toBe(pj.id);
+    expect(new Set(rowIds())).toEqual(new Set(d.persons.filter((p) => d.assignments.some((a) => a.personId === p.id && a.projectId === pj.id)).map((p) => p.id)));
+    fireEvent.click(screen.getByTestId(`project-row-${pj.id}`));
+    expect((screen.getByLabelText('과제로 거르기') as HTMLSelectElement).value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: '계상표 ›' }));
     expect(navStore.getState()).toMatchObject({ tab: 'detail', detailView: 'table' });
+  });
+
+  it('한도를 넘은 연차는 빨간 %, 연구수당 한도 안내 문구', () => {
+    load(
+      dataset({
+        persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(120_000_000), 2027: salary(120_000_000) } })],
+        projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2027-12' }], laborCostCapByYear: { 1: 100_000_000 } })],
+        assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2027-12', rate: 50, fundSource: 'inKind' }],
+      }),
+    );
+    render(<CalcPage />);
+    const cell = screen.getByTestId('project-cap-pct-pj');
+    expect(cell.textContent).toBe('120%');
+    expect(cell.className).toContain('text-red-700');
+    expect(screen.getByTestId('project-allowance-pj').textContent).toBe('24,000,000');
+    expect(screen.getByText(/고시 제26조①: 수정인건비의 20% 이내\(미지급 인건비가 있으면 제외\)/, { selector: 'p' })).toBeTruthy();
   });
 
   it('상세 결과 › 계상표: 과제 필터, 과제명을 누르면 과제 패널', () => {

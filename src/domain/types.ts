@@ -176,6 +176,8 @@ export interface RulePreset {
   insuranceEmployerRate: number;
   /** 최종 참여율 방식(D39)의 참여율 자릿수(%의 소수 자리, 0~2)·처리. 없으면 기본 프리셋 값 (임시: 둘째 자리 반올림) */
   finalRateRounding?: { decimals: 0 | 1 | 2; mode: RoundingMode };
+  /** 연구수당 계상 한도 비율(0~1): 연차 인건비(현금+현물) × 이 값 (고시 제26조①). 없으면 기본 프리셋 값 */
+  researchAllowanceRate?: number;
 }
 
 export type CompanySize = 'sme' | 'midsize' | 'large';
