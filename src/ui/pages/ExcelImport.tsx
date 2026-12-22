@@ -36,8 +36,11 @@ export function ExcelImport() {
   const apply = () => {
     if (state.kind !== 'preview') return;
     const cur = appStore.getState().dataset;
+    // 엑셀 양식에는 협약 기준이 없어서 덮어쓰면 사라짐 (D41)
+    const snaps = cur.projects.reduce((n, p) => n + (p.agreements?.length ?? 0), 0);
+    const snapLine = snaps > 0 ? `\n- 협약 기준 ${snaps}건도 지워집니다 (엑셀 양식에 없음). JSON 백업을 먼저 받으세요.` : '';
     const ok = window.confirm(
-      `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
+      `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}${snapLine}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
     );
     if (!ok) return;
     // 회사 설정(기업 유형·전문연구사업자)은 엑셀에 없으므로 지금 설정을 유지

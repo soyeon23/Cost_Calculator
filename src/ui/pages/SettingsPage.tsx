@@ -154,6 +154,7 @@ export function SettingsPage() {
           </div>
           <ul className="list-disc pl-5 text-xs text-slate-500">
             <li>백업 파일: rnd-cost-backup-YYYYMMDD-HHmm.json (인력·급여 포함, 보관 주의)</li>
+            <li className="font-medium text-orange-800" data-testid="backup-salary-note">백업 파일에는 협약 기준 시점의 연봉도 포함됩니다. 공유하지 마세요</li>
             <li>불러오기: 형식 검사 후 현재 데이터를 덮어씀 · 이전 버전 백업은 자동 변환</li>
             <li>
               엑셀:{' '}

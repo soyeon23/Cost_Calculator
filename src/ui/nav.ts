@@ -68,6 +68,8 @@ export function issueTarget(i: Issue, personOfAssignment: (id: string) => string
     case 'CAP_OVER':
     case 'CASH_RATIO':
     case 'CAP_NOT_SET':
+    case 'AGREEMENT_CASH_CHANGED':
+    case 'AGREEMENT_NEW_HIRE_DECREASED':
       if (!i.projectId) return undefined;
       return {
         label: '과제 정보',

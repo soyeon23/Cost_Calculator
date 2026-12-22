@@ -277,7 +277,9 @@ export type IssueCode =
   | 'RATE_OVERLAP_DAY'
   | 'PARENTAL_LEAVE_INDIRECT'
   | 'FINAL_RATE_MISMATCH'
-  | 'FINAL_RATE_ADJUST_FAILED';
+  | 'FINAL_RATE_ADJUST_FAILED'
+  | 'AGREEMENT_CASH_CHANGED'
+  | 'AGREEMENT_NEW_HIRE_DECREASED';
 
 export interface Issue {
   level: IssueLevel;

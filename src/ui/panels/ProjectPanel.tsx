@@ -7,6 +7,7 @@ import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/ye
 import { resolvePreset } from '../../rules';
 import { projectTags, type Tag } from '../calculator/tags';
 import { splitAgreement } from './agreement';
+import { AgreementSection } from './AgreementSection';
 import { allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { appStore, useApp } from '../../store';
@@ -276,6 +277,12 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       {!props.isNew && (
         <Section title="연차별 계상액 · 연구수당 한도">
           <YearAmounts project={props.initial} />
+        </Section>
+      )}
+
+      {!props.isNew && (
+        <Section title="협약 기준">
+          <AgreementSection project={props.initial} />
         </Section>
       )}
 

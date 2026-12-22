@@ -77,6 +77,17 @@ describe('설정 › 엑셀 불러오기', () => {
     expect(screen.getByRole('status').textContent).toMatch(/^불러옴: 가상\.xlsx/);
   });
 
+  it('협약 기준이 있으면 덮어쓰기 확인창에 "협약 기준 N건도 지워집니다" (D41)', async () => {
+    const d = appStore.getState().dataset;
+    const snap = { id: 'ag1', savedAt: '2026-12-22T10:00', label: '최초 협약', periods: d.projects[0]!.periods, cells: [], rows: [] };
+    act(() => appStore.getState().upsertProject({ ...d.projects[0]!, agreements: [snap, { ...snap, id: 'ag2' }] }));
+    render(<SettingsPage />);
+    expect(screen.getByTestId('backup-salary-note').textContent).toBe('백업 파일에는 협약 기준 시점의 연봉도 포함됩니다. 공유하지 마세요');
+    fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile(rows())] } });
+    fireEvent.click(within(await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 })).getByRole('button', { name: '불러오기' }));
+    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('- 협약 기준 2건도 지워집니다 (엑셀 양식에 없음). JSON 백업을 먼저 받으세요.');
+  });
+
   it('확인창에서 취소하면 그대로', async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     render(<SettingsPage />);

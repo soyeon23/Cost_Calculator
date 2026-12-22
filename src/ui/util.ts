@@ -18,6 +18,8 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   RATE_OVERLAP_DAY: '같은 날 참여율 겹침',
   FINAL_RATE_MISMATCH: '최종 참여율 불일치',
   FINAL_RATE_ADJUST_FAILED: '끝자리 조정 안 됨',
+  AGREEMENT_CASH_CHANGED: '협약 대비 현금 인건비 변경',
+  AGREEMENT_NEW_HIRE_DECREASED: '협약 대비 신규채용 현금 감액',
   CONCURRENT_OVER: '동시수행 과제 수 초과',
   PI_OVER: '책임자 과제 수 초과',
   OUT_OF_PERIOD: '과제 기간 밖 배정',

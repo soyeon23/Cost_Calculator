@@ -129,6 +129,63 @@ describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추�
   });
 });
 
+describe('협약 기준 (B1, D41)', () => {
+  const load = () => {
+    const pj = project({ id: 'pj', name: '가상 협약 과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e12 } });
+    appStore.getState().replaceDataset(
+      dataset({
+        persons: [person({ id: 'p1', name: '가상', salaryByYear: { 2026: salary(48_000_000) } })],
+        projects: [pj],
+        assignments: [assignment({ id: 'a1', personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 50, fundSource: 'cashNewHire' })],
+      }),
+    );
+    render(<ProjectPanel projectId="pj" />);
+  };
+  const setRate = (rate: number) =>
+    act(() => appStore.getState().upsertAssignment({ ...appStore.getState().dataset.assignments[0]!, rate }));
+
+  it('미저장 안내 → 저장하면 목록에 기준, 금액이 바뀌면 연차별 사전 승인 필요', () => {
+    load();
+    expect(screen.getByTestId('agreement-none').textContent).toContain('협약 기준 미저장');
+    fireEvent.click(screen.getByRole('button', { name: '협약 기준으로 저장' }));
+    const snaps = appStore.getState().dataset.projects[0]!.agreements!;
+    expect(snaps.map((s) => [s.label, s.cells])).toEqual([['최초 협약', [{ projectYear: 1, fundSource: 'cashNewHire', amount: 24_000_000 }]]]);
+    expect(screen.getByTestId('agreement-list').textContent).toContain('최초 협약기준');
+    expect(screen.getByTestId('agreement-diff-1').textContent).not.toContain('사전 승인 필요');
+
+    setRate(40);
+    const row = screen.getByTestId('agreement-diff-1');
+    expect(row.textContent).toContain('사전 승인 필요(제73조①제4호)');
+    expect(row.textContent).toContain('24,000,000 → 19,200,000');
+    expect(row.textContent).toContain('−4,800,000');
+  });
+
+  it('두 번째 저장은 기본 이름 "1차 변경 승인", 최신이 기준 · 기준 삭제는 확인창', () => {
+    load();
+    fireEvent.click(screen.getByRole('button', { name: '협약 기준으로 저장' }));
+    setRate(40);
+    expect((screen.getByLabelText('협약 기준 이름') as HTMLInputElement).placeholder).toBe('1차 변경 승인');
+    fireEvent.click(screen.getByRole('button', { name: '협약 기준으로 저장' }));
+    expect(appStore.getState().dataset.projects[0]!.agreements!.map((s) => s.label)).toEqual(['최초 협약', '1차 변경 승인']);
+    expect(screen.getByTestId('agreement-diff-1').textContent).not.toContain('사전 승인 필요');
+
+    vi.mocked(window.confirm).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: '1차 변경 승인 삭제' }));
+    expect(vi.mocked(window.confirm).mock.calls.at(-1)![0]).toContain("기준이 '최초 협약'(으)로 바뀝니다");
+    expect(appStore.getState().dataset.projects[0]!.agreements!.map((s) => s.label)).toEqual(['최초 협약']);
+    expect(screen.getByTestId('agreement-diff-1').textContent).toContain('사전 승인 필요');
+  });
+
+  it('과제에 오류가 있으면 확인창 (취소하면 저장 안 함)', () => {
+    load();
+    act(() => appStore.getState().upsertAssignment(assignment({ id: 'bad', personId: 'p1', projectId: 'pj', start: '2027-01', end: '2027-01', rate: 10, fundSource: 'inKind' })));
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: '협약 기준으로 저장' }));
+    expect(vi.mocked(window.confirm).mock.calls.at(-1)![0]).toContain('오류 1건이 있는 상태로');
+    expect(appStore.getState().dataset.projects[0]!.agreements).toBeUndefined();
+  });
+});
+
 describe('사업명·단계 (D41, 별지 제3호서식용)', () => {
   const twoYears = () => {
     render(<ProjectPanel projectId={NEW_PROJECT} />);

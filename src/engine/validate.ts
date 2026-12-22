@@ -27,6 +27,7 @@ import {
 import { ESTIMATED_FIELD_LABEL } from './estimate';
 import { addMonthsToDate, COMPANY_SIZE_LABEL, FUND_SOURCE_LABEL, hiredInWindow, newHireWindow } from './suggest';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
+import { validateAgreements } from './agreement';
 
 const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 const fmtRate = (bp: number) => `${(bp / 100).toString()}%`;
@@ -615,6 +616,7 @@ export function validate(
   issues.push(...validateUnassignedRecentHires(data, options.asOf));
   issues.push(...validateParentalLeaves(data));
   issues.push(...validateFinalRates(data, persons, cells));
+  issues.push(...validateAgreements(data, cells));
   return issues;
 }
 
