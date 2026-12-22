@@ -226,11 +226,12 @@ export function CalcPage() {
 
       {popover && popPerson && popProject && popCell && (
         <AssignmentPopover
-          key={`${popover.personId}-${popover.projectId}-${popover.initialRate ?? ''}`}
+          key={`${popover.personId}-${popover.projectId}-${popover.initialRate ?? ''}-${popover.overRanges ? 'over' : ''}`}
           person={popPerson}
           project={popProject}
           company={dataset.company}
           initialRate={popover.initialRate}
+          overRanges={popover.overRanges}
           assignments={popCell.assignments}
           issues={popCell.issues}
           anchor={popover.anchor}

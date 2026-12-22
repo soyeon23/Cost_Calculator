@@ -4,7 +4,8 @@ import type { Assignment, Dataset, Person, Project } from '../../domain/types';
 import type { CostReport } from '../../engine/report';
 import { useApp } from '../../store';
 import { issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
-import { assignmentTags, personTags } from '../calculator/tags';
+import { cutsForRanges, overlapsRanges } from '../calculator/split';
+import { assignmentTags, fullRange, personTags } from '../calculator/tags';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
@@ -19,6 +20,8 @@ export interface PopoverRequest {
   anchor: DOMRect;
   /** 배정이 없는 과제에 숫자를 먼저 넣은 경우: 그 참여율로 새 배정 입력을 연다 (기간·재원은 팝오버에서) */
   initialRate?: number;
+  /** 초과 기간만 나누기(C5): 이 구간 앞뒤로 나눈 상태로 연다 */
+  overRanges?: { start: string; end: string }[];
 }
 
 const DOT = { error: 'bg-red-600', warning: 'bg-orange-500', none: 'bg-slate-400' };
@@ -99,10 +102,17 @@ export function PersonRow(props: {
 function Expanded(props: Parameters<typeof PersonRow>[0]) {
   const { dataset: d, report: r, row, status } = props;
   const p = row.person;
-  const [pending, setPending] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
+  const addRef = useRef<HTMLDivElement>(null);
   const exByAsg = excludedByAssignment(r);
-  const assigned = d.projects.filter((pj) => row.cells.find((c) => c.projectId === pj.id)!.assignments.length > 0 || pending.includes(pj.id));
+  const assigned = d.projects.filter((pj) => row.cells.find((c) => c.projectId === pj.id)!.assignments.length > 0);
+  // 초과 기간만 나누기(C5): 초과 구간과 겹치고, 나눌 수 있는(구간보다 긴) 배정이 있는 과제
+  const overRanges = props.rate.overRanges.map(({ start, end }) => ({ start, end }));
+  const splittable = overRanges.length
+    ? assigned.filter((pj) =>
+        row.cells.find((c) => c.projectId === pj.id)!.assignments.some((a) => overlapsRanges(a, overRanges) && cutsForRanges(a, overRanges).length > 0),
+      )
+    : [];
   const unassigned = d.projects.filter((pj) => !assigned.includes(pj) && projectSpan(pj));
   const externals = d.externalParticipations.filter((x) => x.personId === p.id);
   const first = status.reasons[0];
@@ -126,22 +136,51 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
           </span>
         </div>
         <TagList tags={personTags(p)} label={`${p.name} 퇴사·휴직`} onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })} />
-        {adding && (
+        {splittable.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-            <span className="text-slate-500">배정할 과제</span>
-            {unassigned.map((pj) => (
+            {splittable.map((pj) => (
               <button
                 key={pj.id}
                 type="button"
-                className="rounded-full border border-sage-300 bg-white px-2.5 py-0.5 hover:bg-brand-50"
-                onClick={() => {
-                  setPending((x) => [...x, pj.id]);
-                  setAdding(false);
-                }}
+                className="rounded-md border border-red-300 bg-white px-2 py-0.5 text-red-700 hover:bg-red-50"
+                title="초과한 기간 앞뒤로 배정을 나눈 설정 창을 엶 · 참여율은 직접 정하고 적용"
+                onClick={(e) => props.onPopover({ personId: p.id, projectId: pj.id, anchor: e.currentTarget.getBoundingClientRect(), overRanges })}
               >
-                {pj.name || '(과제명 없음)'}
+                초과 기간만 나누기{splittable.length > 1 || assigned.length > 1 ? ` · ${pj.name || '(과제명 없음)'}` : ''}
               </button>
             ))}
+          </div>
+        )}
+        {adding && (
+          <div ref={addRef} role="dialog" aria-label="배정할 과제 선택" className="w-fit max-w-full rounded-xl border border-sage-300 bg-white p-2 text-[13px] shadow-md">
+            <div className="mb-1 flex items-center justify-between gap-4">
+              <span className="font-medium text-slate-700">배정할 과제 선택</span>
+              <button type="button" className="text-slate-500 hover:underline" onClick={() => setAdding(false)}>
+                닫기
+              </button>
+            </div>
+            <ul className="space-y-0.5">
+              {unassigned.map((pj) => {
+                const span = projectSpan(pj)!;
+                return (
+                  <li key={pj.id}>
+                    <button
+                      type="button"
+                      aria-label={`${pj.name || '(과제명 없음)'} · 과제 기간 ${fullRange(span)}`}
+                      className="flex w-full items-baseline justify-between gap-4 rounded px-2 py-1 text-left hover:bg-brand-50"
+                      onClick={() => {
+                        setAdding(false);
+                        props.onPopover({ personId: p.id, projectId: pj.id, anchor: addRef.current!.getBoundingClientRect() });
+                      }}
+                    >
+                      <span>{pj.name || '(과제명 없음)'}</span>
+                      <span className="text-slate-500 tabular-nums">과제 기간 {fullRange(span)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-1 text-slate-500">고르면 참여 기간·재원을 정하는 창이 열려요</p>
           </div>
         )}
         {status.reasons.length > 1 && (
@@ -174,7 +213,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
             {externals.map((x) => (
               <div key={x.id} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-2 text-[13px] text-slate-600">
                 <span className="truncate">
-                  [외부] {x.title || '(과제명 없음)'} <span className="text-slate-500">· {x.organization} · {fmtRange(x)}</span>
+                  외부 참여 과제 · {x.title || '(과제명 없음)'} <span className="text-slate-500">· {x.organization} · {fmtRange(x)}</span>
                 </span>
                 <span className="num w-[132px] text-center">{x.rate}%</span>
                 <span className="text-right text-slate-500">금액 계산 없음</span>

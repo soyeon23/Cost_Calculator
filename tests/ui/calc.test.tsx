@@ -183,7 +183,7 @@ describe('배정 없는 인원', () => {
     expect(screen.getByTestId('employment-p1').textContent).toBe('미배정');
   });
 
-  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, 숫자를 넣으면 배정 입력 팝오버 (기간을 정해야 저장)', () => {
+  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, + 과제 배정 → 과제 선택 창 → 배정 입력 팝오버 (기간을 정해야 저장)', () => {
     load(data());
     render(<CalcPage />);
     act(() => navStore.getState().setAddPerson(true));
@@ -196,14 +196,12 @@ describe('배정 없는 인원', () => {
     const row = screen.getByTestId(`row-${p.id}`);
     expect(expanded(p.id)).toBe(true);
     fireEvent.click(within(row).getByRole('button', { name: '+ 과제 배정' }));
-    fireEvent.click(within(row).getByRole('button', { name: '과제' }));
-    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 0%는 저장 안 함
-    const input = within(row).getByLabelText('홍가상 과제 참여율');
-    fireEvent.change(input, { target: { value: '20' } });
-    fireEvent.blur(input);
-    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 기간을 짐작해 바로 저장하지 않음
+    const pick = within(row).getByRole('dialog', { name: '배정할 과제 선택' });
+    fireEvent.click(within(pick).getByRole('button', { name: '과제 · 과제 기간 2026-01~2026-12' }));
+    expect(screen.queryByRole('dialog', { name: '배정할 과제 선택' })).toBeNull();
+    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 고르기만 해서는 저장 안 함
     const pop = screen.getByRole('dialog', { name: '홍가상 × 과제 배정' });
-    expect((within(pop).getByLabelText('참여율') as HTMLInputElement).value).toBe('20');
+    fireEvent.change(within(pop).getByLabelText('참여율'), { target: { value: '20' } });
     // 기간 없이 적용 → 오류, 저장 안 함
     fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
     expect(within(pop).getByText('참여 시작월을 정하세요')).toBeTruthy();
@@ -305,5 +303,61 @@ describe('과제별 인건비 칸', () => {
     expect(screen.getAllByRole('button', { name: /과제/ }).filter((b) => b.title === '눌러서 과제 정보 수정').map((b) => b.textContent)).toEqual([pj.name]);
     fireEvent.click(screen.getByTitle('눌러서 과제 정보 수정'));
     expect(navStore.getState().panel).toEqual({ kind: 'project', id: pj.id });
+  });
+});
+
+describe('기간 나누기 · 초과 기간만 나누기 (C4·C5)', () => {
+  const two = () =>
+    dataset({
+      persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
+      projects: [
+        project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] }),
+        project({ id: 'pk', name: '다른 과제', periods: [{ year: 1, start: '2026-04', end: '2026-06' }] }),
+      ],
+      assignments: [
+        { id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 60, fundSource: 'inKind' },
+        { id: 'b', personId: 'p1', projectId: 'pk', role: 'member', start: '2026-04', end: '2026-06', rate: 50, fundSource: 'inKind' },
+      ],
+    });
+
+  it('설정 › 기간 나누기: 나눌 날을 넣으면 두 줄, 참여율 복사, 적용해야 저장', () => {
+    load(two());
+    render(<CalcPage />);
+    fireEvent.click(screen.getByLabelText('가나다 과제 배정 설정'));
+    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
+    expect(within(pop).queryByText(/배정 추가/)).toBeNull();
+    fireEvent.click(within(pop).getByRole('button', { name: '기간 나누기' }));
+    fireEvent.change(within(pop).getByLabelText('나눌 날'), { target: { value: '2026-01' } });
+    fireEvent.click(within(pop).getByRole('button', { name: '나누기' }));
+    expect(within(pop).getByText(/안의 날/)).toBeTruthy(); // 시작 달에서는 못 나눔
+    fireEvent.change(within(pop).getByLabelText('나눌 날'), { target: { value: '2026-07' } });
+    fireEvent.click(within(pop).getByRole('button', { name: '나누기' }));
+    expect(within(pop).getAllByLabelText('참여율').map((e) => (e as HTMLInputElement).value)).toEqual(['60', '60']);
+    expect(current().assignments).toHaveLength(2); // 아직 저장 안 함
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.start, a.end, a.rate])).toEqual([['2026-01', '2026-06', 60], ['2026-07', '2026-12', 60]]);
+  });
+
+  it('참여율 초과 → [초과 기간만 나누기] → 초과 구간 앞뒤로 나뉜 설정 창, 참여율은 직접 정함', () => {
+    load(two());
+    render(<CalcPage />);
+    expect(expanded('p1')).toBe(true);
+    // '다른 과제'는 배정 전체가 초과 기간이라 나눌 수 없음 → 버튼은 '과제'만
+    const btns = screen.getAllByRole('button', { name: /^초과 기간만 나누기/ });
+    expect(btns.map((b) => b.textContent)).toEqual(['초과 기간만 나누기 · 과제']);
+    fireEvent.click(btns[0]!);
+    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
+    expect(within(pop).getByTestId('over-note').textContent).toContain('2026-04~2026-06');
+    expect(within(pop).getAllByLabelText('참여율').map((e) => (e as HTMLInputElement).value)).toEqual(['60', '60', '60']);
+    expect(current().assignments).toHaveLength(2);
+    const rates = within(pop).getAllByLabelText('참여율');
+    fireEvent.change(rates[1]!, { target: { value: '50' } });
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.start, a.end, a.rate])).toEqual([
+      ['2026-01', '2026-03', 60],
+      ['2026-04', '2026-06', 50],
+      ['2026-07', '2026-12', 60],
+    ]);
+    expect(screen.queryByRole('button', { name: /^초과 기간만 나누기/ })).toBeNull(); // 초과가 풀림
   });
 });

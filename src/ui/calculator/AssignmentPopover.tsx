@@ -2,6 +2,8 @@
  * 배정 팝오버: 참여 기간·참여율·역할·재원 입력, 한 칸에 배정 여러 건 (D35)
  * - 새 배정은 참여 기간을 비워 두고 빠른 선택([과제 시작부터] [입사월부터] [이번 달부터] / [과제 종료까지] [퇴사월까지]) 또는 직접 입력으로 정한다.
  * - 재원은 제안값(engine/suggest.ts)으로 시작하고 근거를 보여 준다. 사용자가 고른 값이 저장된다.
+ * - 기간 나누기(C4): 나눌 날을 고르면 그 배정이 두 줄로 나뉘고 참여율은 복사된다.
+ * - 초과 기간만 나누기(C5): overRanges를 받으면 초과 구간 앞뒤로 나눈 상태로 연다. 참여율은 사용자가 정하고, '적용' 전에는 저장하지 않는다.
  */
 import { useCallback, useRef, useState } from 'react';
 import type { Assignment, CompanySettings, FundSource, Issue, Person, Project, Role } from '../../domain/types';
@@ -12,6 +14,8 @@ import { ErrorList, useDismiss, YmInput } from '../components/inputs';
 import { btn, cx, inputCls, LEVEL_TEXT, newId } from '../util';
 import { zodMessages } from '../zodMessages';
 import { draftAssignment, parseRate, quickEnds, quickStarts, type QuickPick } from './model';
+import { canSplitAt, cutsForRanges, overlapsRanges, splitAt, splitByCuts } from './split';
+import { fullRange } from './tags';
 
 type Row = Omit<Assignment, 'rate'> & { rateText: string };
 
@@ -26,6 +30,8 @@ export function AssignmentPopover(props: {
   anchor: DOMRect;
   /** 계산기에서 숫자를 먼저 넣고 연 경우 그 참여율 */
   initialRate?: number;
+  /** 초과 기간만 나누기(C5): 이 구간 앞뒤로 배정을 나눈 상태로 연다 */
+  overRanges?: { start: string; end: string }[];
   onClose: () => void;
 }) {
   const upsertAssignment = useApp((s) => s.upsertAssignment);
@@ -37,9 +43,21 @@ export function AssignmentPopover(props: {
 
   const suggestion = suggestFundSource(person, project, company);
   const newRow = (rate?: number): Row => toRow(draftAssignment(newId('asg'), person, project, company), rate === undefined ? '' : String(rate));
-  const [rows, setRows] = useState<Row[]>(() =>
-    props.assignments.length > 0 ? props.assignments.map(({ rate, ...a }) => ({ ...a, rateText: String(rate) })) : [newRow(props.initialRate)],
-  );
+  const over = props.overRanges ?? [];
+  const [rows, setRows] = useState<Row[]>(() => {
+    if (props.assignments.length === 0) return [newRow(props.initialRate)];
+    const base = props.assignments.map(({ rate, ...a }) => ({ ...a, rateText: String(rate) }));
+    return over.length === 0 ? base : base.flatMap((r) => splitByCuts(r, cutsForRanges(r, over), () => newId('asg')));
+  });
+  const [splitting, setSplitting] = useState<{ index: number; at: string; error?: string } | null>(null);
+  const doSplit = () => {
+    if (!splitting) return;
+    const r = rows[splitting.index]!;
+    if (!canSplitAt(r, splitting.at)) return setSplitting({ ...splitting, error: `${fullRange(r)} 안의 날(시작 다음 달·날부터 끝까지)을 YYYY-MM 또는 YYYY-MM-DD로` });
+    const parts = splitAt(r, splitting.at, newId('asg'))!;
+    setRows([...rows.slice(0, splitting.index), ...parts, ...rows.slice(splitting.index + 1)]);
+    setSplitting(null);
+  };
   const [errors, setErrors] = useState<string[]>([]);
   const setRow = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const starts = quickStarts(person, project);
@@ -83,10 +101,25 @@ export function AssignmentPopover(props: {
       <div className="font-semibold">
         {person.name} · {project.name}
       </div>
+      {over.length > 0 && (
+        <p className="text-[13px] text-red-700" data-testid="over-note">
+          참여율 초과 기간({over.map(fullRange).join(', ')})을 따로 나눴어요. 그 기간의 참여율을 정하고 적용하세요.
+        </p>
+      )}
       {rows.map((r, i) => {
         const options = selectableFundSources(company, r.fundSource);
         return (
-          <fieldset key={r.id} className="space-y-1.5 rounded border border-sage-200 p-2" aria-label={`배정 ${i + 1}`}>
+          <fieldset
+            key={r.id}
+            className={cx('space-y-1.5 rounded border p-2', over.length > 0 && overlapsRanges(r, over) ? 'border-red-300 bg-red-50/40' : 'border-sage-200')}
+            aria-label={`배정 ${i + 1}`}
+          >
+            {rows.length > 1 && (
+              <div className="text-[13px] text-slate-500">
+                기간 {i + 1}
+                {over.length > 0 && overlapsRanges(r, over) && <span className="ml-1 text-red-700">· 참여율 초과 기간</span>}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex items-center gap-1">
                 <span className="text-[13px] text-slate-500">참여율</span>
@@ -102,8 +135,8 @@ export function AssignmentPopover(props: {
               <label className="flex items-center gap-1">
                 <span className="text-[13px] text-slate-500">역할</span>
                 <select aria-label="역할" className={inputCls} value={r.role} onChange={(e) => setRow(i, { role: e.target.value as Role })}>
-                  <option value="member">참여</option>
-                  <option value="PI">책임</option>
+                  <option value="member">참여연구원</option>
+                  <option value="PI">연구책임자</option>
                 </select>
               </label>
               <label className="flex items-center gap-1">
@@ -117,20 +150,45 @@ export function AssignmentPopover(props: {
                   ))}
                 </select>
               </label>
-              <button type="button" className="ml-auto text-xs text-red-700 hover:underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-                삭제
-              </button>
+              <span className="ml-auto flex gap-3">
+                {r.start && r.end && (
+                  <button type="button" className="text-xs text-brand-700 hover:underline" onClick={() => setSplitting({ index: i, at: '' })}>
+                    기간 나누기
+                  </button>
+                )}
+                <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+                  삭제
+                </button>
+              </span>
             </div>
+            {splitting?.index === i && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded bg-sage-50 p-1.5 text-[13px]">
+                <span className="text-slate-600">나눌 날 (둘째 기간의 시작)</span>
+                <YmInput allowDate ariaLabel="나눌 날" value={splitting.at} onChange={(at) => setSplitting({ index: i, at })} />
+                <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={doSplit}>
+                  나누기
+                </button>
+                <button type="button" className="text-xs text-slate-500 hover:underline" onClick={() => setSplitting(null)}>
+                  취소
+                </button>
+                <span className="w-full text-slate-500">참여율·역할·재원은 두 기간에 그대로 복사돼요</span>
+                {splitting.error && <span className="w-full text-red-700">{splitting.error}</span>}
+              </div>
+            )}
             <PeriodPicker label="참여 시작" ariaLabel="참여 시작월" value={r.start} picks={starts} onChange={(v) => setRow(i, { start: v })} />
             <PeriodPicker label="참여 종료" ariaLabel="참여 종료월" value={r.end} picks={ends} onChange={(v) => setRow(i, { end: v })} />
             <FundNote row={r} suggestion={suggestion} />
           </fieldset>
         );
       })}
-      {rows.length === 0 && <p className="text-xs text-slate-500">배정 없음 · 적용하면 이 과제 배정이 지워짐</p>}
-      <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={() => setRows([...rows, newRow()])}>
-        + 배정 추가 (기간을 나눠 참여율이 바뀔 때)
-      </button>
+      {rows.length === 0 && (
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-slate-500">배정 없음 · 적용하면 이 과제 배정이 지워짐</p>
+          <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={() => setRows([newRow()])}>
+            + 새 배정
+          </button>
+        </div>
+      )}
       <p className="text-[13px] text-slate-500">{NEW_HIRE_NOTICE}</p>
       {props.issues.length > 0 && (
         <ul className="space-y-0.5 border-t border-slate-100 pt-1 text-xs">
