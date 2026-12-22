@@ -7,7 +7,7 @@
  *   사용자가 '모든 데이터 삭제' 또는 '예시 데이터 불러오기'를 하기 전까지 원본을 덮어쓰지 않는다.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { Assignment, CompanySettings, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
+import type { Assignment, CapacityScenario, CompanySettings, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
 import { parseBackupValue } from '../io/backup';
 import { DEFAULT_PRESET } from '../rules';
 import { DEFAULT_SETTINGS, parseSettings, type AppStorage, type Settings } from './storage';
@@ -41,6 +41,9 @@ export interface AppState {
   /** 회사 설정 (기업 유형·전문연구사업자 신고) */
   setCompany(company: CompanySettings): void;
   deleteExternal(id: string): void;
+  /** 추가 과제 여력의 가상 과제 저장·삭제 (D44). 실제 과제·배정은 바꾸지 않음 */
+  upsertScenario(scenario: CapacityScenario): void;
+  deleteScenario(id: string): void;
   /** 전체 교체 (예시 데이터 불러오기 등). 저장 차단 상태도 해제 */
   replaceDataset(dataset: Dataset): void;
   setAutoSave(on: boolean): Promise<void>;
@@ -55,7 +58,9 @@ export function emptyDataset(): Dataset {
 }
 
 export function hasUserData(d: Dataset): boolean {
-  return d.persons.length > 0 || d.projects.length > 0 || d.assignments.length > 0 || d.externalParticipations.length > 0;
+  return (
+    d.persons.length > 0 || d.projects.length > 0 || d.assignments.length > 0 || d.externalParticipations.length > 0 || (d.capacityScenarios?.length ?? 0) > 0
+  );
 }
 
 const upsert = <T extends { id: string }>(list: readonly T[], item: T): T[] => {
@@ -126,6 +131,13 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
       deleteExternal: (id) =>
         editDataset((d) => ({ ...d, externalParticipations: d.externalParticipations.filter((x) => x.id !== id) })),
       setCompany: (company) => editDataset((d) => ({ ...d, company })),
+      upsertScenario: (scenario) => editDataset((d) => ({ ...d, capacityScenarios: upsert(d.capacityScenarios ?? [], scenario) })),
+      deleteScenario: (id) =>
+        editDataset((d) => {
+          const rest = (d.capacityScenarios ?? []).filter((x) => x.id !== id);
+          const { capacityScenarios: _drop, ...others } = d;
+          return rest.length > 0 ? { ...others, capacityScenarios: rest } : others;
+        }),
 
       replaceDataset(dataset) {
         const { settings } = get();

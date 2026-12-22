@@ -1,0 +1,71 @@
+/**
+ * 추가 과제 여력 화면용 순수 함수 (fix-batch-2, D44). 계산은 engine/capacity*.ts가 하고, 여기서는 입력 점검·이름표·표시만.
+ */
+import type { CapacityScenario, Person } from '../../domain/types';
+import { isYmOrDate, startDateOf, endDateOf, DATE_RE } from '../../domain/yearMonth';
+import { CAPACITY_REASON_LABEL, scenarioProject, type CapacityReason } from '../../engine/capacity';
+import { RAISE_TARGET_LABEL } from '../../engine/capacityOptions';
+import { projectTags, type Tag } from '../calculator/tags';
+import { fmtNum } from '../util';
+
+/** 새 가상 과제 (빈 입력). 월 중 계산·반올림은 비워 두면 새 과제 기본값(일할, 천 원 · 구간 행별) */
+export function newScenario(id: string): CapacityScenario {
+  return { id, name: '', start: '', end: '', countsTowardLimit: true, rulePresetId: 'default', savedAt: '' };
+}
+
+/** 계산할 수 있는 기간인지 */
+export function periodError(s: Pick<CapacityScenario, 'start' | 'end'>): string | undefined {
+  if (s.start === '' || s.end === '') return '과제 기간(시작일~종료일)을 입력하세요';
+  if (!isYmOrDate(s.start) || !isYmOrDate(s.end)) return '기간은 YYYY-MM 또는 YYYY-MM-DD 형식';
+  if (startDateOf(s.start) > endDateOf(s.end)) return '시작일이 종료일보다 늦음';
+  return undefined;
+}
+
+/** 저장 전 점검 (빈 배열이면 저장 가능) */
+export function scenarioErrors(s: CapacityScenario): string[] {
+  const out: string[] = [];
+  if (s.name.trim() === '') out.push('가상 과제명을 입력하세요');
+  const pe = periodError(s);
+  if (pe) out.push(pe);
+  if (s.announceDate !== undefined && !DATE_RE.test(s.announceDate)) out.push('공고일은 YYYY-MM-DD 형식');
+  if (s.newHire) {
+    if (s.newHire.monthlyPay <= 0) out.push('신규 채용 가정: 월급여를 입력하세요');
+    if (!isYmOrDate(s.newHire.hireDate)) out.push('신규 채용 가정: 입사일은 YYYY-MM 또는 YYYY-MM-DD 형식');
+  }
+  return out;
+}
+
+/**
+ * 이름표 (단계 C 원칙): 기본값과 다른 항목만.
+ * 월 중 계산·반올림은 과제와 같은 규칙(한 달이 아니면 표시)이라 새 가상 과제에는 '일할'·'천 원 · 구간 행별'이 보인다.
+ */
+export function scenarioTags(s: CapacityScenario, persons: readonly Person[]): Tag[] {
+  const name = (id: string) => persons.find((p) => p.id === id)?.name ?? '(없는 인력)';
+  const tags: Tag[] = projectTags(scenarioProject(s), persons);
+  if (s.announceDate) tags.push({ label: '공고일', value: s.announceDate });
+  if (s.personIds) tags.push({ label: '대상 인력', value: `${s.personIds.length}명` });
+  if (s.piPersonId) tags.push({ label: '연구책임자', value: name(s.piPersonId) });
+  const caps = Object.keys(s.maxRates ?? {});
+  if (caps.length > 0) tags.push({ label: '최대 참여율 지정', value: `${caps.length}명` });
+  if (s.minRate !== undefined) tags.push({ label: '최소 참여율', value: `${s.minRate}%` });
+  if (s.newHire) tags.push({ label: '가정: 신규 채용', value: `${s.newHire.count}명 · 월 ${fmtNum(s.newHire.monthlyPay)}원` });
+  if (s.raise) tags.push({ label: '가정: 연봉 인상', value: `${s.raise.rate}% · ${RAISE_TARGET_LABEL[s.raise.target]}` });
+  return tags;
+}
+
+/** 참여율 표시 (bp → '20%', '33.33%') */
+export const fmtBp = (bp: number) => `${Number((bp / 100).toFixed(2))}%`;
+
+/** 제외 사유 이름표 글자 (예: '[3책5공]') */
+export const reasonTag = (r: CapacityReason) => `[${CAPACITY_REASON_LABEL[r]}]`;
+
+/** 저장 시각 YYYY-MM-DDTHH:mm */
+export const savedAtOf = (now = new Date()) =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+/** 목표 대비 문구: 부족 N원 / 남음 N원 / 목표와 같음 */
+export function diffText(diff: number): string {
+  if (diff < 0) return `부족 ${fmtNum(-diff)}원`;
+  if (diff > 0) return `남음 ${fmtNum(diff)}원`;
+  return '목표와 같음';
+}
