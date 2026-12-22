@@ -69,3 +69,17 @@ input[type="range"].rate-slider::-moz-range-thumb {
 input[type="range"].rate-slider:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px var(--color-brand-300);
 }
+
+/* A4 인쇄용 보기 (별지 제3호서식, D43): 인쇄할 때는 .print-area만 */
+.form-sheet table { border-collapse: collapse; width: 100%; }
+.form-sheet th,
+.form-sheet td { border: 1px solid #333; padding: 3px 5px; font-size: 11px; line-height: 1.35; }
+.form-sheet th { background: #f3f4f3; font-weight: 600; }
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  body * { visibility: hidden; }
+  .print-area,
+  .print-area * { visibility: visible; }
+  .print-area { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  .print-area .form-sheet th { background: #f3f4f3; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+/** 상세 결과 › 협약 비교 (B4, D43): 별지 제3호서식 A4 인쇄용 보기 · 당초·변경 비교표 */
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Assignment, Dataset, Project } from '../../src/domain/types';
+import { createAgreementSnapshot } from '../../src/engine/agreement';
+import { computeReport } from '../../src/engine/report';
+import { appStore } from '../../src/store';
+import { navStore } from '../../src/ui/nav';
+import { DetailPage } from '../../src/ui/pages/DetailPage';
+import { assignment, dataset, person, project, salary } from '../engine/fixtures';
+
+const pj = (extra: Partial<Project> = {}) =>
+  project({
+    id: 'pj',
+    code: 'RS-1',
+    name: '가상 과제',
+    partialMonth: 'half',
+    announceDate: '2026-03-02',
+    roundingOverride: { unit: 1000, position: 'row' },
+    periods: [{ year: 1, start: '2026-07-16', end: '2026-12-31' }],
+    laborCostCapByYear: { 1: 1e12 },
+    ...extra,
+  });
+const a = (id: string, personId: string, start: string, end: string, rate: number): Assignment =>
+  assignment({ id, personId, projectId: 'pj', start, end, rate, fundSource: 'cashNewHire' });
+const base = (): Dataset =>
+  dataset({
+    persons: [
+      person({ id: 'A', name: '가상A', salaryByYear: { 2026: salary(60_000_000) } }),
+      person({ id: 'B', name: '가상B', salaryByYear: { 2026: salary(48_000_000) } }),
+      person({ id: 'C', name: '가상C', salaryByYear: { 2026: salary(53_000_000) } }),
+    ],
+    projects: [pj()],
+    assignments: [a('a1', 'A', '2026-07-16', '2026-12-31', 30), a('b1', 'B', '2026-07-16', '2026-12-31', 40), a('c1', 'C', '2026-08-01', '2026-12-31', 35)],
+  });
+const withSnapshot = (): Dataset => {
+  const d = base();
+  const snap = createAgreementSnapshot(d, computeReport(d), 'pj', { id: 'ag1', label: '최초 협약', savedAt: '2026-07-01T09:00' });
+  return {
+    ...d,
+    projects: [{ ...d.projects[0]!, agreements: [snap] }],
+    assignments: [a('a1', 'A', '2026-07-16', '2026-09-30', 30), a('a2', 'A', '2026-10-01', '2026-12-31', 50), ...d.assignments.filter((x) => x.id !== 'a1')],
+  };
+};
+const show = (d: Dataset) => {
+  act(() => appStore.getState().replaceDataset(d));
+  navStore.setState({ tab: 'detail', detailView: 'table' });
+  render(<DetailPage />);
+  fireEvent.click(screen.getByRole('tab', { name: '협약 비교' }));
+};
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('협약 비교 보기', () => {
+  it('별지 제3호서식: 원래계획 24,779 / 변경 후 27,779, 인쇄 버튼은 브라우저 인쇄', () => {
+    show(withSnapshot());
+    const form = screen.getByTestId('form3');
+    expect(form.className).toContain('print-area');
+    const total = within(form).getByTestId('form3-row-0');
+    expect([...total.querySelectorAll('td')].map((x) => x.textContent)).toEqual(['24,779', '27,779', '0', '0', '0', '0', '24,779', '27,779']);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: '인쇄 · PDF 저장' }));
+    expect(print).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('comparison-before-1').textContent).toBe('24,779');
+    expect(screen.getByTestId('comparison-after-1').textContent).toBe('27,779');
+    expect(within(screen.getByTestId('comparison-1')).getByText('10.1~12.31 (3개월)')).toBeTruthy();
+  });
+
+  it('협약 기준 없음: 원래계획 빈칸 + 안내, 비교표 대신 안내', () => {
+    show(base());
+    expect(screen.getByText('협약 기준 미저장 · 원래계획 빈칸')).toBeTruthy();
+    const total = within(screen.getByTestId('form3')).getByTestId('form3-row-0');
+    expect([...total.querySelectorAll('td')].map((x) => x.textContent)).toEqual(['', '24,779', '', '0', '', '0', '', '24,779']);
+    expect(screen.getByTestId('comparison-none')).toBeTruthy();
+  });
+
+  it('현금·협약 기준이 있는 과제가 없으면 안내', () => {
+    const d = base();
+    show({ ...d, assignments: d.assignments.map((x) => ({ ...x, fundSource: 'inKind' as const })) });
+    expect(screen.getByText(/현금 계상 인건비나 협약 기준이 있는 과제가 없음/)).toBeTruthy();
+  });
+});

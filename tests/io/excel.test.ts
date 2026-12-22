@@ -46,12 +46,12 @@ const complete = () =>
   });
 
 describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
-  it('시트 4개, 오류 없으면 안내 줄 없음, 파일 이름', () => {
+  it('시트 4개 + 현금 과제마다 별지 제3호서식(D43), 오류 없으면 안내 줄 없음, 파일 이름', () => {
     const { r, ex, wb } = roundTrip(complete());
     expect(r.isComplete).toBe(true);
-    expect(wb.SheetNames).toEqual(['계상표', '인원별', '검증결과', '정보']);
+    expect(wb.SheetNames).toEqual(['계상표', '인원별', '검증결과', '별지3_RS-A', '정보']); // 과제 B는 현물만 → 정보 시트에 안내
     expect(ex.fileName).toBe('rnd-cost-20261221-0905.xlsx');
-    expect(ex.sheets.every((s) => s.headerRow === 0)).toBe(true);
+    expect(ex.sheets.filter((s) => !s.name.startsWith('별지3_')).every((s) => s.headerRow === 0)).toBe(true);
     expect(backupFileName(NOW)).toBe('rnd-cost-backup-20261221-0905.json');
   });
 

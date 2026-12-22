@@ -9,6 +9,7 @@ import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
 import { ISSUE_LABEL } from '../ui/util';
+import { buildComparison, buildForm3, FORM3_COLUMNS, FORM3_NOTES, FORM3_TITLE, hasCash, type CompareRow, type Comparison, type Form3, type Form3Row } from './agreementForms';
 import { fileStamp } from './fileName';
 
 export type CellValue = string | number | null;
@@ -20,6 +21,8 @@ export interface SheetData {
   /** 금액 열 번호 (숫자 형식 #,##0) */
   amountCols: number[];
   colWidths: number[];
+  /** 병합 칸 (0부터 센 행·열, 미완성 안내 줄을 포함한 최종 위치) */
+  merges?: { s: { r: number; c: number }; e: { r: number; c: number } }[];
 }
 export interface ExcelExport {
   fileName: string;
@@ -150,15 +153,165 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
     );
   }
 
+  // 5) 협약 양식 (B4, D43): 당초·변경 비교(협약 기준이 있는 과제), 별지 제3호서식(현금이 있는 과제마다)
+  const forms: SheetData[] = [];
+  const comparisons = d.projects.flatMap((p) => buildComparison(d, r, p.id) ?? []);
+  if (comparisons.length) forms.push(comparisonSheet(r, d, comparisons));
+  const used = new Set(['계상표', '인원별', '검증결과', '정보', COMPARISON_SHEET]);
+  const today = isoDate(now);
+  const inKindOnly: string[] = [];
+  for (const p of d.projects) {
+    if (!hasCash(r, p)) {
+      if (r.cells.some((c) => c.projectId === p.id && c.amount > 0)) inKindOnly.push(p.name || p.code || p.id);
+      continue;
+    }
+    forms.push(form3Sheet(r, buildForm3(d, r, p.id, today), uniqueSheetName(`별지3_${p.code || p.name || p.id}`, used)));
+  }
+  info.push([], ['별지 제3호서식', '현금 계상 인건비가 있는 과제마다 시트 1개 (천 원 미만 절사, 원래계획 = 가장 최근 협약 기준). 인쇄용 테두리는 상세 결과 › 협약 비교 › A4 인쇄용 보기']);
+  if (inKindOnly.length) info.push(['  서식에서 뺀 과제 (현물만)', inKindOnly.join(', ')]);
+
   return {
     fileName: excelFileName(r, now),
     sheets: [
       sheet(r, '계상표', ['구분', '과제번호', '과제명', '연차', '연차 기간', '이름', '직급', '현금', '현물', '합계', '비고'], table, [7, 8, 9], [10, 16, 30, 6, 16, 10, 12, 15, 15, 15, 16]),
       sheet(r, '인원별', ['구분', '이름', '직급', '과제번호', '과제명', '연차', '현금', '현물', '합계'], byPerson, [6, 7, 8], [10, 10, 12, 16, 30, 6, 15, 15, 15]),
       sheet(r, '검증결과', ['수준', '코드', '항목', '내용', '인력', '과제', '연차', '기간'], issueRows, [], [6, 18, 20, 70, 10, 30, 6, 18]),
+      ...forms,
       sheet(r, '정보', ['항목', '값'], info, [], [26, 90]),
     ],
   };
+}
+
+// ───────── 협약 양식 시트 (B4, D43) ─────────
+
+export const COMPARISON_SHEET = '당초·변경 비교';
+type Merge = NonNullable<SheetData['merges']>[number];
+const mg = (r1: number, c1: number, r2: number, c2: number): Merge => ({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
+
+/** 미완성 안내 줄을 붙이고 병합 위치를 그만큼 내린다 */
+function layoutSheet(r: CostReport, name: string, rows: CellValue[][], headerRow: number, merges: Merge[], amountCols: number[], colWidths: number[]): SheetData {
+  const notice = incompleteNotice(r);
+  const top: CellValue[][] = notice ? [[notice], []] : [];
+  const k = top.length;
+  return {
+    name,
+    headerRow: headerRow + k,
+    rows: [...top, ...rows],
+    amountCols,
+    colWidths,
+    merges: merges.map((m) => mg(m.s.r + k, m.s.c, m.e.r + k, m.e.c)),
+  };
+}
+
+/** 엑셀 시트 이름: 31자, \ / ? * [ ] : 금지, 겹치면 (2)… */
+export function uniqueSheetName(raw: string, used: Set<string>): string {
+  const base = raw.replace(/[\\/?*[\]:]/g, '_').slice(0, 31);
+  let name = base;
+  for (let i = 2; used.has(name); i++) name = `${base.slice(0, 31 - `(${i})`.length)}(${i})`;
+  used.add(name);
+  return name;
+}
+
+function isoDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 별지 제3호서식: 구분 2열(단계 · 연차) + A·B·C·합계 × 원래계획·변경 후 */
+export function form3Sheet(r: CostReport, f: Form3, name: string): SheetData {
+  const W = 10;
+  const rows: CellValue[][] = [];
+  const merges: Merge[] = [];
+  const line = (cells: CellValue[], ...ms: Merge[]) => {
+    rows.push(cells);
+    merges.push(...ms);
+    return rows.length - 1;
+  };
+  const labelValue = (label: string, value: string) => {
+    const i = rows.length;
+    line([label, null, value], mg(i, 0, i, 1), mg(i, 2, i, W - 1));
+  };
+  let i = rows.length;
+  line([FORM3_TITLE], mg(i, 0, i, W - 1));
+  line([]);
+  line(['1. 연구개발과제 현황']);
+  labelValue('사업명', f.businessName);
+  labelValue('연구개발과제명', f.projectName);
+  labelValue('연구개발기관명', f.orgName);
+  i = rows.length;
+  line(['연구책임자', null, '소속', f.piAffiliation, null, null, '성명', f.piName], mg(i, 0, i, 1), mg(i, 3, i, 5), mg(i, 7, i, W - 1));
+  const periodRows: [string, string][] = [['전체', f.periodText], ...f.stagePeriods.map((s): [string, string] => [s.name, s.text])];
+  const p0 = rows.length;
+  for (const [k, v] of periodRows) {
+    i = rows.length;
+    line([i === p0 ? '연구개발기간' : null, k, v], mg(i, 2, i, W - 1));
+  }
+  if (periodRows.length > 1) merges.push(mg(p0, 0, rows.length - 1, 0));
+  line([]);
+  line([`2. 영리기관의 연구자 인건비 현금 계상 내역 (단위: 천 원)${f.agreement ? ` · 원래계획 = 협약 기준 '${f.agreement.label}' (${f.agreement.savedAt.replace('T', ' ')})` : ' · 협약 기준 미저장 (원래계획 빈칸)'}`]);
+  const h = rows.length;
+  line(['구분', null, ...FORM3_COLUMNS.flatMap((c) => [c.label, null]), '합계 (A + B + C)', null], mg(h, 0, h + 1, 1), mg(h, 2, h, 3), mg(h, 4, h, 5), mg(h, 6, h, 7), mg(h, 8, h, 9));
+  line([null, null, ...Array.from({ length: 4 }, () => ['원래계획 금액', '변경 후 금액']).flat()]);
+  const vals = (x: Form3Row): CellValue[] =>
+    (['A', 'B', 'C', 'sum'] as const).flatMap((k) => [x.original ? x.original[k] : null, x.changed[k]]);
+  let stageStart = -1;
+  let stageName: string | undefined;
+  const closeStage = () => {
+    if (stageStart >= 0 && rows.length - 1 > stageStart) merges.push(mg(stageStart, 0, rows.length - 1, 0));
+    stageStart = -1;
+  };
+  for (const x of f.rows) {
+    if (x.kind === 'total') {
+      i = rows.length;
+      line(['전체기간', null, ...vals(x)], mg(i, 0, i, 1));
+    } else if (x.kind === 'stage') {
+      closeStage();
+      stageStart = rows.length;
+      stageName = x.stage;
+      line([x.stage ?? '', '계', ...vals(x)]);
+    } else {
+      if (x.stage !== stageName || !x.stage) closeStage();
+      line([x.stage && stageStart >= 0 ? null : '', x.label, ...vals(x)]);
+    }
+  }
+  closeStage();
+  line([]);
+  for (const n of FORM3_NOTES) {
+    i = rows.length;
+    line([n], mg(i, 0, i, W - 1));
+  }
+  line([]);
+  i = rows.length;
+  line([null, null, null, null, null, null, '년', '월', '일']);
+  line(['연구책임자:', null, null, '(성명)', null, null, null, '(인)']);
+  line(['연구개발기관:', null, null, '(기관장 직위·성명)', null, null, null, '(직인)']);
+  i = rows.length;
+  line([null, null, null, null, null, `${f.recipient}의 장 귀하`], mg(i, 5, i, W - 1));
+  return layoutSheet(r, name, rows, h + 1, merges, [2, 3, 4, 5, 6, 7, 8, 9], [10, 8, 13, 13, 13, 13, 13, 13, 13, 13]);
+}
+
+/** 당초·변경 비교: 과제 → 연차, 왼쪽 당초(협약 기준) · 오른쪽 변경(지금), 천 원 */
+export function comparisonSheet(r: CostReport, d: Dataset, list: Comparison[]): SheetData {
+  const HEAD = ['인력구분', '직급', '성명', '연봉', '참여기간', '참여율(%)', '지급액'];
+  const rows: CellValue[][] = [['단위: 천 원 · 당초 = 가장 최근 협약 기준, 변경 = 지금 계산']];
+  const merges: Merge[] = [];
+  const cells = (x: CompareRow | undefined): CellValue[] => (x ? [x.fund, x.position, x.name, x.salary, x.period, x.rate, x.amount] : [null, null, null, null, null, null, null]);
+  for (const c of list) {
+    const p = d.projects.find((x) => x.id === c.projectId);
+    rows.push([]);
+    rows.push([`${p?.name ?? c.projectId}${p?.code ? ` (${p.code})` : ''} · 협약 기준 '${c.agreement.label}' (${c.agreement.savedAt.replace('T', ' ')})`]);
+    if (c.note) rows.push([c.note]);
+    for (const y of c.years) {
+      rows.push([`${y.projectYear}차년도`]);
+      const h = rows.length;
+      rows.push(['당초', null, null, null, null, null, null, null, '변경']);
+      merges.push(mg(h, 0, h, 6), mg(h, 8, h, 14));
+      rows.push([...HEAD, null, ...HEAD]);
+      for (let k = 0; k < Math.max(y.before.length, y.after.length); k++) rows.push([...cells(y.before[k]), null, ...cells(y.after[k])]);
+      rows.push(['합계', null, null, null, null, null, y.beforeTotal, null, '합계', null, null, null, null, null, y.afterTotal]);
+    }
+  }
+  return layoutSheet(r, COMPARISON_SHEET, rows, 0, merges, [3, 6, 11, 14], [14, 8, 8, 10, 22, 9, 10, 2, 14, 8, 8, 10, 22, 9, 10]);
 }
 
 function fmtDateTime(d: Date): string {
@@ -178,6 +331,7 @@ export function toWorkbook(XLSX: typeof import('xlsx'), ex: ExcelExport): WorkBo
       }
     }
     ws['!cols'] = s.colWidths.map((wch) => ({ wch }));
+    if (s.merges?.length) ws['!merges'] = s.merges;
     XLSX.utils.book_append_sheet(wb, ws, s.name);
   }
   return wb;
