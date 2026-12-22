@@ -5,11 +5,12 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, PartialMonthMode, Person, RaiseTarget, RoundingPosition } from '../../domain/types';
-import { CAPACITY_DEFAULTS, CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, type CapacityResult } from '../../engine/capacity';
+import { CAPACITY_DEFAULTS, CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, scenarioToProject, type CapacityResult } from '../../engine/capacity';
 import { computeCapacityOptions, RAISE_TARGET_LABEL, RATE_READJUST_NOTICE, type CapacityOptions } from '../../engine/capacityOptions';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import { appStore, useApp } from '../../store';
 import { TagList } from '../components/Tag';
+import { navStore } from '../nav';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { btn, cx, fmtNum, fmtWon, inputCls, newId } from '../util';
 import { diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags } from '../capacity/model';
@@ -148,7 +149,10 @@ export function CapacityPage() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{pe}</p>
         ) : (
-          <Results draft={draft} result={result} options={options!} />
+          <>
+            <Results draft={draft} result={result} options={options!} />
+            <CreateProject key={draft.id} draft={draft} result={result} />
+          </>
         )}
       </section>
     </div>
@@ -170,14 +174,14 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
       <Field label="가상 과제명">
         <input aria-label="가상 과제명" className={cx(inputCls, 'w-full')} placeholder="예: 2027 신규 제조AI 과제(검토)" value={draft.name} onChange={(e) => set({ name: e.target.value })} />
       </Field>
-      <div className="flex items-end gap-2">
-        <Field label="과제 기간 시작" hint="연차는 1년 단위로 자동 분할">
+      <div>
+        <span className="text-xs font-medium text-slate-600">과제 기간</span>
+        <div className="flex items-center gap-2">
           <YmInput allowDate ariaLabel="과제 기간 시작" value={draft.start} onChange={(v) => set({ start: v })} />
-        </Field>
-        <span className="pb-6 text-slate-500">~</span>
-        <Field label="종료" hint=" ">
+          <span className="text-slate-500">~</span>
           <YmInput allowDate ariaLabel="과제 기간 종료" value={draft.end} onChange={(v) => set({ end: v })} />
-        </Field>
+        </div>
+        <span className="text-xs text-slate-500">YYYY-MM 또는 YYYY-MM-DD · 연차는 1년 단위로 자동 분할</span>
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />
@@ -383,8 +387,130 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
   );
 }
 
+/**
+ * 실제 과제로 등록 (F6): 미리보기 → 확인창 → 반영. 고른 사람만, 기본 참여율 0%.
+ * '사용 가능 참여율로 채우기'는 따로 눌렀을 때만. 반영 뒤에는 일반 과제처럼 검증되고 과제 패널이 열린다.
+ */
+function CreateProject({ draft, result }: { draft: CapacityScenario; result: CapacityResult }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(result.persons.filter((p) => p.months.some((m) => m.usableBp > 0)).map((p) => p.personId)));
+  const [fill, setFill] = useState(false);
+  const [done, setDone] = useState<string>();
+  const nameError = draft.name.trim() === '' ? '가상 과제명을 입력하세요 (과제명으로 씀)' : undefined;
+  const preview = useMemo(() => {
+    let n = 0;
+    return scenarioToProject(draft, result, { projectId: 'preview', personIds: [...picked], fill, newId: () => `preview-${++n}` });
+  }, [draft, result, picked, fill]);
+  const nameOf = (id: string) => result.persons.find((p) => p.personId === id)?.name ?? id;
+
+  const create = () => {
+    if (nameError) return;
+    if (
+      !window.confirm(
+        `실제 과제를 만듭니다.\n\n- 과제: ${draft.name.trim()} (${draft.start}~${draft.end}, 연차 ${result.project.periods.length}개)\n- 배정: ${preview.assignments.length}건 · ${fill ? '사용 가능 참여율로 채움' : '참여율 0%'}\n- 만든 뒤에는 일반 과제처럼 검증됩니다. 과제번호·연차 한도는 과제 패널에서 입력하세요.\n\n계속할까요?`,
+      )
+    )
+      return;
+    const projectId = newId('project');
+    const { project, assignments } = scenarioToProject({ ...draft, name: draft.name.trim() }, result, { projectId, personIds: [...picked], fill, newId: () => newId('assignment') });
+    const st = appStore.getState();
+    st.upsertProject(project);
+    for (const a of assignments) st.upsertAssignment(a);
+    setDone(`과제를 만들었습니다: ${project.name} · 배정 ${assignments.length}건`);
+    setOpen(false);
+    navStore.getState().openPanel({ kind: 'project', id: projectId });
+  };
+
+  if (!open)
+    return (
+      <div className="flex items-center gap-2">
+        <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setOpen(true)}>
+          이 결과로 과제 만들기
+        </button>
+        {done && (
+          <span role="status" className="text-[13px] text-slate-600">
+            {done}
+          </span>
+        )}
+      </div>
+    );
+  return (
+    <Card title="이 결과로 과제 만들기 (미리보기)">
+      <p className="text-[13px] text-slate-600">고른 사람만 배정 · 기본 참여율 0% · 참여율은 실제 업무 비중으로 정하세요(고시 제65조②)</p>
+      <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1" aria-label="배정할 사람">
+        {result.persons.map((p) => (
+          <li key={p.personId}>
+            <label className="flex items-center gap-1 text-sm">
+              <input
+                type="checkbox"
+                aria-label={`${p.name} 배정`}
+                checked={picked.has(p.personId)}
+                onChange={(e) =>
+                  setPicked((cur) => {
+                    const next = new Set(cur);
+                    if (e.target.checked) next.add(p.personId);
+                    else next.delete(p.personId);
+                    return next;
+                  })
+                }
+              />
+              {p.name}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex items-center gap-2">
+        <button type="button" className={cx(btn.base, fill ? btn.primary : btn.secondary)} aria-pressed={fill} onClick={() => setFill((f) => !f)}>
+          사용 가능 참여율로 채우기
+        </button>
+        <span className="text-[13px] text-slate-500">{fill ? '켜짐: 같은 참여율 구간마다 배정 1건, 0%인 달은 넣지 않음' : '꺼짐: 재직 달 전체에 참여율 0% 배정'}</span>
+      </div>
+      <table className="mt-2 w-full text-sm" aria-label="만들 배정 미리보기">
+        <thead className="text-[13px] text-slate-500">
+          <tr>
+            <th className="text-left font-medium">성명</th>
+            <th className="text-left font-medium">참여 기간</th>
+            <th className="text-right font-medium">참여율</th>
+            <th className="text-left font-medium">역할</th>
+            <th className="text-left font-medium">재원</th>
+          </tr>
+        </thead>
+        <tbody>
+          {preview.assignments.map((a) => (
+            <tr key={a.id} className="border-t border-sage-100">
+              <td>{nameOf(a.personId)}</td>
+              <td className="tabular-nums">
+                {a.start}~{a.end}
+              </td>
+              <td className="text-right tabular-nums">{a.rate}%</td>
+              <td>{a.role === 'PI' ? '연구책임자' : '참여연구원'}</td>
+              <td>{FUND_SOURCE_LABEL[a.fundSource]}</td>
+            </tr>
+          ))}
+          {preview.assignments.length === 0 && (
+            <tr>
+              <td colSpan={5} className="text-slate-500">
+                배정 없음 (과제만 만듦)
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {nameError && <ErrorList errors={[nameError]} />}
+      <div className="mt-2 flex gap-2">
+        <button type="button" className={cx(btn.base, btn.primary)} disabled={!!nameError} onClick={create}>
+          과제 만들기
+        </button>
+        <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setOpen(false)}>
+          취소
+        </button>
+      </div>
+    </Card>
+  );
+}
+
 function Money({ value, className }: { value: number; className?: string }) {
-  return <span className={cx('tabular-nums', className)}>{fmtWon(value)}</span>;
+  return <span className={cx('whitespace-nowrap tabular-nums', className)}>{fmtWon(value)}</span>;
 }
 
 function Card({ title, children }: { title: string; children: ReactNode }) {

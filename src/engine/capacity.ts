@@ -103,6 +103,51 @@ export interface CapacityResult {
   targets?: { cash?: CapacityTarget; inKind?: CapacityTarget };
 }
 
+/**
+ * 실제 과제로 등록 (명세 F6): 가상 과제 → 과제 1개 + 고른 사람의 배정.
+ * - 기본(fill = false): 사람마다 재직 달(입사 전·퇴사 후 제외) 전체에 참여율 0% 배정 1건. 참여율은 사용자가 정한다.
+ * - fill = true('사용 가능 참여율로 채우기'): 사용 가능 참여율이 같은 연속된 달마다 배정 1건(0%인 달은 넣지 않음).
+ * 가상 과제 첫·마지막 달은 가상 과제의 시작·종료일을 그대로 쓴다(월 중 시작·종료). 역할은 연구책임자 지정에 따름,
+ * 재원은 여력 계산의 제안값. 반영 뒤에는 일반 과제와 같이 검증한다.
+ */
+export function scenarioToProject(
+  s: CapacityScenario,
+  r: CapacityResult,
+  opts: { projectId: string; personIds: readonly string[]; fill: boolean; newId: () => string },
+): { project: Project; assignments: Assignment[] } {
+  const project: Project = { ...r.project, id: opts.projectId, code: '', name: s.name };
+  const first = r.months[0];
+  const last = r.months.at(-1);
+  const startOf = (m: YearMonth) => (m === first ? s.start : m);
+  const endOf = (m: YearMonth) => (m === last ? s.end : m);
+  const chosen = new Set(opts.personIds);
+  const assignments: Assignment[] = [];
+  for (const p of r.persons) {
+    if (!chosen.has(p.personId)) continue;
+    const base = { personId: p.personId, projectId: opts.projectId, role: p.pi ? ('PI' as const) : ('member' as const), fundSource: p.fundSource };
+    if (!opts.fill) {
+      const employed = p.months.filter((m) => m.reason !== 'beforeHire' && m.reason !== 'afterResign');
+      if (employed.length === 0) continue;
+      assignments.push({ id: opts.newId(), ...base, start: startOf(employed[0]!.month), end: endOf(employed.at(-1)!.month), rate: 0 });
+      continue;
+    }
+    let run: { start: YearMonth; end: YearMonth; bp: number } | undefined;
+    const flush = () => {
+      if (run && run.bp > 0) assignments.push({ id: opts.newId(), ...base, start: startOf(run.start), end: endOf(run.end), rate: run.bp / 100 });
+      run = undefined;
+    };
+    for (const m of p.months) {
+      if (run && run.bp === m.usableBp) run.end = m.month;
+      else {
+        flush();
+        run = { start: m.month, end: m.month, bp: m.usableBp };
+      }
+    }
+    flush();
+  }
+  return { project, assignments };
+}
+
 /** 가상 과제 → 계산용 과제. 기간이 잘못됐으면 연차 없음 */
 export function scenarioProject(s: CapacityScenario): Project {
   return {

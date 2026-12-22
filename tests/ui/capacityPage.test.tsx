@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeCapacity } from '../../src/engine/capacity';
+import { computeReport } from '../../src/engine/report';
 import { appStore } from '../../src/store';
 import { App } from '../../src/ui/App';
 import { navStore } from '../../src/ui/nav';
@@ -126,6 +127,47 @@ describe('추가 과제 여력 화면', () => {
     expect(screen.getByText('고시 기준이 아닌 기관 관행 — 전문기관 지침 확인')).toBeTruthy();
     type('연구책임자', 'B');
     expect(tags()).toBe('월 중 계산: 반월반올림: 천 원 · 구간 행별연구책임자: 가상B');
+  });
+
+  it('이 결과로 과제 만들기: 미리보기(기본 0%) → 채우기 → 확인창 → 반영, 반영 뒤 검증에 참여율 초과 없음', () => {
+    const before = appStore.getState().dataset;
+    render(<CapacityPage />);
+    fillAppendix();
+    fireEvent.click(screen.getByRole('button', { name: '이 결과로 과제 만들기' }));
+    const rows = () => within(screen.getByRole('table', { name: '만들 배정 미리보기' })).getAllByRole('row').slice(1).map((r) => r.textContent);
+    // 기본: 사용 가능 참여율이 있는 사람(가상B·D·E)만 고름, 참여율 0%
+    expect(rows()).toEqual(['가상B2027-01-01~2027-06-300%참여연구원현물', '가상D2027-01-01~2027-06-300%참여연구원현물', '가상E2027-04~2027-06-300%참여연구원현금-신규채용']);
+    expect(appStore.getState().dataset).toBe(before); // 미리보기는 저장 안 함
+    fireEvent.click(screen.getByRole('button', { name: '사용 가능 참여율로 채우기' }));
+    expect(rows()).toEqual([
+      '가상B2027-01-01~2027-0320%참여연구원현물',
+      '가상B2027-04~2027-06-3050%참여연구원현물',
+      '가상D2027-01-01~2027-06-3020%참여연구원현물',
+      '가상E2027-04~2027-06-30100%참여연구원현금-신규채용',
+    ]);
+    fireEvent.click(screen.getByLabelText('가상E 배정'));
+    expect(rows()).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: '과제 만들기' }));
+    expect(vi.mocked(window.confirm).mock.calls.at(-1)![0]).toMatch(/^실제 과제를 만듭니다\.[\s\S]*배정: 3건 · 사용 가능 참여율로 채움/);
+    const d = appStore.getState().dataset;
+    const made = d.projects.at(-1)!;
+    expect([made.name, made.periods, made.partialMonth]).toEqual(['2027 신규 가상 과제(검토)', [{ year: 1, start: '2027-01', end: '2027-06' }], 'full']);
+    expect(d.assignments.filter((a) => a.projectId === made.id).map((a) => [a.personId, a.rate])).toEqual([['B', 20], ['B', 50], ['D', 20]]);
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: made.id });
+    const issues = computeReport(d).issues;
+    expect(issues.filter((i) => ['RATE_OVER', 'RATE_OVERLAP_DAY', 'CONCURRENT_OVER', 'PI_OVER'].includes(i.code) && (i.personId === 'B' || i.personId === 'D'))).toEqual([]);
+    expect(computeReport(d).cells.filter((c) => c.projectId === made.id).reduce((s, c) => s + c.amount, 0)).toBe(8_400_000 + 4_320_000);
+    expect(screen.getByRole('status').textContent).toBe('과제를 만들었습니다: 2027 신규 가상 과제(검토) · 배정 3건');
+  });
+
+  it('과제 만들기 확인창에서 취소하면 그대로', () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    const before = appStore.getState().dataset;
+    render(<CapacityPage />);
+    fillAppendix();
+    fireEvent.click(screen.getByRole('button', { name: '이 결과로 과제 만들기' }));
+    fireEvent.click(screen.getByRole('button', { name: '과제 만들기' }));
+    expect(appStore.getState().dataset).toBe(before);
   });
 
   it('대상 인력: 체크를 끄면 결과에서 빠짐, 직급으로 고르기', () => {

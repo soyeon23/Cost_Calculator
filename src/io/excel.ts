@@ -3,8 +3,11 @@
  * 금액은 모두 computeReport가 돌려준 값 그대로 (반올림된 셀과 그 단순 합). 화면의 과제 필터와 무관하게 전체 과제.
  */
 import type { WorkBook } from 'xlsx';
-import type { Dataset, Issue, IssueLevel } from '../domain/types';
+import type { CapacityScenario, Dataset, Issue, IssueLevel } from '../domain/types';
 import type { CostSummary } from '../engine/aggregate';
+import { CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, type CapacityResult } from '../engine/capacity';
+import { computeCapacityOptions, RAISE_TARGET_LABEL, RATE_READJUST_NOTICE, type CapacityOptions } from '../engine/capacityOptions';
+import { FUND_SOURCE_LABEL } from '../engine/suggest';
 import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
@@ -170,6 +173,13 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
   info.push([], ['별지 제3호서식', '현금 계상 인건비가 있는 과제마다 시트 1개 (천 원 미만 절사, 원래계획 = 가장 최근 협약 기준). 인쇄용 테두리는 상세 결과 › 협약 비교 › A4 인쇄용 보기']);
   if (inKindOnly.length) info.push(['  서식에서 뺀 과제 (현물만)', inKindOnly.join(', ')]);
 
+  // 6) 추가 과제 여력 (fix-batch-2, D44): 저장한 가상 과제마다 시트 1개. 시뮬레이션이라 위 시트의 금액에는 들어가지 않음
+  for (const s of d.capacityScenarios ?? []) {
+    const cap = computeCapacity(d, s);
+    forms.push(capacitySheet(r, s, cap, computeCapacityOptions(d, s, cap), uniqueSheetName(`${CAPACITY_SHEET}_${s.name}`, used)));
+  }
+  if (d.capacityScenarios?.length) info.push([], ['추가 과제 여력', '저장한 가상 과제마다 시트 1개 (시뮬레이션, 계상표·인원별·서식 금액에는 들어가지 않음)']);
+
   return {
     fileName: excelFileName(r, now),
     sheets: [
@@ -313,6 +323,96 @@ export function comparisonSheet(r: CostReport, d: Dataset, list: Comparison[]): 
     }
   }
   return layoutSheet(r, COMPARISON_SHEET, rows, 0, merges, [3, 6, 11, 14], [14, 8, 8, 10, 22, 9, 10, 2, 14, 8, 8, 10, 22, 9, 10]);
+}
+
+// ───────── 추가 과제 여력 시트 (fix-batch-2 F5, D44) ─────────
+
+export const CAPACITY_SHEET = '추가 과제 여력';
+const pct = (bp: number) => `${Number((bp / 100).toFixed(2))}%`;
+const diffLabel = (diff: number) => (diff < 0 ? '부족' : diff > 0 ? '남음' : '같음');
+
+/**
+ * 요약 · 사람별 월별 표 · 제외 사유 · 선택지. 금액은 숫자(#,##0), 참여율·제외 사유는 글자.
+ * 모든 값은 computeCapacity·computeCapacityOptions 결과 그대로(다시 계산하지 않음).
+ */
+export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityResult, o: CapacityOptions, name: string): SheetData {
+  const rows: CellValue[][] = [];
+  const amountCols = new Set<number>();
+  const money = (...cols: number[]) => cols.forEach((c) => amountCols.add(c));
+  rows.push([`${CAPACITY_SHEET} (시뮬레이션) · ${s.name}`]);
+  rows.push([CAPACITY_NOTICE]);
+  rows.push(['가상 과제 기간', `${s.start}~${s.end}`]);
+  rows.push(['3책5공 산입', s.countsTowardLimit ? '산입' : '미산입']);
+  rows.push(['월 중 계산', PARTIAL_MONTH[cap.project.partialMonth ?? 'full']]);
+  const rule = cap.project.roundingOverride!;
+  rows.push(['반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 절사 · ${ROUNDING_POSITION[rule.position]}`]);
+  if (s.announceDate) rows.push(['공고일', s.announceDate]);
+  if (s.minRate !== undefined) rows.push(['최소 참여율', `${s.minRate}%`]);
+
+  rows.push([], ['요약', '현금 가능', '현물', '전체']);
+  money(1, 2, 3);
+  rows.push(['최대 편성 가능 인건비', ...amounts(cap.total)]);
+  if (cap.byYear.length > 1) for (const y of cap.byYear) rows.push([`  ${y.year}차년도 (${y.start}~${y.end})`, ...amounts(y.total)]);
+  if (cap.targets) {
+    rows.push([], ['목표 대비', '목표', '가능', '차이', '']);
+    for (const [k, t] of [
+      ['현금', cap.targets.cash],
+      ['현물', cap.targets.inKind],
+    ] as const)
+      if (t) rows.push([k, t.target, t.available, Math.abs(t.diff), diffLabel(t.diff)]);
+  }
+  if (o.assumed) {
+    const parts = [s.newHire ? `신규 채용 ${s.newHire.count}명` : '', s.raise ? `연봉 인상 ${s.raise.rate}%` : ''].filter(Boolean).join(' · ');
+    rows.push([], [`가정 반영 (${parts})`, ...amounts(o.assumed.total)]);
+  }
+
+  // 사람별 월별 표
+  const W = 3 + cap.months.length;
+  rows.push([], ['성명', '직급', '동시수행 과제', ...cap.months, '합계', '재원']);
+  money(W);
+  for (const p of cap.persons) {
+    rows.push([
+      p.name,
+      p.position + (p.pi ? ' · 연구책임자' : ''),
+      p.concurrent,
+      ...p.months.map((m) => (m.reason && m.reason !== 'noSalary' ? `[${CAPACITY_REASON_LABEL[m.reason]}]` : pct(m.usableBp) + (m.reason ? ` [${CAPACITY_REASON_LABEL[m.reason]}]` : ''))),
+      p.amount,
+      p.amount > 0 ? FUND_SOURCE_LABEL[p.fundSource] : '',
+    ]);
+  }
+  rows.push(['월별 여력', null, null, ...cap.monthly.map((m) => m.amount), cap.total.total]);
+  for (let c = 3; c < W; c++) amountCols.add(c);
+  rows.push(['※ 월별 여력은 달마다 원 미만을 버린 참고치 · 합계는 가상 과제의 반올림 기준']);
+
+  rows.push([], ['제외 사유', '인원', '이름 (해당 개월)']);
+  if (cap.excluded.length === 0) rows.push(['없음']);
+  for (const g of cap.excluded) rows.push([CAPACITY_REASON_LABEL[g.reason], `${g.persons.length}명`, g.persons.map((p) => `${p.name}(${p.months.length}개월)`).join(', ')]);
+
+  rows.push([], ['선택지 (참고치 · 자동으로 반영하지 않음)', '현금', '현물', '전체']);
+  if (o.newHire) {
+    rows.push([
+      `신규 채용 1인당 (월급여 ${o.newHire.monthlyPay.toLocaleString('ko-KR')}원 × 100%, ${o.newHire.hireDate} 입사)`,
+      ...(o.newHire.cash ? [o.newHire.perPerson, 0] : [0, o.newHire.perPerson]),
+      o.newHire.perPerson,
+    ]);
+    rows.push([
+      o.newHire.needed !== undefined
+        ? `  현금 부족을 메우는 필요 인원: ${o.newHire.needed}명 (올림)`
+        : o.newHire.cash
+          ? '  현금 부족 없음'
+          : '  신규채용 인정 기간 밖 또는 공고일 미입력: 현물로 계상',
+    ]);
+  }
+  if (o.raise) {
+    rows.push([`연봉 인상 ${o.raise.rate}% (${RAISE_TARGET_LABEL[o.raise.target]}) 늘어나는 금액`, ...amounts(o.raise.delta)]);
+    const none = o.raise.persons.filter((p) => p.noEffect).map((p) => p.name);
+    if (none.length) rows.push([`  효과 없음: ${none.join(', ')}`]);
+  }
+  for (const d of o.delays) rows.push([`시작 ${d.months}개월 늦춤 (${d.start}~${d.end})`, ...amounts(d.total)]);
+  if (o.specialist) rows.push(['전문연구사업자 신고 시 현금 가능으로 바뀌는 금액', o.specialist.cashIfRegistered, null, null]);
+  rows.push([RATE_READJUST_NOTICE]);
+
+  return layoutSheet(r, name, rows, 0, [], [...amountCols].sort((a, b) => a - b), [34, 14, 14, ...cap.months.map(() => 12), 15, 14]);
 }
 
 function fmtDateTime(d: Date): string {

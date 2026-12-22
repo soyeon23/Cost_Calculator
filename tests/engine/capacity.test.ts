@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { CapacityScenario, Dataset } from '../../src/domain/types';
-import { CAPACITY_PROJECT_ID, computeCapacity, scenarioProject } from '../../src/engine/capacity';
+import { CAPACITY_PROJECT_ID, computeCapacity, scenarioProject, scenarioToProject } from '../../src/engine/capacity';
 import { computeReport } from '../../src/engine/report';
 import { assignment, dataset, external, person, project, salary } from './fixtures';
 import { appendixData, appendixScenario } from './capacityFixture';
@@ -165,16 +165,46 @@ describe('판정 규칙', () => {
   });
 });
 
-describe('교차 확인: 사용 가능 참여율로 실제 과제를 만들면', () => {
-  /** 가상 과제를 실제 과제로, 사람별 달마다 사용 가능 참여율 배정 (F6 '채우기'와 같은 결과) */
+describe('실제 과제로 등록 (F6)', () => {
+  const s = appendixScenario({ piPersonId: 'B' });
+  const r = computeCapacity(appendixData(), s);
+  let n = 0;
+  const make = (personIds: string[], fill: boolean) => scenarioToProject(s, r, { projectId: 'NEW', personIds, fill, newId: () => `id${++n}` });
+
+  it('기본: 고른 사람만, 재직 달 전체에 참여율 0% 배정 1건 (입사 전 달 제외), 역할·재원은 여력 계산 값', () => {
+    const { project: p, assignments } = make(['B', 'E'], false);
+    expect([p.id, p.name, p.code, p.periods, p.partialMonth, p.roundingOverride]).toEqual(['NEW', s.name, '', [{ year: 1, start: '2027-01', end: '2027-06' }], 'full', { unit: 1, position: 'month' }]);
+    expect(assignments.map((a) => [a.personId, a.start, a.end, a.rate, a.role, a.fundSource])).toEqual([
+      ['B', '2027-01-01', '2027-06-30', 0, 'PI', 'inKind'],
+      ['E', '2027-04', '2027-06-30', 0, 'member', 'cashNewHire'],
+    ]);
+  });
+
+  it('채우기: 같은 참여율 구간마다 1건, 0%인 달은 넣지 않음', () => {
+    const { assignments } = make(['A', 'B', 'D'], true);
+    expect(assignments.map((a) => [a.personId, a.start, a.end, a.rate])).toEqual([
+      ['B', '2027-01-01', '2027-03', 20],
+      ['B', '2027-04', '2027-06-30', 50],
+      ['D', '2027-01-01', '2027-06-30', 20],
+    ]);
+  });
+
+  it('만든 과제를 넣으면 일반 과제와 같이 검증: 0% 배정 안내와 연차 한도 미입력(참고)만', () => {
+    const d = appendixData();
+    const { project: p, assignments } = make(['B'], false);
+    const report = computeReport({ ...d, projects: [...d.projects, p], assignments: [...d.assignments, ...assignments] });
+    expect(report.issues.filter((i) => i.projectId === 'NEW').map((i) => [i.level, i.code])).toEqual([
+      ['info', 'ZERO_RATE'],
+      ['info', 'CAP_NOT_SET'],
+    ]);
+  });
+});
+
+describe('교차 확인: 사용 가능 참여율로 실제 과제를 만들면 (F6 채우기)', () => {
+  let n = 0;
   function asReal(d: Dataset, s: CapacityScenario): Dataset {
     const r = computeCapacity(d, s);
-    const real = { ...r.project, id: 'NEW', code: 'RS-NEW' };
-    const assignments = r.persons.flatMap((p) =>
-      p.months
-        .filter((m) => m.usableBp > 0)
-        .map((m) => assignment({ personId: p.personId, projectId: 'NEW', start: m.month, end: m.month, rate: m.usableBp / 100, role: p.pi ? 'PI' : 'member', fundSource: p.fundSource })),
-    );
+    const { project: real, assignments } = scenarioToProject(s, r, { projectId: 'NEW', personIds: r.persons.map((p) => p.personId), fill: true, newId: () => `new-${++n}` });
     return { ...d, projects: [...d.projects, real], assignments: [...d.assignments, ...assignments] };
   }
 
@@ -189,6 +219,11 @@ describe('교차 확인: 사용 가능 참여율로 실제 과제를 만들면',
         assignments: pj.map((x) => assignment({ personId: 'p', projectId: x.id, start: '2026-01', end: '2027-12', rate: 33.33 })),
       });
     })(), appendixScenario({ maxRates: undefined })],
+    [
+      '새 과제 기본값(일할 · 천 원 구간 행별), 월 중 시작·종료, 연차 2개, 연구책임자',
+      appendixData(),
+      appendixScenario({ partialMonth: undefined, roundingOverride: undefined, start: '2027-01-16', end: '2028-03-20', piPersonId: 'D' }),
+    ],
   ];
 
   it.each(cases)('%s: 참여율 초과·3책5공 경고 없음, 금액이 여력 계산과 같음', (_n, d, s) => {
@@ -198,8 +233,9 @@ describe('교차 확인: 사용 가능 참여율로 실제 과제를 만들면',
     for (const c of ['RATE_OVER', 'RATE_OVERLAP_DAY', 'CONCURRENT_OVER', 'PI_OVER'] as const) expect(codes.has(c), c).toBe(false);
     const newCells = report.cells.filter((c) => c.projectId === 'NEW');
     const sum = newCells.reduce((t, c) => t + c.amount, 0);
-    // 실제 과제는 달마다 배정 1건(월별 절사와 같은 결과), 여력은 같은 참여율 구간을 묶음: 원 단위 · 월별이면 같은 금액
+    // 실제 과제의 배정 = 여력 계산의 가상 배정과 같은 구간이라 반올림 위치와 관계없이 같은 금액
     expect(sum).toBe(cap.total.total);
+    expect(report.issues.filter((i) => i.projectId === 'NEW' && i.level === 'error')).toEqual([]);
     expect(cap.persons.flatMap((p) => p.months).every((m) => m.usableBp >= 0)).toBe(true);
     expect(CAPACITY_PROJECT_ID).not.toBe('NEW');
   });
