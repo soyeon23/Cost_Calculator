@@ -52,6 +52,7 @@ function newProject(presetId: string): Project {
     projectType: 'rnd',
     countsTowardLimit: true,
     partialMonth: 'daily', // 새 과제 기본값 (D37). 이전 데이터는 값이 없어 한 달
+    roundingOverride: { unit: 1000, position: 'row' }, // 새 과제 기본값 (D38). 이전 데이터는 값이 없어 프리셋 · 셀별
   };
 }
 
@@ -405,6 +406,7 @@ function RoundingField(props: { value: Project['roundingOverride']; presetText: 
         </span>
       )}
       <ul className="list-disc pl-4 text-xs text-slate-500">
+        <li>계획서·협약 표는 '천 원 · 구간 행별', 월 집행액은 '원 · 월별'</li>
         <li>구간 행별: 행 지급액 = 연봉 × 구간 개월 ÷ 12 × 참여율을 행마다 절사 (참여율·급여가 바뀌면 행이 나뉨)</li>
         <li>월별: 월 계상액마다 절사 · 셀별: 사람 × 연차 × 재원 합계에서 1회 절사</li>
         <li>합계는 어느 방식이든 절사된 금액의 단순 합</li>

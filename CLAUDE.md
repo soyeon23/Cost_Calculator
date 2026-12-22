@@ -118,7 +118,7 @@ interface Project {
   newHireUntilMode?: 'projectEnd' | 'year1End' | 'custom'; // 인정 끝 (기본 과제 종료일)
   newHireUntil?: string;     // custom일 때
   partialMonth?: 'daily' | 'half' | 'full'; // 월 중 시작·종료 달: 일할 / 반월 / 한 달. 없으면 한 달, 새 과제는 일할 (D37)
-  roundingOverride?: { unit: 1 | 1000; position: 'month' | 'row' | 'cell' }; // 금액 반올림(절사). 없으면 프리셋 · 셀별 (D38)
+  roundingOverride?: { unit: 1 | 1000; position: 'month' | 'row' | 'cell' }; // 금액 반올림(절사). 없으면 프리셋 · 셀별, 새 과제는 천 원 · 구간 행별 (D38)
   costMethod?: 'segment' | 'finalRate'; // 계상 표기 방식. 없으면 구간별 분리 (D39)
   finalRateAdjust?: Record<number, { target: number; personId: string }>; // 최종 참여율 끝자리 조정(키 = 연차)
 }

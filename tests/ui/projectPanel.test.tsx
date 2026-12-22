@@ -29,6 +29,11 @@ describe('월 중 계산 방식', () => {
   it('새 과제 기본값은 일할, 반월을 고르면 기관 관행 안내, 연차 기간에 날짜 입력', () => {
     render(<ProjectPanel projectId={NEW_PROJECT} />);
     expect((screen.getByLabelText('월 중 계산 방식') as HTMLSelectElement).value).toBe('daily');
+    // 새 과제 반올림 기본값: 천 원 · 구간 행별 (D38)
+    expect((screen.getByRole('checkbox', { name: /^프리셋 그대로/ }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('반올림 단위') as HTMLSelectElement).value).toBe('1000');
+    expect((screen.getByLabelText('반올림 위치') as HTMLSelectElement).value).toBe('row');
+    expect(screen.getByText("계획서·협약 표는 '천 원 · 구간 행별', 월 집행액은 '원 · 월별'")).toBeTruthy();
     fireEvent.change(screen.getByLabelText('월 중 계산 방식'), { target: { value: 'half' } });
     expect(screen.getByTestId('partial-note').textContent).toContain('고시 기준이 아닌 기관 관행 — 전문기관 지침 확인');
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 새 과제' } });
@@ -36,7 +41,7 @@ describe('월 중 계산 방식', () => {
     fireEvent.change(screen.getByLabelText('1차년도 종료월'), { target: { value: '2026-12-31' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 새 과제')!;
-    expect(saved).toMatchObject({ partialMonth: 'half', periods: [{ year: 1, start: '2026-07-16', end: '2026-12-31' }] });
+    expect(saved).toMatchObject({ partialMonth: 'half', roundingOverride: { unit: 1000, position: 'row' }, periods: [{ year: 1, start: '2026-07-16', end: '2026-12-31' }] });
   });
 });
 

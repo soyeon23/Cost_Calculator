@@ -282,3 +282,14 @@ describe('6. 비참여 인원 이름 변경 (E28: 공개 전 실존 인물과 �
     ]);
   });
 });
+
+describe('v4 → v5 변환 (D35)', () => {
+  it('기존 인력에 직접 현금을 지정한 배정(A028 한소율)은 현금-중앙행정기관 인정 + 재원 확인 필요 안내', () => {
+    expect(parsed.ok && parsed.migratedFrom).toBe(4);
+    expect(d.assignments.find((a) => a.id === 'A028')!.fundSource).toBe('cashMinistry');
+    const notes = (parsed.ok && parsed.notes) || [];
+    expect(notes.filter((n) => n.startsWith('재원 확인 필요'))).toEqual([expect.stringContaining('한소율')]);
+    // 현금은 이 1건뿐, 신규 인력(미지정)은 현금-신규채용
+    expect(d.assignments.filter((a) => a.fundSource === 'cashMinistry')).toHaveLength(1);
+  });
+});
