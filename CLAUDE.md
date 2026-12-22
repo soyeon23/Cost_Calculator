@@ -20,7 +20,7 @@
 - 엑셀 출력: SheetJS(xlsx 0.20.3, 공식 배포 파일 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz 를 설치 시점에만 받아 번들, package-lock에 주소·무결성 고정) — 브라우저에서 파일 생성. '엑셀 내려받기'를 누를 때만 같은 출처의 별도 파일로 불러옴(동적 import). 실행 중 외부 통신 없음. 엑셀 가져오기(D32)에서는 사용자가 고른 파일을 브라우저 안에서만 읽음
 - UI: Tailwind CSS, Pretendard(npm `pretendard` 로컬 번들, 동적 서브셋 — CDN 금지) + 시스템 폰트 대체, 숫자는 tabular-nums
 - 테스트: Vitest (계산 엔진 단위 테스트), 화면 테스트는 jsdom + Testing Library (개발용만, 빌드 결과물에 포함 안 됨), Playwright (주요 화면 E2E, 선택)
-- 배포: GitHub Pages (저장소 `rnd-labor-cost-calculator`, Vite `base: '/rnd-labor-cost-calculator/'`, `.github/workflows/deploy.yml`에서 테스트 통과 후에만 배포, D34)
+- 배포: GitHub Pages (저장소 `Cost_Calculator`, Vite `base: '/Cost_Calculator/'`, `.github/workflows/deploy.yml`에서 테스트 통과 후에만 배포, D34)
 - `index.html`에 CSP 메타 태그 적용: `default-src 'self'; connect-src 'self'` (외부 통신 차단)
   - 개발 서버(`npm run dev`)에서만 제거한다(`vite.config.ts`). React Fast Refresh 인라인 스크립트가 막히기 때문. CSP 동작 확인은 `npm run build` 후 `npm run preview`.
   - CSP가 eval을 막으므로 Zod는 `jitless` 설정(`src/zodConfig.ts`, `main.tsx`에서 가장 먼저 import).

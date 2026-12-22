@@ -5,7 +5,7 @@
 > **규정 수치는 사용 전에 해당 연도 지침으로 확인하세요.**
 > 참여율 상한(100%), 동시수행 과제 수(5), 책임자 과제 수(3), 천 원 미만 절사, 4대보험 추정 요율(10.5%) 등은 기본값입니다. 해당 연도 연구개발비 사용 기준과 전담기관 지침으로 확인한 뒤 써야 합니다.
 
-- 배포 주소: `(배포 후 입력)`
+- 배포 주소: https://soyeon23.github.io/Cost_Calculator/
 
 ## 해결하려는 문제
 
@@ -108,7 +108,7 @@ npm ci            # 의존성 설치 (SheetJS는 공식 배포 파일 주소·�
 npm run dev       # 개발 서버 (CSP는 개발 서버에서만 제거)
 npm run test      # 테스트
 npm run build     # 정적 파일 빌드 → dist/
-npm run preview   # 빌드 결과 확인: http://localhost:4173/rnd-labor-cost-calculator/
+npm run preview   # 빌드 결과 확인: http://localhost:4173/Cost_Calculator/
 ```
 
 - `master`에 push하면 GitHub Actions가 테스트 → 빌드 → GitHub Pages 배포를 실행합니다(`.github/workflows/deploy.yml`). 테스트가 실패하면 배포하지 않습니다.

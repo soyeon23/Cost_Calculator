@@ -19,8 +19,8 @@ function stripCspInDev(): Plugin {
 }
 
 export default defineConfig({
-  // GitHub Pages 프로젝트 페이지 경로 (https://<계정>.github.io/rnd-labor-cost-calculator/). npm run preview도 이 경로로 열린다
-  base: '/rnd-labor-cost-calculator/',
+  // GitHub Pages 프로젝트 페이지 경로 (https://soyeon23.github.io/Cost_Calculator/, 저장소 이름과 대소문자까지 같아야 함). npm run preview도 이 경로로 열린다
+  base: '/Cost_Calculator/',
   plugins: [react(), tailwindcss(), stripCspInDev()],
   build: {
     sourcemap: false,

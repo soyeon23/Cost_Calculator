@@ -520,11 +520,11 @@
 
 - **상태**: 확정 (원격 저장소 생성·push는 사용자 승인 후)
 - **결정**
-  - 저장소 이름 `rnd-labor-cost-calculator`, Vite `base: '/rnd-labor-cost-calculator/'`. `npm run preview`도 같은 경로로 열린다(`scripts/capture.mjs` 기본 주소도 같은 경로).
+  - 저장소 이름 `Cost_Calculator`(처음 정한 `rnd-…` 이름에서 사용자가 변경), Vite `base: '/Cost_Calculator/'`(대소문자 일치). 배포 주소 https://soyeon23.github.io/Cost_Calculator/. `npm run preview`도 같은 경로로 열린다(`scripts/capture.mjs` 기본 주소도 같은 경로).
   - `.github/workflows/deploy.yml`: `master`에 push(또는 수동 실행) → `npm ci` → `npm run test` → `npm run build` → Pages 배포. 배포 작업은 빌드 작업(테스트 포함)이 성공해야 실행된다(`needs: build`).
   - `npm ci`는 CI에서 package-lock에 고정된 주소·무결성으로만 설치한다(SheetJS 공식 배포 파일 포함). 실행 중 외부 통신 없음은 그대로(CSP).
   - base 경로 빌드를 preview에서 확인: CSP 적용(인라인 스크립트·data: 이미지 차단 확인), Pretendard 로컬 폰트, 양식 내려받기(파일 크기 일치), 엑셀 내려받기, 새로고침 후 데이터 유지, 4xx·외부 요청 없음.
-  - 공개 전 정리: 가상컴퍼니 비참여 인원 E28의 이름이 실존 인물과 같아 '유도경' → '유도경'으로 바꿨다(원본 JSON·예상값 엑셀·변환본·가져오기 엑셀, 셀 내용만). 금액·검증 결과는 그대로(테스트). 이전 커밋 이력에는 옛 이름이 남아 있다(이력 수정 안 함, 사용자 결정).
+  - 공개 전 정리: 가상컴퍼니 비참여 인원 E28의 이름이 실존 인물과 같아 '유도경'으로 바꿨다(원본 JSON·예상값 엑셀·변환본·가져오기 엑셀, 셀 내용만). 금액·검증 결과는 그대로(테스트). 과거 커밋 이력의 옛 이름도 바꾼다(사용자 결정, 원격 push는 `master`만).
   - 커밋 작성자 이메일은 그대로 둔다(사용자 결정).
   - LICENSE: MIT.
 - **대안**: `base: './'`(상대 경로) → 어느 경로에서나 동작하지만, 사용자가 저장소 이름에 맞춘 고정 경로를 선택.
