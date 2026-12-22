@@ -6,29 +6,30 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CostReport } from '../../engine/report';
 import { useApp } from '../../store';
 import { AssignmentPopover } from '../calculator/AssignmentPopover';
-import { buildGrid, type GridRow } from '../calculator/model';
+import { buildGrid, thisMonth, type GridRow } from '../calculator/model';
 import { navStore, scrollToElement, useNav } from '../nav';
 import { NEW_PROJECT } from '../panels/ProjectPanel';
 import { loadSample } from '../pages/SettingsPage';
 import { cx, fmtNum, getReport, inputCls } from '../util';
 import { AddPersonDialog } from './AddPersonDialog';
-import { isIdle, personStatus, rateSummary, reasonRank, summarize, type PersonStatus, type RateSummary } from './model';
+import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
+import { employmentStatus, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
 import { COLS, PersonRow, type PopoverRequest } from './PersonRow';
 
 type Mode = 'all' | 'check';
-interface Item {
+interface Item extends SortableItem {
   row: GridRow;
-  rate: RateSummary;
-  status: PersonStatus;
-  idle: boolean;
+  employment: EmploymentStatus;
 }
-const LEVEL_ORDER = { error: 0, warning: 1, none: 2 } as const;
 
 export function CalcPage() {
   const dataset = useApp((s) => s.dataset);
   const result = getReport(dataset);
   const highlight = useNav((s) => s.highlight);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<EmploymentStatus | undefined>();
+  const [projectFilter, setProjectFilter] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('problem');
   const [mode, setMode] = useState<Mode>('all');
   const [showIdle, setShowIdle] = useState(false);
   const [showAllNormal, setShowAllNormal] = useState(false);
@@ -52,9 +53,20 @@ export function CalcPage() {
   const grid = useMemo(() => (result.ok ? buildGrid(dataset, result.report) : undefined), [dataset, result]);
   const items = useMemo<Item[]>(() => {
     if (!result.ok || !grid) return [];
-    return grid.rows.map((row) => {
+    const ym = thisMonth();
+    return grid.rows.map((row, index) => {
       const rate = rateSummary(dataset, result.report, row.person.id);
-      return { row, rate, status: personStatus(dataset, result.report, row.person, rate), idle: isIdle(dataset, row.person.id) };
+      const status = personStatus(dataset, result.report, row.person, rate);
+      return {
+        row,
+        person: row.person,
+        rate,
+        status,
+        idle: isIdle(dataset, row.person.id),
+        employment: employmentStatus(dataset, row.person, ym),
+        reasonRank: status.reasons[0] ? reasonRank(status.reasons[0].code) : 0,
+        index,
+      };
     });
   }, [dataset, result, grid]);
   if (!result.ok || !grid) return <p className="text-red-700">계산 오류: {result.ok ? '' : result.message}</p>;
@@ -65,17 +77,19 @@ export function CalcPage() {
   const problems = participants.filter((x) => x.status.level);
   const idleCount = items.length - participants.length;
   const q = query.trim();
-  const lv = (x: Item) => LEVEL_ORDER[x.status.level ?? 'none'];
-  // 검색 중에는 배정 없음·정상도 모두 보여준다
+  // 검색·상태·과제로 거르는 중에는 배정 없음·정상도 모두 보여준다
+  const filtering = q !== '' || statusFilter !== undefined || projectFilter !== '';
   const pool = items
-    .filter((x) => !q || x.row.person.name.includes(q))
-    .filter((x) => q || showIdle || !x.idle || pinned.has(x.row.person.id) || participants.length === 0)
+    .filter((x) => matchesQuery(dataset, x.person, x.status, x.employment, q))
+    .filter((x) => !statusFilter || x.employment === statusFilter)
+    .filter((x) => !projectFilter || inProject(dataset, x.person.id, projectFilter))
+    .filter((x) => filtering || showIdle || !x.idle || pinned.has(x.row.person.id) || participants.length === 0)
     .filter((x) => mode === 'all' || x.status.level);
-  // 배정 없음(내부·외부 모두 없음)은 맨 아래, 그 위는 오류 → 경고 → 정상, 같은 수준은 가장 심각한 사유 순 → 등록 순
-  const rr = (x: Item) => (x.status.reasons[0] ? reasonRank(x.status.reasons[0].code) : 0);
-  const sorted = [...pool].sort((a, b) => Number(a.idle) - Number(b.idle) || lv(a) - lv(b) || rr(a) - rr(b));
+  // 배정 없음(내부·외부 모두 없음)은 맨 아래. 문제 우선: 오류 → 경고 → 정상, 같은 수준은 가장 심각한 사유 순 → 등록 순
+  const sorted = sortItems(pool, sortKey, result.report);
   const normals = sorted.filter((x) => !x.status.level && !x.idle);
-  const collapseNormals = !q && !showAllNormal && normals.length > 1;
+  const collapseNormals = !filtering && sortKey === 'problem' && !showAllNormal && normals.length > 1;
+  const counts = employmentCounts(items.map((x) => x.employment));
   const visibleNormal = new Set(normals.filter((x, i) => i === 0 || pinned.has(x.row.person.id)).map((x) => x.row.person.id));
   const shown = sorted.filter((x) => x.status.level || x.idle || !collapseNormals || visibleNormal.has(x.row.person.id));
   const hiddenNormals = normals.length - normals.filter((x) => visibleNormal.has(x.row.person.id)).length;
@@ -137,9 +151,10 @@ export function CalcPage() {
               </span>
               <input
                 type="search"
-                aria-label="이름 검색"
-                placeholder="이름 검색"
-                className={cx(inputCls, 'h-9 w-56 rounded-full pl-9')}
+                aria-label="이름·직급·과제로 찾기"
+                placeholder="이름·직급·과제로 찾기"
+                title="이름 · 직급 · 과제명 · 과제번호 · 역할 · 재원 · 상태. 띄어 쓰면 모두 맞는 사람"
+                className={cx(inputCls, 'h-9 w-64 rounded-full pl-9')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -162,6 +177,27 @@ export function CalcPage() {
                 </button>
               ))}
             </div>
+            <label className="flex items-center gap-1 text-[13px] text-slate-600">
+              과제
+              <select aria-label="과제로 거르기" className={cx(inputCls, 'h-9 max-w-56')} value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
+                <option value="">전체</option>
+                {dataset.projects.map((pj) => (
+                  <option key={pj.id} value={pj.id}>
+                    {pj.name || pj.code || '(과제명 없음)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1 text-[13px] text-slate-600">
+              정렬
+              <select aria-label="정렬" className={cx(inputCls, 'h-9')} value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)}>
+                {(Object.keys(SORT_LABEL) as SortKey[]).map((k) => (
+                  <option key={k} value={k}>
+                    {SORT_LABEL[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <span className="ml-auto text-[13px] text-slate-500" data-testid="list-note">
               {idleCount > 0 && (
                 <>
@@ -171,8 +207,35 @@ export function CalcPage() {
                   {' · '}
                 </>
               )}
-              문제가 있는 사람이 맨 위
+              {sortKey === 'problem' ? '문제가 있는 사람이 맨 위' : `${SORT_LABEL[sortKey]} · 배정 없음은 맨 아래`}
             </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-1 text-[13px] text-slate-600" role="group" aria-label="상태별 인원 (이번 달 기준)" data-testid="status-counts">
+            <button
+              type="button"
+              aria-pressed={statusFilter === undefined}
+              className={cx('rounded px-1.5 py-0.5', statusFilter === undefined ? 'font-semibold text-brand-800' : 'hover:bg-sage-100')}
+              onClick={() => setStatusFilter(undefined)}
+            >
+              전체 {counts.total}명
+            </button>
+            {EMPLOYMENT_ORDER.map((s) => (
+              <span key={s} className="flex items-center">
+                <span aria-hidden className="text-slate-300">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={statusFilter === s}
+                  disabled={counts[s] === 0}
+                  className={cx('rounded px-1.5 py-0.5 disabled:text-slate-400', statusFilter === s ? 'bg-brand-100 font-semibold text-brand-800' : 'hover:bg-sage-100')}
+                  onClick={() => setStatusFilter(statusFilter === s ? undefined : s)}
+                >
+                  {s} {counts[s]}
+                </button>
+              </span>
+            ))}
+            <span className="ml-2 text-slate-500">이번 달 기준 · 누르면 그 상태만</span>
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-sage-200 bg-white">

@@ -7,6 +7,8 @@ import { computeReport } from '../../src/engine/report';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
+import { employmentStatus } from '../../src/ui/cards/model';
+import { thisMonth } from '../../src/ui/calculator/model';
 import { navStore } from '../../src/ui/nav';
 import { ResultsPage } from '../../src/ui/pages/ResultsPage';
 import { NEW_PROJECT } from '../../src/ui/panels/ProjectPanel';
@@ -146,8 +148,36 @@ describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
 
   it('검색 중에는 정상·배정 없음도 모두 보임', () => {
     sample();
-    fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: '윤인상' } });
+    fireEvent.change(screen.getByLabelText('이름·직급·과제로 찾기'), { target: { value: '윤인상' } });
     expect(rowIds()).toEqual([idOf('윤인상')]);
+  });
+
+  it('도구 줄: 과제로 거르기 · 상태별 인원(누르면 그 상태만) · 정렬 (C7~C9)', () => {
+    sample();
+    const d = current();
+    // 과제 검색: 과제명으로 찾으면 그 과제 배정이 있는 사람 모두
+    const pj = d.projects[0]!;
+    const inPj = d.persons.filter((p) => d.assignments.some((a) => a.personId === p.id && a.projectId === pj.id)).map((p) => p.id);
+    fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: pj.id } });
+    expect(new Set(rowIds())).toEqual(new Set(inPj));
+    fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: '' } });
+    // 상태별 인원
+    const counts = screen.getByTestId('status-counts');
+    expect(within(counts).getByRole('button', { name: `전체 ${d.persons.length}명` })).toBeTruthy();
+    // 상태는 오늘 기준이라 날짜에 따라 다름: 사람이 있는 상태를 하나 골라 확인
+    const btn = within(counts)
+      .getAllByRole('button')
+      .find((b) => !/^전체/.test(b.textContent!) && !(b as HTMLButtonElement).disabled)!;
+    const label = btn.textContent!.replace(/ \d+$/, '');
+    fireEvent.click(btn);
+    expect(new Set(rowIds())).toEqual(new Set(d.persons.filter((p) => employmentStatus(d, p, thisMonth()) === label).map((p) => p.id)));
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(counts).getByRole('button', { name: /^전체/ }));
+    // 이름순: 배정 없음은 맨 아래, 정상도 모두 보임
+    fireEvent.change(screen.getByLabelText('정렬'), { target: { value: 'name' } });
+    const names = rowIds().map((id) => d.persons.find((p) => p.id === id)!.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'ko')));
+    expect(screen.queryByText(/정상 \d+명 더 보기/)).toBeNull();
   });
 });
 
