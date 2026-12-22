@@ -245,3 +245,23 @@ describe('5. 앱 엑셀 인원별 시트 ↔ 예상계상표', () => {
     expect(personName.size).toBe(34);
   });
 });
+
+describe('6. 비참여 인원 이름 변경 (E28: 공개 전 실존 인물과 같은 이름을 바꿈, 2026-12-22)', () => {
+  const e28 = d.persons.find((p) => p.id === 'E28')!;
+  it('E28 = 유도경 (경영지원팀장), 예상값 엑셀 인력 시트와 같은 이름', () => {
+    expect([e28.name, e28.position]).toEqual(['유도경', '경영지원팀장']);
+    expect(sheet('인력').some((row) => row[0] === 'E28' && row[1] === '유도경')).toBe(true);
+  });
+  it('비참여라 금액·검증·계상 제외 어디에도 나오지 않음 (이름을 바꿔도 결과 불변)', () => {
+    expect(d.assignments.filter((a) => a.personId === 'E28')).toEqual([]);
+    expect(d.externalParticipations.filter((x) => x.personId === 'E28')).toEqual([]);
+    expect(r.cells.filter((c) => c.personId === 'E28')).toEqual([]);
+    expect(r.issues.filter((i) => i.personId === 'E28')).toEqual([]);
+    expect(r.excluded.filter((x) => x.personId === 'E28')).toEqual([]);
+  });
+  it('전체 결과 숫자는 이름 변경 전과 같음', () => {
+    expect([r.total.cash, r.total.inKind, r.total.total, r.cells.length, r.errorCount, r.warningCount, r.infoCount]).toEqual([
+      212_381_000, 2_027_310_000, 2_239_691_000, 93, 15, 19, 4,
+    ]);
+  });
+});

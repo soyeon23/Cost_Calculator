@@ -20,7 +20,7 @@
 - 엑셀 출력: SheetJS(xlsx 0.20.3, 공식 배포 파일 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz 를 설치 시점에만 받아 번들, package-lock에 주소·무결성 고정) — 브라우저에서 파일 생성. '엑셀 내려받기'를 누를 때만 같은 출처의 별도 파일로 불러옴(동적 import). 실행 중 외부 통신 없음. 엑셀 가져오기(D32)에서는 사용자가 고른 파일을 브라우저 안에서만 읽음
 - UI: Tailwind CSS, Pretendard(npm `pretendard` 로컬 번들, 동적 서브셋 — CDN 금지) + 시스템 폰트 대체, 숫자는 tabular-nums
 - 테스트: Vitest (계산 엔진 단위 테스트), 화면 테스트는 jsdom + Testing Library (개발용만, 빌드 결과물에 포함 안 됨), Playwright (주요 화면 E2E, 선택)
-- 배포: 정적 호스팅 (GitHub Pages / Cloudflare Pages / Vercel 중 택1)
+- 배포: GitHub Pages (저장소 `rnd-labor-cost-calculator`, Vite `base: '/rnd-labor-cost-calculator/'`, `.github/workflows/deploy.yml`에서 테스트 통과 후에만 배포, D34)
 - `index.html`에 CSP 메타 태그 적용: `default-src 'self'; connect-src 'self'` (외부 통신 차단)
   - 개발 서버(`npm run dev`)에서만 제거한다(`vite.config.ts`). React Fast Refresh 인라인 스크립트가 막히기 때문. CSP 동작 확인은 `npm run build` 후 `npm run preview`.
   - CSP가 eval을 막으므로 Zod는 `jitless` 설정(`src/zodConfig.ts`, `main.tsx`에서 가장 먼저 import).
@@ -267,7 +267,7 @@ interface ExternalParticipation {
 - **M4 입출력 (완료)**: JSON 백업/복원(Zod 검증, 이전 버전 자동 변환), 엑셀 내보내기. company.json 엑셀은 `node scripts/capture.mjs --data data/private/company.json --excel` (preview 서버 필요, `data/private/exports/`에 저장).
 - **M5 보류**: 단순화된 계산기에서 즉시 재계산으로 대체 (참여율을 바꾸면 총액·인원별 금액이 바로 바뀜, D30). 프리셋은 기본 프리셋 1개와 JSON 수정만 지원 (관리 화면 없음).
 - **M6 최종 검증 (완료)**: 가상컴퍼니 34명(`tests/verification/`)의 예상값 엑셀과 엔진 결과를 자동 비교 — 셀 93개 1원 단위, 과제·연차별 합계와 한도·현금 비율 판정, 검증 결과(코드·대상·월), 계상 제외 달, 앱 엑셀 인원별 합계가 모두 일치 (D31). 통과한 뒤에만 배포 진행.
-- **배포**(GitHub 원격 저장소, Pages): M6 통과 후 사용자가 요청할 때만 진행. 그 전에는 원격 저장소를 만들거나 push하지 않는다.
+- **배포**(GitHub 원격 저장소, Pages): M6 통과 후 사용자가 요청할 때만 진행. 그 전에는 원격 저장소를 만들거나 push하지 않는다. 준비(README·LICENSE·Actions·base 경로)는 완료, D34.
 
 ## 11. 테스트 필수 케이스
 - 연도 경계를 넘는 배정에서 연도별 단가 전환, 연중 급여 변경(예: 4월 인상) 시 변경월부터 단가 전환

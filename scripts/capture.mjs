@@ -7,7 +7,7 @@
 //   node scripts/capture.mjs --empty                          빈 화면 (과제 0개)
 //   node scripts/capture.mjs --projects-only data/private/company.json   빈 화면 (과제만, 연구원 0명)
 //   --excel 을 붙이면 상세 결과 › 계상표의 '엑셀 내려받기'를 눌러 data/private/exports/ 에 저장 (화면 캡처는 생략)
-// 옵션: --url http://localhost:4173  --out data/private/captures  --chrome "C:\...\chrome.exe"
+// 옵션: --url http://localhost:4173/rnd-labor-cost-calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,7 +28,7 @@ if (!sample && !empty && !dataFile) {
   console.error('사용법: node scripts/capture.mjs --sample | --data <JSON> | --empty | --projects-only <JSON>');
   process.exit(1);
 }
-const url = opt('url', 'http://localhost:4173');
+const url = opt('url', 'http://localhost:4173/rnd-labor-cost-calculator/');
 const out = resolve(opt('out', 'data/private/captures'));
 const chromePath =
   opt('chrome') ??
