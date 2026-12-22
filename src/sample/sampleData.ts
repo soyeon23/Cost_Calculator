@@ -109,6 +109,7 @@ const projects: Project[] = [
     announceDate: '2026-03-02', // 가상 공고일 (신규채용 인정 기간 판정용)
     code: 'EX-2026-A001',
     name: '예시 과제 A (가상 품질예측 AI)',
+    businessName: '예시 AI 기술개발 사업',
     agency: '가상산업기술진흥원',
     periods: [
       { year: 1, start: '2026-04', end: '2026-12' },
@@ -124,6 +125,7 @@ const projects: Project[] = [
     announceDate: '2026-06-01', // 가상 공고일 (신규채용 인정 기간 판정용)
     code: 'EX-2026-B002',
     name: '예시 과제 B (가상 저전력 센서)',
+    businessName: '예시 센서 기술개발 사업',
     agency: '예시연구재단',
     periods: [
       { year: 1, start: '2026-07', end: '2027-06' },
@@ -140,6 +142,7 @@ const projects: Project[] = [
     announceDate: '2026-12-01', // 가상 공고일 (신규채용 인정 기간 판정용)
     code: 'EX-2027-C003',
     name: '예시 과제 C (가상 데이터 플랫폼)',
+    businessName: '예시 데이터 바우처 사업',
     agency: '샘플기술평가원',
     periods: [{ year: 1, start: '2027-01', end: '2027-12' }],
     rulePresetId: DEFAULT_PRESET.id,
@@ -184,5 +187,5 @@ const externalParticipations: ExternalParticipation[] = [
 
 export function createSampleDataset(): Dataset {
   // 호출할 때마다 새 객체 (상태 공유 방지)
-  return structuredClone({ version: 6, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations, presets: [DEFAULT_PRESET] });
+  return structuredClone({ version: 6, company: { size: 'sme', specialistRegistered: false, name: '예시 주식회사' }, persons, projects, assignments, externalParticipations, presets: [DEFAULT_PRESET] });
 }

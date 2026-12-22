@@ -1,7 +1,17 @@
 {
-  "version": 2,
+  "version": 3,
   "guide": "1행 머리글(바꾸지 마세요) · 2행 입력 예시(가상, 그대로 두면 건너뜀) · 3행부터 입력 · * 필수",
   "sheets": [
+    {
+      "name": "회사",
+      "required": false,
+      "columns": [
+        { "key": "name", "header": "회사명", "type": "text", "note": "선택. 한 행만. 별지 제3호서식의 연구개발기관명·연구책임자 소속. 시트가 없거나 비우면 회사명 없음" },
+        { "key": "size", "header": "기업 유형", "type": "enum", "values": { "중소기업": "sme", "중견기업": "midsize", "대기업": "large" }, "default": "중소기업", "note": "중소기업 / 중견기업 / 대기업. 비우면 중소기업 (신규채용 현금 재원 판정)" },
+        { "key": "specialistRegistered", "header": "전문연구사업자 신고", "type": "yn", "default": "N", "note": "Y/N. 비우면 N (현금-전문연구사업자 재원)" }
+      ],
+      "example": ["가상주식회사", "중소기업", "N"]
+    },
     {
       "name": "인력",
       "required": true,
@@ -46,9 +56,10 @@
         { "key": "agency", "header": "전담기관", "type": "text", "note": "선택. 같은 과제번호의 행은 같은 값" },
         { "key": "cashRatioMin", "header": "현금 비율 최소(%)", "type": "percent", "note": "선택. 0~100, 소수 둘째 자리까지. 과제 전체 기간 기준" },
         { "key": "capTotal", "header": "전체 기간 한도", "type": "won", "note": "선택. 과제 전체 기간 인건비 한도(원)" },
-        { "key": "partialMonth", "header": "월중계산", "type": "enum", "values": { "일할": "daily", "반월": "half", "한 달": "full" }, "note": "선택. 월 중 시작·종료 달: 일할(일수÷그 달 일수) / 반월(0.5개월, 기관 관행 — 전문기관 지침 확인) / 한 달. 비우면 한 달" }
+        { "key": "partialMonth", "header": "월중계산", "type": "enum", "values": { "일할": "daily", "반월": "half", "한 달": "full" }, "note": "선택. 월 중 시작·종료 달: 일할(일수÷그 달 일수) / 반월(0.5개월, 기관 관행 — 전문기관 지침 확인) / 한 달. 비우면 한 달" },
+        { "key": "businessName", "header": "사업명", "type": "text", "note": "선택. 별지 제3호서식 머리 표의 사업명. 같은 과제번호의 행은 같은 값" }
       ],
-      "example": ["RS-0000-00000001", "가상 과제", "R&D", "Y", "1", "2026-04", "2026-12", "300,000,000", "가상 전담기관", "10", "", "일할"]
+      "example": ["RS-0000-00000001", "가상 과제", "R&D", "Y", "1", "2026-04", "2026-12", "300,000,000", "가상 전담기관", "10", "", "일할", "가상 사업"]
     },
     {
       "name": "배정",

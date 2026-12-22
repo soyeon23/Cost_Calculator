@@ -1,5 +1,10 @@
 {
   "version": 4,
+  "company": {
+    "size": "sme",
+    "specialistRegistered": false,
+    "name": "주식회사 가상컴퍼니"
+  },
   "persons": [
     {
       "id": "E01",
@@ -1421,7 +1426,8 @@
         "1": 381000000,
         "2": 254000000
       },
-      "cashRatioMin": 10
+      "cashRatioMin": 10,
+      "businessName": "가상 제조AI 기술개발 사업"
     },
     {
       "id": "P2",
@@ -1446,7 +1452,8 @@
       "laborCostCapByYear": {
         "1": 491000000
       },
-      "cashRatioMin": 30
+      "cashRatioMin": 30,
+      "businessName": "가상 자율제조 기술개발 사업"
     },
     {
       "id": "P3",
@@ -1471,7 +1478,8 @@
       "laborCostCapByYear": {
         "1": 172000000,
         "2": 342000000
-      }
+      },
+      "businessName": "가상 산업AI 경량화 기술개발 사업"
     },
     {
       "id": "P4",
@@ -1491,7 +1499,8 @@
       "laborCostCapByYear": {
         "1": 170000000
       },
-      "cashRatioMin": 40
+      "cashRatioMin": 40,
+      "businessName": "가상 산업안전 기술실증 사업"
     },
     {
       "id": "V1",
@@ -1510,7 +1519,8 @@
       "rulePresetId": "default",
       "laborCostCapByYear": {
         "1": 107000000
-      }
+      },
+      "businessName": "가상 AX 전환 바우처 사업"
     }
   ],
   "assignments": [

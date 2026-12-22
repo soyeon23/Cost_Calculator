@@ -4,7 +4,8 @@
 - 모두 **가상 데이터**입니다. '주식회사 가상컴퍼니'와 인물 34명, 과제 5개, 전담기관·외부 기관은 실존 인물·기관과 무관합니다.
 - `virtual_company_input_v2.json`: 원본 입력 (사용자 제공)
 - `가상컴퍼니_인건비_검증데이터_v2.xlsx`: 원본 입력과 **앱과 따로 계산한 예상값** (사용자 제공, 엑셀 수식)
-- `company.json`: 원본을 앱 형식(version 4)으로 바꾼 파일. `node scripts/convert-verification.mjs`로 만든다 (필드 이름 `people`→`persons`, `version: 4`·기본 프리셋 추가, `company` 제거. 값은 그대로).
+- `company.json`: 원본을 앱 형식(version 4)으로 바꾼 파일. `node scripts/convert-verification.mjs`로 만든다 (필드 이름 `people`→`persons`, `version: 4`·기본 프리셋 추가, 원본 `company` 대신 앱 회사 설정(중소기업 · 신고 안 함 · 회사명 '주식회사 가상컴퍼니'), 과제마다 가상 사업명 추가(별지 제3호서식 머리 표용, 실제 사업명 아님). 그 밖의 값은 그대로). 사업명·회사명은 금액·검증 결과에 영향 없음.
+- `company-import.xlsx`: `company.json`을 가져오기 양식에 채운 파일 (`node scripts/make-import-template.mjs --from tests/verification/company.json --out tests/verification/company-import.xlsx`, 회사 시트·사업명 열 포함). `companyImport.test.ts`가 JSON으로 불러온 결과와 같은지 확인.
 
 ## 예상값 계산 기준 (엑셀 '안내' 시트)
 - 연간총액 = 기본급 + 포함 항목, 월단가 = 연간총액 ÷ 12, 각 월에는 그 달까지 시작된 가장 최근 급여 이력.

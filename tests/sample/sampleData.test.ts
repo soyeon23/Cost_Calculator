@@ -95,3 +95,12 @@ describe('예시 데이터의 의도된 상황 (computeReport)', () => {
     }
   });
 });
+
+describe('예시 데이터: 회사명·사업명 (별지 제3호서식 머리 표)', () => {
+  it('가상 이름, 총액 470,868,000원 그대로', () => {
+    const d = createSampleDataset();
+    expect(d.company.name).toBe('예시 주식회사');
+    expect(d.projects.map((p) => p.businessName)).toEqual(['예시 AI 기술개발 사업', '예시 센서 기술개발 사업', '예시 데이터 바우처 사업']);
+    expect(computeReport(d).total).toEqual({ cash: 160_812_000, inKind: 310_056_000, total: 470_868_000 });
+  });
+});

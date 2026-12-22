@@ -79,6 +79,17 @@ describe('협약 비교 보기', () => {
     expect(screen.getByTestId('comparison-none')).toBeTruthy();
   });
 
+  it('회사명이 비어 있으면 "설정에서 회사명을 입력하세요" (인쇄 영역 밖), 있으면 없음', () => {
+    show(base());
+    const note = screen.getByTestId('company-name-missing');
+    expect(note.textContent).toContain('설정에서 회사명을 입력하세요');
+    expect(screen.getByTestId('form3').contains(note)).toBe(false);
+    cleanup();
+    show({ ...base(), company: { size: 'sme', specialistRegistered: false, name: '가상 주식회사' } });
+    expect(screen.queryByTestId('company-name-missing')).toBeNull();
+    expect(within(screen.getByTestId('form3')).getAllByText('가상 주식회사')).toHaveLength(1); // 기관명 (책임자 배정이 없어 소속은 빈칸)
+  });
+
   it('현금·협약 기준이 있는 과제가 없으면 안내', () => {
     const d = base();
     show({ ...d, assignments: d.assignments.map((x) => ({ ...x, fundSource: 'inKind' as const })) });

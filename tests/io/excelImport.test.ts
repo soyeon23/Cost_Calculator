@@ -52,7 +52,7 @@ const base = (): Rows => ({
 });
 
 describe('양식 파일', () => {
-  it('안내 + 시트 6개, 머리글·메모·예시가 양식 정의와 같음', () => {
+  it('안내 + 시트 7개(회사 추가), 머리글·메모·예시가 양식 정의와 같음', () => {
     const wb = XLSX.read(templateBytes(), { type: 'array' });
     expect(wb.SheetNames).toEqual(['안내', ...IMPORT_TEMPLATE.sheets.map((s) => s.name)]);
     for (const s of IMPORT_TEMPLATE.sheets) {
@@ -324,5 +324,47 @@ describe('기간: 일 단위(YYYY-MM-DD)와 월 중 계산 방식 (D37)', () => 
       { sheet: '배정', row: 3, col: '종료월', reason: '종료월(2026-05-10)이 시작월(2026-05-20)보다 앞섬' },
       { sheet: '배정', row: 4, col: '종료월', reason: "없는 날짜 ('2026-02-30')" },
     ]);
+  });
+});
+
+describe('회사 시트 · 사업명 (D43 보완)', () => {
+  it('회사명·기업 유형·전문연구사업자 신고, 과제 사업명', () => {
+    const rows = base();
+    rows['회사'] = [['가상 주식회사', '중견기업', 'Y']];
+    rows['과제'] = rows['과제']!.map((r, i) => [...r, null, i < 2 ? '가상 사업' : null]);
+    const r = run(rows);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.company).toEqual({ size: 'midsize', specialistRegistered: true, name: '가상 주식회사' });
+    expect(r.dataset.projects.map((p) => p.businessName)).toEqual(['가상 사업', undefined]);
+  });
+
+  it('회사 시트를 비우면 중소기업 · 신고 안 함 · 회사명 없음', () => {
+    const r = run(base());
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.company).toEqual({ size: 'sme', specialistRegistered: false });
+  });
+
+  it('회사 행이 둘 이상이면 오류, 같은 과제의 다른 사업명도 오류', () => {
+    const rows = base();
+    rows['회사'] = [['가상 주식회사', null, null], ['가상 둘', null, null]];
+    rows['과제'] = rows['과제']!.map((r, i) => [...r, null, i === 0 ? '가상 사업' : i === 1 ? '다른 사업' : null]);
+    expect(errorsOf(rows)).toEqual([
+      { sheet: '회사', row: 4, reason: '회사 정보는 한 행만 (3행)' },
+      { sheet: '과제', row: 4, col: '사업명', reason: '같은 과제번호의 첫 행(3행)과 값이 다름' },
+    ]);
+  });
+
+  it('이전 양식(회사 시트·사업명 열 없음)도 불러오고, 2행 예시는 그대로 건너뜀', () => {
+    const r = run(base(), (wb) => {
+      delete wb.Sheets['회사'];
+      wb.SheetNames = wb.SheetNames.filter((n) => n !== '회사');
+      const ws = wb.Sheets['과제']!;
+      const range = XLSX.utils.decode_range(ws['!ref']!);
+      for (let row = 0; row <= range.e.r; row++) delete ws[XLSX.utils.encode_cell({ r: row, c: 12 })];
+      ws['!ref'] = XLSX.utils.encode_range({ s: range.s, e: { r: range.e.r, c: 11 } });
+    });
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.company).toEqual({ size: 'sme', specialistRegistered: false });
+    expect(r.dataset.projects.map((p) => p.code)).toEqual(['RS-0000-00000101', 'RS-0000-00000102']);
   });
 });

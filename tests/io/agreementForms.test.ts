@@ -225,6 +225,14 @@ describe('엑셀: 협약 양식 시트', () => {
     expect(wb.Sheets['별지3_RS-0000-0001']!['!merges']![0]).toEqual({ s: { r: 2, c: 0 }, e: { r: 2, c: 9 } });
   });
 
+  it('회사명이 비어 있으면 제목 아래 안내, 있으면 없음', () => {
+    const d = changeA(save(before()));
+    const noName: Dataset = { ...d, company: { size: 'sme', specialistRegistered: false } };
+    const notice = '※ 설정에서 회사명을 입력하세요 (연구개발기관명·연구책임자 소속이 빈칸)';
+    expect(read(noName).rows('별지3_RS-0000-0001')[1]![0]).toBe(notice);
+    expect(read(d).rows('별지3_RS-0000-0001').flat()).not.toContain(notice);
+  });
+
   it('시트 이름: 금지 문자·31자·중복', () => {
     const used = new Set<string>();
     expect(uniqueSheetName('별지3_A/B:C', used)).toBe('별지3_A_B_C');

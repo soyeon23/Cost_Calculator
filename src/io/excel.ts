@@ -9,7 +9,7 @@ import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
 import { ISSUE_LABEL } from '../ui/util';
-import { buildComparison, buildForm3, FORM3_COLUMNS, FORM3_NOTES, FORM3_TITLE, hasCash, type CompareRow, type Comparison, type Form3, type Form3Row } from './agreementForms';
+import { buildComparison, buildForm3, COMPANY_NAME_MISSING, FORM3_COLUMNS, FORM3_NOTES, FORM3_TITLE, hasCash, type CompareRow, type Comparison, type Form3, type Form3Row } from './agreementForms';
 import { fileStamp } from './fileName';
 
 export type CellValue = string | number | null;
@@ -233,6 +233,7 @@ export function form3Sheet(r: CostReport, f: Form3, name: string): SheetData {
   };
   let i = rows.length;
   line([FORM3_TITLE], mg(i, 0, i, W - 1));
+  if (!f.orgName) line([`※ ${COMPANY_NAME_MISSING}`]);
   line([]);
   line(['1. 연구개발과제 현황']);
   labelValue('사업명', f.businessName);

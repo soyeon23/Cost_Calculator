@@ -44,6 +44,8 @@ const spanOf = (periods: readonly ProjectPeriod[]) => {
 // ───────── 별지 제3호서식 ─────────
 
 export const FORM3_TITLE = '영리기관의 현금 계상 인건비 관리 계획 및 현황';
+/** 회사명이 비어 있을 때 (연구개발기관명·연구책임자 소속이 빈칸) */
+export const COMPANY_NAME_MISSING = '설정에서 회사명을 입력하세요 (연구개발기관명·연구책임자 소속이 빈칸)';
 export const FORM3_COLUMNS = [
   { key: 'A', label: 'A. 중소·중견기업이 신규로 채용한 참여연구자에 대한 현금지급 인건비', source: 'cashNewHire' },
   { key: 'B', label: 'B. 전문연구사업자로 신고한 연구개발기관에 소속된 참여연구자에 대한 현금지급 인건비', source: 'cashSpecialist' },

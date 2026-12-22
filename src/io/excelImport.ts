@@ -7,6 +7,7 @@
 import type { WorkBook, WorkSheet } from 'xlsx';
 import type {
   Assignment,
+  CompanySettings,
   Dataset,
   EstimatedField,
   ExternalParticipation,
@@ -245,8 +246,8 @@ function readSheet(X: XLSXModule, ws: WorkSheet, sheet: SheetSpec, errors: Impor
   for (let r = 1; r <= range.e.r; r++) {
     const cells = sheet.columns.map((col) => cellOf(r, col));
     if (cells.every(isEmptyCell)) continue;
-    // 2행이 양식의 입력 예시와 같으면 건너뜀
-    if (r === 1 && sheet.columns.every((col, i) => text(cells[i]).replace(/,/g, '') === (sheet.example[i] ?? '').replace(/,/g, ''))) continue;
+    // 2행이 양식의 입력 예시와 같으면 건너뜀 (이전 양식에 없던 열은 비교하지 않음)
+    if (r === 1 && sheet.columns.every((col, i) => missing.includes(col) || text(cells[i]).replace(/,/g, '') === (sheet.example[i] ?? '').replace(/,/g, ''))) continue;
     const values: Record<string, unknown> = {};
     const blank = new Set(sheet.columns.filter((_, i) => isEmptyCell(cells[i])).map((c) => c.key));
     sheet.columns.forEach((col, i) => {
@@ -294,6 +295,16 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   }
   const get = (name: string) => rows.get(name) ?? [];
   const str = (v: unknown) => (v === undefined ? '' : String(v));
+
+  // 회사 (선택 시트, 한 행만)
+  const companyRows = get('회사');
+  for (const { row } of companyRows.slice(1)) errors.push({ sheet: '회사', row, reason: '회사 정보는 한 행만 (3행)' });
+  const cv = companyRows[0]?.values;
+  const company: CompanySettings = {
+    size: (cv?.size as CompanySettings['size'] | undefined) ?? 'sme',
+    specialistRegistered: (cv?.specialistRegistered as boolean | undefined) ?? false,
+    ...(cv && str(cv.name) ? { name: str(cv.name) } : {}),
+  };
 
   // 인력
   if (errors.length === 0 && get('인력').length === 0) errors.push({ sheet: '인력', reason: '입력된 인력이 없음 (3행부터 입력)' });
@@ -391,6 +402,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         ...(v.cashRatioMin !== undefined ? { cashRatioMin: v.cashRatioMin as number } : {}),
         ...(v.capTotal !== undefined ? { laborCostCap: v.capTotal as number } : {}),
         ...(v.partialMonth !== undefined ? { partialMonth: v.partialMonth as Project['partialMonth'] } : {}),
+        ...(str(v.businessName) ? { businessName: str(v.businessName) } : {}),
       };
       projects.push(p);
       projectByCode.set(code, p);
@@ -405,6 +417,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         ['cashRatioMin', '현금 비율 최소(%)', v.cashRatioMin, p.cashRatioMin],
         ['capTotal', '전체 기간 한도', v.capTotal, p.laborCostCap],
         ['partialMonth', '월중계산', v.partialMonth, p.partialMonth],
+        ['businessName', '사업명', str(v.businessName), p.businessName ?? ''],
       ];
       for (const [key, col, a, b] of same) {
         if (!blank.has(key) && a !== b) errors.push({ sheet: '과제', row, col, reason: `같은 과제번호의 첫 행(${firstRow.get(code)}행)과 값이 다름` });
@@ -499,7 +512,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
 
   if (errors.length) return { ok: false, errors: cap(errors) };
 
-  const dataset: Dataset = { version: 6, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
+  const dataset: Dataset = { version: 6, company, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
   // 마지막으로 백업 불러오기와 같은 검증(Zod + 참조)을 한 번 더
   const checked = parseBackupValue(dataset);
   if (!checked.ok) return { ok: false, errors: checked.errors.map((reason) => ({ sheet: '(전체)', reason })) };

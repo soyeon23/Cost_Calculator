@@ -45,6 +45,11 @@ describe('가상컴퍼니: 엑셀 가져오기 = JSON 불러오기', () => {
     expect(fromExcel.preview).toEqual({ persons: 34, projects: 5, assignments: 57, leaves: 2, externals: 3, salaryRecords: 65, noSalaryPersons: 0, estimatedPersons: 0 });
   });
 
+  it('회사명·사업명(가상)도 엑셀로 옮겨짐', () => {
+    expect(b.company).toEqual({ size: 'sme', specialistRegistered: false, name: '주식회사 가상컴퍼니' });
+    expect(b.projects.map((p) => p.businessName)).toEqual(['가상 제조AI 기술개발 사업', '가상 자율제조 기술개발 사업', '가상 산업AI 경량화 기술개발 사업', '가상 산업안전 기술실증 사업', '가상 AX 전환 바우처 사업']);
+  });
+
   it('데이터 내용이 같음 (id만 다름)', () => {
     expect(nb(b)).toEqual(na(a));
   });

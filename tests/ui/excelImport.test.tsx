@@ -122,7 +122,7 @@ describe('설정 › 엑셀 불러오기', () => {
     render(<SettingsPage />);
     fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [new File(['hello'], 'a.xlsx')] } });
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
-    expect(alert.textContent).toContain("가져오기 양식의 시트(인력, 급여, 과제, 배정, 휴직, 외부참여)가 없음. 설정의 '양식 내려받기'로 받은 파일에 입력해 주세요");
+    expect(alert.textContent).toContain("가져오기 양식의 시트(회사, 인력, 급여, 과제, 배정, 휴직, 외부참여)가 없음. 설정의 '양식 내려받기'로 받은 파일에 입력해 주세요");
   });
 });
 

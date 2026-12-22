@@ -3,7 +3,7 @@
  * 값은 엑셀과 같은 순수 함수(io/agreementForms.ts)에서. 인쇄는 브라우저 인쇄(PDF 저장 포함), .print-area만 출력.
  */
 import { useState } from 'react';
-import { buildComparison, buildForm3, FORM3_COLUMNS, FORM3_NOTES, FORM3_TITLE, hasCash, type Comparison, type Form3, type Form3Amounts } from '../../io/agreementForms';
+import { buildComparison, buildForm3, COMPANY_NAME_MISSING, FORM3_COLUMNS, FORM3_NOTES, FORM3_TITLE, hasCash, type Comparison, type Form3, type Form3Amounts } from '../../io/agreementForms';
 import { useApp } from '../../store';
 import { navStore } from '../nav';
 import { btn, cx, fmtNum, getReport, inputCls } from '../util';
@@ -80,6 +80,14 @@ function Form3View({ form }: { form: Form3 }) {
         </button>
         {!form.agreement && <span className="text-[13px] font-medium text-orange-800">협약 기준 미저장 · 원래계획 빈칸</span>}
       </div>
+      {!form.orgName && (
+        <p className="rounded border border-orange-300 bg-orange-50 px-3 py-1.5 text-[13px] text-orange-900" data-testid="company-name-missing">
+          {COMPANY_NAME_MISSING}{' '}
+          <button type="button" className="font-medium underline underline-offset-2" onClick={() => navStore.getState().setTab('settings')}>
+            설정으로
+          </button>
+        </p>
+      )}
       <div className="print-area form-sheet mx-auto w-[210mm] max-w-full space-y-3 bg-white p-[12mm] text-slate-900 shadow" data-testid="form3">
         <p className="text-[11px]">■ 국가연구개발사업 연구개발비 사용 기준 [별지 제3호서식]</p>
         <h3 className="text-center text-lg font-bold">{FORM3_TITLE}</h3>

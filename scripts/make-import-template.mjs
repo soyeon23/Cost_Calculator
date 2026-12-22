@@ -38,7 +38,9 @@ function fundSourceOf(a, p) {
 function rowsFrom(d) {
   const person = new Map(d.persons.map((p) => [p.id, p]));
   const project = new Map(d.projects.map((p) => [p.id, p]));
+  const company = d.company ?? { size: 'sme', specialistRegistered: false };
   return {
+    회사: d.company ? [[company.name ?? null, label('회사', 'size', company.size), yn(company.specialistRegistered)]] : [],
     인력: d.persons.map((p) => [p.name, p.position, p.hireDate, v(p.resignDate)]),
     급여: d.persons.flatMap((p) =>
       p.salaryHistory.map((s) => {
@@ -73,6 +75,7 @@ function rowsFrom(d) {
         v(p.cashRatioMin),
         v(p.laborCostCap),
         label('과제', 'partialMonth', p.partialMonth),
+        p.businessName || null,
       ]),
     ),
     배정: d.assignments.map((a) => [
@@ -104,7 +107,8 @@ const guide = [
   ['· 머리글 칸에 마우스를 올리면 입력 형식이 보입니다.'],
   [],
   ['시트', '내용'],
-  ['인력', '이름, 직급, 입사일, 퇴사일, 고용구분'],
+  ['회사', '회사명, 기업 유형, 전문연구사업자 신고 (한 행, 선택)'],
+  ['인력', '이름, 직급, 입사일, 퇴사일'],
   ['급여', '이름별 급여 이력 (적용 시작월마다 한 행, 비워도 됨)'],
   ['과제', '과제번호별 연차마다 한 행'],
   ['배정', '이름 × 과제번호 참여율'],
