@@ -117,7 +117,14 @@ function Form3View({ form }: { form: Form3 }) {
         <p className="text-sm font-semibold">
           2. 영리기관의 연구자 인건비 현금 계상 내역 <span className="font-normal">(단위: 천 원)</span>
         </p>
-        <table data-testid="form3-body">
+        <table data-testid="form3-body" className="table-fixed">
+          <colgroup>
+            <col className="w-[8%]" />
+            <col className="w-[8%]" />
+            {Array.from({ length: 8 }, (_, i) => (
+              <col key={i} className="w-[10.5%]" />
+            ))}
+          </colgroup>
           <thead>
             <tr>
               <th rowSpan={2} colSpan={2}>
@@ -143,12 +150,7 @@ function Form3View({ form }: { form: Form3 }) {
                     <th>계</th>
                   </>
                 )}
-                {r.kind === 'year' && (
-                  <>
-                    {!r.stage && <th />}
-                    <th>{r.label}</th>
-                  </>
-                )}
+                {r.kind === 'year' && (r.stage ? <th>{r.label}</th> : <th colSpan={2}>{r.label}</th>)}
                 {vals(r.original, r.changed)}
               </tr>
             ))}

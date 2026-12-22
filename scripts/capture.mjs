@@ -141,6 +141,15 @@ try {
     await shot('4-detail-heatmap');
     await click('설정');
     await shot('5-settings');
+    // 협약 비교(별지 제3호서식 A4 인쇄용 보기) → 과제 패널 → 목표 금액 맞추기 창 (D42·D43)
+    await click('상세 결과');
+    if (await click('협약 비교')) {
+      await shot('6-detail-agreement', true);
+      if (await click('과제 패널 › 협약 기준')) {
+        await sleep(300);
+        if (await ev(`(() => { const b = document.querySelector('button[aria-label="1차년도 목표 금액 맞추기"]'); b?.click(); return !!b; })()`)) await shot('7-goal-seek');
+      }
+    }
   }
   ws.close();
   }

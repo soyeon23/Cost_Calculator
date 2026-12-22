@@ -460,7 +460,6 @@ function YearAmounts({ project }: { project: Project }) {
             <th className="text-right font-normal">계상액</th>
             <th className="text-right font-normal">한도</th>
             <th className="text-right font-normal">연구수당 한도</th>
-            <th />
           </tr>
         </thead>
         <tbody>
@@ -475,20 +474,24 @@ function YearAmounts({ project }: { project: Project }) {
               <td className="text-right" data-testid={`allowance-${y.year}`}>
                 {fmtNum(y.allowance)}
               </td>
-              <td className="pl-2 text-right">
-                <button
-                  type="button"
-                  className="whitespace-nowrap text-xs text-brand-700 hover:underline"
-                  aria-label={`${y.year}차년도 목표 금액 맞추기`}
-                  onClick={() => navStore.getState().openGoalSeek({ projectId: project.id, projectYear: y.year })}
-                >
-                  목표 금액 맞추기
-                </button>
-              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      <div className="flex flex-wrap items-center gap-2 text-[13px]" data-testid="goal-seek-buttons">
+        <span className="text-slate-600">목표 금액 맞추기 (참여율 역산)</span>
+        {years.map((y) => (
+          <button
+            key={y.year}
+            type="button"
+            className="rounded-full border border-brand-300 px-2 py-0.5 text-brand-800 hover:bg-brand-50"
+            aria-label={`${y.year}차년도 목표 금액 맞추기`}
+            onClick={() => navStore.getState().openGoalSeek({ projectId: project.id, projectYear: y.year })}
+          >
+            {y.year}차년도
+          </button>
+        ))}
+      </div>
       <p className="text-xs text-slate-500">
         연구수당 한도 = 연차 인건비(현금 + 현물) × {Math.round(rate * 1000) / 10}% · 고시 제26조①: 수정인건비의 20% 이내(미지급 인건비가 있으면 제외) · 저장된 값 기준
       </p>
