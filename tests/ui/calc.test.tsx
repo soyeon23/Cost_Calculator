@@ -101,8 +101,8 @@ describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
     expect(expanded(rowIds()[1]!)).toBe(false);
     const more = screen.getByRole('button', { name: /^정상 \d+명 더 보기$/ });
     expect(more.textContent).toBe(`정상 ${current().persons.length - 2}명 더 보기`);
-    expect(screen.getByTestId(`status-${lee}`).textContent).toBe('참여율 초과 · 2027-01~03');
-    expect(screen.getByTestId(`hint-${lee}`).textContent).toBe('2027-01~03 두 과제 합계가 110%예요. 한 과제를 10%p 줄이거나 기간을 조정하세요.');
+    expect(screen.getByTestId(`status-${lee}`).textContent).toBe('참여율 초과 · 2027-01~2027-03');
+    expect(screen.getByTestId(`hint-${lee}`).textContent).toBe('2027-01~2027-03 두 과제 합계가 110%예요. 한 과제를 10%p 줄이거나 기간을 조정하세요.');
   });
 
   it('같은 수준 안에서는 가장 심각한 사유 순(참여율 초과 → 퇴사 후 …), 그다음 등록 순', () => {
@@ -241,11 +241,14 @@ describe('배정 지우기', () => {
     expect(current().assignments).toEqual([]);
   });
 
-  it('기본값이 아닌 배정은 기간 표시(…만 •), 지울 때 확인창', () => {
+  it('기본값이 아닌 배정은 이름표(줄임 없이), 설정 버튼, 지울 때 확인창', () => {
     load(base({ start: '2026-03', end: '2026-08', role: 'PI' }));
     render(<CalcPage />);
     fireEvent.click(screen.getByLabelText('가나다 펼치기'));
-    expect(screen.getByLabelText('가나다 과제 기간·역할·재원 (기본값 아님)').textContent).toBe('2026-03~08만 · 책임 •');
+    const tags = screen.getByLabelText('가나다 과제 기본값과 다른 항목');
+    expect([...tags.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['기간: 2026-03~2026-08', '역할: 연구책임자']);
+    expect(screen.getByLabelText('가나다 과제 배정 설정').textContent).toBe('설정');
+    expect(document.body.textContent).not.toMatch(/⋯|└|만 ·/);
     fireEvent.click(screen.getByLabelText('가나다 접기'));
     vi.mocked(window.confirm).mockReturnValue(false);
     const input = clear();

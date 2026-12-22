@@ -28,8 +28,8 @@ export function monthRanges(months: readonly YearMonth[]): { start: YearMonth; e
 
 /** 구간 표기: 같은 해면 '2027-01~03', 한 달이면 '2027-01', 해가 다르면 '2026-11~2027-02' */
 export function fmtRange(r: { start: YearMonth; end: YearMonth }): string {
-  if (r.start === r.end) return r.start;
-  return r.start.slice(0, 4) === r.end.slice(0, 4) ? `${r.start}~${r.end.slice(5)}` : `${r.start}~${r.end}`;
+  // 줄이지 않음 (단계 C): 2027-01~2027-06
+  return r.start === r.end ? r.start : `${r.start}~${r.end}`;
 }
 
 export const fmtRanges = (rs: readonly { start: YearMonth; end: YearMonth }[], max = 2) =>
@@ -201,13 +201,13 @@ function reasonFor(d: Dataset, r: CostReport, p: Person, s: RateSummary, code: I
       ? {
           code,
           level,
-          text: `책임자 과제 초과 ${max}/${limit} · ${range}`,
+          text: `책임자 과제 ${max}개 (상한 ${limit}개) · ${range}`,
           hint: `${range} 책임자 과제가 ${max}개예요(상한 ${limit}개). 책임자로 맡은 과제를 ${max - limit}개 줄이거나 기간을 조정하세요.`,
         }
       : {
           code,
           level,
-          text: `동시수행 과제 초과 ${max}/${limit} · ${range}`,
+          text: `동시수행 과제 ${max}개 (상한 ${limit}개) · ${range}`,
           hint: `${range} 동시수행 과제가 ${max}개예요(상한 ${limit}개, 외부 과제 포함). 과제를 ${max - limit}개 줄이거나 기간을 조정하세요.`,
         };
   }

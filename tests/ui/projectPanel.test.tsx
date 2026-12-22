@@ -22,6 +22,7 @@ describe('월 중 계산 방식', () => {
   it('이전 과제(값 없음)는 한 달로 표시, 건드리지 않고 저장하면 값 없음 그대로', () => {
     render(<ProjectPanel projectId="old" />);
     expect((screen.getByLabelText('월 중 계산 방식') as HTMLSelectElement).value).toBe('full');
+    expect(screen.queryByTestId('project-tags')).toBeNull(); // 이전 과제: 이름표 없음
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(appStore.getState().dataset.projects[0]).not.toHaveProperty('partialMonth');
   });
@@ -29,6 +30,8 @@ describe('월 중 계산 방식', () => {
   it('새 과제 기본값은 일할, 반월을 고르면 기관 관행 안내, 연차 기간에 날짜 입력', () => {
     render(<ProjectPanel projectId={NEW_PROJECT} />);
     expect((screen.getByLabelText('월 중 계산 방식') as HTMLSelectElement).value).toBe('daily');
+    // 새 과제의 기본 이름표 (D38)
+    expect([...screen.getByTestId('project-tags').querySelectorAll('span span')].map((e) => e.textContent)).toEqual(['월 중 계산: 일할', '반올림: 천 원 · 구간 행별']);
     // 새 과제 반올림 기본값: 천 원 · 구간 행별 (D38)
     expect((screen.getByRole('checkbox', { name: /^프리셋 그대로/ }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText('반올림 단위') as HTMLSelectElement).value).toBe('1000');

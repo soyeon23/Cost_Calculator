@@ -3,8 +3,9 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Assignment, Dataset, Person, Project } from '../../domain/types';
 import type { CostReport } from '../../engine/report';
 import { useApp } from '../../store';
-import { FUND_SOURCE_LABEL } from '../../engine/suggest';
-import { isDefaultAssignment, issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
+import { issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
+import { assignmentTags, personTags } from '../calculator/tags';
+import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
 import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, personProjectTotal, type PersonStatus, type RateSummary } from './model';
@@ -124,6 +125,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
             </button>
           </span>
         </div>
+        <TagList tags={personTags(p)} label={`${p.name} 퇴사·휴직`} onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })} />
         {adding && (
           <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
             <span className="text-slate-500">배정할 과제</span>
@@ -199,7 +201,6 @@ function ProjectLine(props: {
   const { person: p, project: pj } = props;
   const ref = useRef<HTMLDivElement>(null);
   const amount = personProjectTotal(props.r, p.id, pj.id);
-  const span = projectSpan(pj);
   const rows: (Assignment | undefined)[] = props.assignments.length > 0 ? props.assignments : [undefined];
   const open = (initialRate?: number) => ref.current && props.onPopover(ref.current.getBoundingClientRect(), initialRate);
   const level = props.issues.some((i) => i.level === 'error') ? 'error' : props.issues.some((i) => i.level === 'warning') ? 'warning' : undefined;
@@ -207,42 +208,30 @@ function ProjectLine(props: {
   return (
     <div ref={ref} id={`block-${p.id}-${pj.id}`} className="scroll-mt-24 py-1" title={props.issues.length ? issueTitle(props.issues) : undefined}>
       {rows.map((a, k) => {
-        // 기본값 = 과제 전체 기간 · 참여 · 현물. 그 밖이면 다른 값만 적어 보여 줌
-        const custom = !!a && (!isDefaultAssignment(a, pj) || a.fundSource !== 'inKind');
-        const note = a
-          ? [
-              a.start !== span?.start || a.end !== span?.end ? `${fmtRange(a)}만` : '',
-              a.role === 'PI' ? '책임' : '',
-              a.fundSource !== 'inKind' ? FUND_SOURCE_LABEL[a.fundSource] : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          : '';
+        // 기본값 = 과제 전체 기간 · 참여연구원 · 현물. 다른 항목만 이름표로 (단계 C)
+        const tags = a ? assignmentTags(a, pj) : [];
+        const custom = tags.length > 0;
         return (
           <div key={a?.id ?? 'new'} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-1">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cx('truncate', k > 0 && 'text-slate-400')}>{k === 0 ? pj.name || '(과제명 없음)' : '└'}</span>
-              {custom ? (
+              <span className={cx('truncate', k > 0 && 'text-[13px] text-slate-500')}>{k === 0 ? pj.name || '(과제명 없음)' : `기간 ${k + 1}`}</span>
+              {custom && (
+                <span className="flex shrink-0 flex-wrap gap-1" aria-label={`${p.name} ${pj.name} 기본값과 다른 항목`}>
+                  {tags.map((t) => (
+                    <TagChip key={t.label} tag={t} onClick={() => open()} />
+                  ))}
+                </span>
+              )}
+              {a && (
                 <button
                   type="button"
-                  className="shrink-0 text-[13px] text-slate-600 underline decoration-dotted underline-offset-2 hover:text-brand-700"
-                  title="기간·역할·재원 수정"
-                  aria-label={`${p.name} ${pj.name} 기간·역할·재원 (기본값 아님)`}
+                  className="shrink-0 text-[13px] text-slate-500 hover:text-brand-700 hover:underline"
+                  title="참여 기간·역할·재원 수정, 기간 나누기"
+                  aria-label={`${p.name} ${pj.name} 배정 설정`}
                   onMouseDown={(e) => e.nativeEvent.stopPropagation()}
                   onClick={() => open()}
                 >
-                  {note} •
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="shrink-0 text-[13px] text-slate-400 hover:text-brand-700"
-                  title="기간·역할·재원 수정 · 배정 나누기"
-                  aria-label={`${p.name} ${pj.name} 배정 상세`}
-                  onMouseDown={(e) => e.nativeEvent.stopPropagation()}
-                  onClick={() => open()}
-                >
-                  ⋯
+                  설정
                 </button>
               )}
               {k === 0 && props.excludedMonths > 0 && (

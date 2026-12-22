@@ -4,6 +4,9 @@ import type { CostMethod, NewHireUntilMode, PartialMonthMode, Person, Project, P
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
+import { resolvePreset } from '../../rules';
+import { projectTags } from '../calculator/tags';
+import { TagList } from '../components/Tag';
 import { useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
@@ -83,6 +86,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const presets = useApp((s) => s.dataset.presets);
   const assignments = useApp((s) => s.dataset.assignments);
   const allPersons = useApp((s) => s.dataset.persons);
+  const preset = resolvePreset(presets, props.initial.rulePresetId);
   const upsertProject = useApp((s) => s.upsertProject);
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const deleteProject = useApp((s) => s.deleteProject);
@@ -180,6 +184,11 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </div>
       }
     >
+      {projectTags(p, allPersons).length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-500" data-testid="project-tags">
+          기본값과 다른 계산 방식 <TagList tags={projectTags(p, allPersons)} />
+        </div>
+      )}
       <Section title="과제 정보">
         <div className="grid grid-cols-2 gap-2">
           <Field label="과제명" className="col-span-2">
@@ -211,7 +220,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           </Field>
           <label className="col-span-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={p.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />
-            3책5공 산입 (해제 시 과제 수에서 제외, 참여율 합계에는 포함 · 해당 여부는 지침 확인)
+            3책5공(동시수행 과제 {preset.maxConcurrentProjects}개 · 책임자 과제 {preset.maxPIProjects}개) 산입 (해제 시 과제 수에서 제외, 참여율 합계에는 포함 · 해당 여부는 지침 확인)
           </label>
           <Field label="현금 최소 비율 (%, 선택)">
             <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />

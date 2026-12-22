@@ -130,9 +130,9 @@ describe('계산기: 급여 미입력 = 참여율 점검 전용', () => {
     const two = d.persons.find((p) => p.name === '가상두리')!.id;
     const one = d.persons.find((p) => p.name === '가상하나')!.id;
     expect(screen.getByTestId('rate-only-note').textContent).toContain('급여 미입력: 참여율 점검 전용 · 1명은 급여가 없어 인건비 0원');
-    // 가상두리: 60 + 50 = 110% (2026-03~05) → 참여율 초과 오류는 그대로, 급여 없음은 사유에 없음
-    expect(screen.getByTestId(`status-${two}`).textContent).toBe('참여율 초과 · 2026-03~05');
-    expect(screen.getByTestId(`status-${two}`).getAttribute('title')).toBe('오류 · 참여율 초과 · 2026-03~05\n급여 미입력 · 참여율 점검 전용');
+    // 가상두리: 60 + 50 = 110% (2026-03~2026-05) → 참여율 초과 오류는 그대로, 급여 없음은 사유에 없음
+    expect(screen.getByTestId(`status-${two}`).textContent).toBe('참여율 초과 · 2026-03~2026-05');
+    expect(screen.getByTestId(`status-${two}`).getAttribute('title')).toBe('오류 · 참여율 초과 · 2026-03~2026-05\n급여 미입력 · 참여율 점검 전용');
     expect(screen.getByTestId(`person-total-${two}`).textContent).toBe('0');
     expect(screen.getByTestId(`max-rate-${two}`).textContent).toBe('110%');
     // 엔진은 그대로: 급여 없음 오류가 있음

@@ -34,11 +34,11 @@ const one = (over: Partial<Dataset> & { personExtra?: object } = {}) => {
 describe('표기', () => {
   it('연속 달 구간, 같은 해 / 해 넘김', () => {
     expect(monthRanges(['2027-02', '2026-12', '2027-01', '2027-04']).map(fmtRange)).toEqual(['2026-12~2027-02', '2027-04']);
-    expect(fmtRange({ start: '2027-01', end: '2027-06' })).toBe('2027-01~06');
+    expect(fmtRange({ start: '2027-01', end: '2027-06' })).toBe('2027-01~2027-06');
   });
   it('숫자 뒤 조사: 는/은, 로/으로', () => {
-    expect(eunNeun('2027-07~12')).toBe('2027-07~12는');
-    expect(eunNeun('2027-01~06')).toBe('2027-01~06은');
+    expect(eunNeun('2027-07~2027-12')).toBe('2027-07~2027-12는');
+    expect(eunNeun('2027-01~2027-06')).toBe('2027-01~2027-06은');
     expect(eunNeun('2027-10')).toBe('2027-10은');
     expect(euroRo('2027-06')).toBe('2027-06으로');
     expect(euroRo('2027-12')).toBe('2027-12로');
@@ -61,8 +61,8 @@ describe('상태 한 문장 + 고칠 방법', () => {
   it('참여율 초과: 기간 + 합계 + 넘은 %p', () => {
     const s = statusOf(one({ assignments: [asg('1', 'a', 40), asg('2', 'b', 40), asg('3', 'c', 25, { start: '2026-03', end: '2026-08' })] }), 'p');
     expect(s.level).toBe('error');
-    expect(s.text).toBe('참여율 초과 · 2026-03~08');
-    expect(s.reasons[0]!.hint).toBe('2026-03~08 세 과제 합계가 105%예요. 한 과제를 5%p 줄이거나 기간을 조정하세요.');
+    expect(s.text).toBe('참여율 초과 · 2026-03~2026-08');
+    expect(s.reasons[0]!.hint).toBe('2026-03~2026-08 세 과제 합계가 105%예요. 한 과제를 5%p 줄이거나 기간을 조정하세요.');
   });
 
   it('참여율 초과(외부 과제 포함)', () => {
@@ -73,29 +73,29 @@ describe('상태 한 문장 + 고칠 방법', () => {
       }),
       'p',
     );
-    expect(s.text).toBe('참여율 초과(외부 과제 포함) · 2026-07~09');
-    expect(s.reasons[0]!.hint).toBe('2026-07~09 두 과제(외부 과제 1개 포함) 합계가 110%예요. 한 과제를 10%p 줄이거나 기간을 조정하세요.');
+    expect(s.text).toBe('참여율 초과(외부 과제 포함) · 2026-07~2026-09');
+    expect(s.reasons[0]!.hint).toBe('2026-07~2026-09 두 과제(외부 과제 1개 포함) 합계가 110%예요. 한 과제를 10%p 줄이거나 기간을 조정하세요.');
   });
 
   it('퇴사 후 배정: 사람 기준 개월 수, 고칠 종료월', () => {
     const s = statusOf(one({ personExtra: { resignDate: '2026-06-30' }, assignments: [asg('1', 'a', 30), asg('2', 'b', 30)] }), 'p');
     expect(s.text).toBe('퇴사 후 배정 6개월 (계상 제외)'); // 배정 2건 × 6개월이어도 6개월
-    expect(s.reasons[0]!.hint).toBe('2026-07~12는 퇴사(2026-06-30) 후라 계상에서 빠졌어요. 배정 종료월을 2026-06으로 바꾸세요.');
+    expect(s.reasons[0]!.hint).toBe('2026-07~2026-12는 퇴사(2026-06-30) 후라 계상에서 빠졌어요. 배정 종료월을 2026-06으로 바꾸세요.');
   });
 
   it('휴직 중 배정', () => {
     const s = statusOf(one({ personExtra: { leaves: [{ start: '2026-02', end: '2026-07', type: '육아휴직' }] }, assignments: [asg('1', 'a', 30), asg('2', 'b', 30)] }), 'p');
     expect(s.text).toBe('휴직 중 배정 6개월 (계상 제외)');
-    expect(s.reasons[0]!.hint).toBe('2026-02~07은 육아휴직(2026-02~07) 기간이라 계상에서 빠졌어요. 배정 기간을 휴직 전후로 나누세요.');
+    expect(s.reasons[0]!.hint).toBe('2026-02~2026-07은 육아휴직(2026-02~2026-07) 기간이라 계상에서 빠졌어요. 배정 기간을 휴직 전후로 나누세요.');
   });
 
   it('입사 전·과제 기간 밖·급여 없음', () => {
     expect(statusOf(one({ personExtra: { hireDate: '2026-03-02' }, assignments: [asg('1', 'a', 30)] }), 'p').reasons[0]!.hint).toBe(
-      '2026-01~02는 입사(2026-03-02) 전이라 계상에서 빠졌어요. 배정 시작월을 2026-03으로 바꾸세요.',
+      '2026-01~2026-02는 입사(2026-03-02) 전이라 계상에서 빠졌어요. 배정 시작월을 2026-03으로 바꾸세요.',
     );
     const out = statusOf(one({ projects: [pj('a', '과제 A', '2026-01', '2026-10')], assignments: [asg('1', 'a', 30)] }), 'p');
     expect(out.text).toBe('과제 기간 밖 배정 2개월 (계상 제외)');
-    expect(out.reasons[0]!.hint).toBe("2026-11~12는 '과제 A' 과제 기간 밖이라 계상에서 빠졌어요. 배정 기간을 과제 기간 안으로 맞추세요.");
+    expect(out.reasons[0]!.hint).toBe("2026-11~2026-12는 '과제 A' 과제 기간 밖이라 계상에서 빠졌어요. 배정 기간을 과제 기간 안으로 맞추세요.");
     const ns = statusOf(
       dataset({
         persons: [person({ id: 'p', name: '가', salaryByYear: { 2026: salary(36_000_000) } })],
@@ -116,15 +116,15 @@ describe('상태 한 문장 + 고칠 방법', () => {
     const s = statusOf(d, 'p');
     expect(s.level).toBe('error');
     expect(s.text).toBe('퇴사 후 배정 2개월 (계상 제외) 외 1건');
-    expect(s.reasons[1]).toMatchObject({ level: 'warning', text: '책임자 과제 초과 4/3 · 2026-04~09' });
-    expect(s.reasons[1]!.hint).toBe('2026-04~09 책임자 과제가 4개예요(상한 3개). 책임자로 맡은 과제를 1개 줄이거나 기간을 조정하세요.');
-    expect(s.title).toBe('오류 · 퇴사 후 배정 2개월 (계상 제외)\n경고 · 책임자 과제 초과 4/3 · 2026-04~09');
+    expect(s.reasons[1]).toMatchObject({ level: 'warning', text: '책임자 과제 4개 (상한 3개) · 2026-04~2026-09' });
+    expect(s.reasons[1]!.hint).toBe('2026-04~2026-09 책임자 과제가 4개예요(상한 3개). 책임자로 맡은 과제를 1개 줄이거나 기간을 조정하세요.');
+    expect(s.title).toBe('오류 · 퇴사 후 배정 2개월 (계상 제외)\n경고 · 책임자 과제 4개 (상한 3개) · 2026-04~2026-09');
   });
 
   it('동시수행만 있으면 경고 수준', () => {
     const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
     const s = statusOf(one({ projects: ids.map((x) => pj(x)), assignments: ids.map((x, i) => asg(String(i), x, 10)) }), 'p');
-    expect(s).toMatchObject({ level: 'warning', text: '동시수행 과제 초과 6/5 · 2026-01~12' });
+    expect(s).toMatchObject({ level: 'warning', text: '동시수행 과제 6개 (상한 5개) · 2026-01~2026-12' });
   });
 
   it('정상', () => {
