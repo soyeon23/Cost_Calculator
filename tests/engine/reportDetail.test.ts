@@ -45,6 +45,59 @@ describe('계상 제외 달 (excluded)', () => {
   });
 });
 
+describe('계상 제외 사유가 겹칠 때 순서 (D31 확정: 입사 전 → 퇴사 후 → 휴직 → 과제 기간 밖 → 급여 없음)', () => {
+  // 대상 달 2026-06 한 달짜리 배정. 각 조건은 2026-06을 그 사유에 해당하게 만든다.
+  const ORDER = ['BEFORE_HIRE', 'AFTER_RESIGN', 'ON_LEAVE', 'OUT_OF_PERIOD', 'NO_SALARY'] as const;
+  type Reason = (typeof ORDER)[number];
+
+  function caseData(reasons: readonly Reason[]) {
+    const has = (r: Reason) => reasons.includes(r);
+    const p = person({
+      id: 'p',
+      // 입사 전과 퇴사 후가 함께면 입사 2026-07, 퇴사 2026-05 (현실에 없지만 엔진 순서 확인용)
+      hireDate: has('BEFORE_HIRE') ? '2026-07-01' : '2020-01-01',
+      ...(has('AFTER_RESIGN') ? { resignDate: '2026-05-31' } : {}),
+      leaves: has('ON_LEAVE') ? [{ start: '2026-05', end: '2026-07', type: '육아휴직' as const }] : [],
+      salaryHistory: [{ effectiveFrom: has('NO_SALARY') ? '2026-07' : '2020-01', components: salary(12_000_000) }],
+    });
+    const pj = project({
+      id: 'pj',
+      periods: [has('OUT_OF_PERIOD') ? { year: 1, start: '2026-07', end: '2026-12' } : { year: 1, start: '2026-01', end: '2026-12' }],
+    });
+    return dataset({
+      persons: [p],
+      projects: [pj],
+      assignments: [assignment({ id: 'a', personId: 'p', projectId: 'pj', start: '2026-06', end: '2026-06' })],
+    });
+  }
+
+  // 사유 2개 이상인 모든 조합 (5개 중 2~5개 = 26가지)
+  const combos: Reason[][] = [];
+  for (let mask = 1; mask < 1 << ORDER.length; mask++) {
+    const set = ORDER.filter((_, i) => mask & (1 << i));
+    if (set.length >= 2) combos.push(set);
+  }
+
+  it('조합 수', () => {
+    expect(combos).toHaveLength(26);
+  });
+
+  it.each(combos.map((c) => [c.join(' + '), c, c[0]] as const))('%s → %s 중 앞선 사유', (_label, reasons, expected) => {
+    const data = caseData(reasons);
+    const ex = computeExcludedMonths(data);
+    expect(ex.map((e) => [e.month, e.reason])).toEqual([['2026-06', expected]]);
+    // 계상되지 않음, 보고서도 같은 사유
+    expect(computeCostLines(data)).toEqual([]);
+    expect(computeReport(data).excluded.map((e) => e.reason)).toEqual([expected]);
+  });
+
+  it('사유 하나씩만 있을 때도 그 사유 (조건 설정 확인)', () => {
+    for (const r of ORDER) {
+      expect(computeExcludedMonths(caseData([r])).map((e) => e.reason)).toEqual([r]);
+    }
+  });
+});
+
 describe('인력·월별 참여율 합계 (personMonths)', () => {
   const data = dataset({
     persons: [person({ id: 'p1', salaryByYear: { 2026: salary(12_000_000) } })],
