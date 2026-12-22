@@ -2,6 +2,9 @@ import type { Dataset, IssueCode } from '../domain/types';
 import type { ExcludeReason } from '../engine/cost';
 import { computeReport, type CostReport } from '../engine/report';
 
+export const todayDate = (now = new Date()) =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
 export const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 export const fmtNum = (n: number) => n.toLocaleString('ko-KR');
 
@@ -25,6 +28,10 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   ZERO_RATE: '참여율 0% 배정',
   SALARY_STALE: '급여 갱신 누락',
   ESTIMATED_INPUT: '추정값 확인 필요',
+  ANNOUNCE_DATE_MISSING: '공고일 미입력',
+  NEW_HIRE_OUT_OF_WINDOW: '신규채용 인정 기간 밖',
+  SPECIALIST_NOT_REGISTERED: '전문연구사업자 미신고',
+  UNASSIGNED_RECENT_HIRE: '입사 후 미배정',
 };
 
 export const EXCLUDE_LABEL: Record<ExcludeReason, string> = {
@@ -44,7 +51,8 @@ export function getReport(dataset: Dataset): ReportResult {
   let r = cache.get(dataset);
   if (!r) {
     try {
-      r = { ok: true, report: computeReport(dataset) };
+      // 기준일(오늘): 입사 3개월 이내 미배정 안내(UNASSIGNED_RECENT_HIRE)에만 쓰임
+      r = { ok: true, report: computeReport(dataset, { asOf: todayDate() }) };
     } catch (e) {
       r = { ok: false, message: e instanceof Error ? e.message : String(e) };
     }

@@ -294,9 +294,30 @@ export function summarize(d: Dataset, r: CostReport): Summary {
 
 // ───────── 기타 ─────────
 
-/** 비참여: 내부 배정도 외부 참여 과제도 없는 인원 */
+/** 배정 없음: 내부 배정도 외부 참여 과제도 없는 인원 (목록에서 기본 숨김) */
 export const isIdle = (d: Dataset, personId: string) =>
   !d.assignments.some((a) => a.personId === personId) && !d.externalParticipations.some((x) => x.personId === personId);
+
+/**
+ * 재직·참여 상태 (기준월 하나에 1개, 겹치지 않음, D35). 앞의 것이 우선.
+ * - 퇴사: 퇴사월이 기준월보다 앞섬
+ * - 휴직: 기준월이 휴직 기간 안
+ * - 참여 중: 기준월에 내부 배정 또는 외부 참여 과제가 있음
+ * - 대기: 배정(외부 포함)은 있으나 기준월에는 없음
+ * - 미배정: 재직 중이고 배정이 0건
+ */
+export type EmploymentStatus = '참여 중' | '대기' | '미배정' | '휴직' | '퇴사';
+export function employmentStatus(d: Dataset, p: Person, ym: YearMonth): EmploymentStatus {
+  const resign = p.resignDate ? dateToYm(p.resignDate) : undefined;
+  if (resign && compareYm(resign, ym) < 0) return '퇴사';
+  if (p.leaves.some((l) => compareYm(l.start, ym) <= 0 && compareYm(ym, l.end) <= 0)) return '휴직';
+  const spans = [
+    ...d.assignments.filter((a) => a.personId === p.id),
+    ...d.externalParticipations.filter((x) => x.personId === p.id),
+  ];
+  if (spans.some((s) => compareYm(s.start.slice(0, 7), ym) <= 0 && compareYm(ym, s.end.slice(0, 7)) <= 0)) return '참여 중';
+  return spans.length > 0 ? '대기' : '미배정';
+}
 
 /** 계상 제외 달 (배정별) */
 export function excludedByAssignment(r: CostReport): Map<string, ExcludedMonth[]> {

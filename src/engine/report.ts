@@ -17,7 +17,7 @@ import {
   type PersonReport,
   type ProjectReport,
 } from './aggregate';
-import { computePersonMonthRates, validate, type PersonMonthRate } from './validate';
+import { computePersonMonthRates, validate, type PersonMonthRate, type ValidateOptions } from './validate';
 
 export interface CostReport {
   /** 검증 오류가 0건일 때만 true */
@@ -38,10 +38,10 @@ export interface CostReport {
   personMonths: PersonMonthRate[];
 }
 
-export function computeReport(data: Dataset): CostReport {
+export function computeReport(data: Dataset, options: ValidateOptions = {}): CostReport {
   const lines = computeCostLines(data);
   const cells = computeCells(data, lines);
-  const issues = validate(data, cells, lines);
+  const issues = validate(data, cells, lines, options);
   const errorCount = issues.filter((i) => i.level === 'error').length;
   return {
     isComplete: errorCount === 0,

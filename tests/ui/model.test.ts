@@ -4,11 +4,13 @@ import { createSampleDataset } from '../../src/sample/sampleData';
 import {
   buildGrid,
   createQuickPerson,
-  defaultAssignment,
   defaultHireYm,
+  draftAssignment,
   isDefaultAssignment,
   normalizeDateInput,
   parseRate,
+  quickEnds,
+  quickStarts,
   setLatestBaseSalary,
 } from '../../src/ui/calculator/model';
 import { dataset, person, project, salary } from '../engine/fixtures';
@@ -30,7 +32,8 @@ describe('빠른 추가', () => {
   it('이름+기본급 → 입사일 기본값(확인 필요), 4대보험·퇴직급여충당금 추정, 포함 체크 켬', () => {
     const d = dataset({ projects: [project({ id: 'a', periods: [{ year: 1, start: '2026-04', end: '2027-03' }] })] });
     const p = createQuickPerson('p1', { name: ' 홍가상 ', baseSalary: 48_000_000 }, d, NOW);
-    expect(p).toMatchObject({ id: 'p1', name: '홍가상', position: '', hireDate: '2026-04-01', hireDateEstimated: true, hireType: 'existing', leaves: [] });
+    expect(p).toMatchObject({ id: 'p1', name: '홍가상', position: '', hireDate: '2026-04-01', hireDateEstimated: true, leaves: [] });
+    expect(p).not.toHaveProperty('hireType');
     expect(p.salaryHistory).toHaveLength(1);
     expect(p.salaryHistory[0]).toMatchObject({
       effectiveFrom: '2026-04',
@@ -68,21 +71,35 @@ describe('기본값 배정', () => {
     ],
   });
 
-  it('과제 전체 기간 · 참여 · 재원 자동', () => {
-    const a = defaultAssignment('a1', 'p1', pj, 30)!;
-    expect(a).toEqual({ id: 'a1', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-04', end: '2027-12', rate: 30 });
-    expect(isDefaultAssignment(a, pj)).toBe(true);
+  const sme = { size: 'sme' as const, specialistRegistered: false };
+
+  it('새 배정 초안: 참여 기간은 비움(짐작하지 않음), 재원은 제안값', () => {
+    const hired = person({ id: 'p1', hireDate: '2026-02-02' });
+    expect(draftAssignment('a1', hired, pj, sme)).toEqual({ id: 'a1', personId: 'p1', projectId: 'pj', role: 'member', start: '', end: '', rate: 0, fundSource: 'inKind' });
+    expect(draftAssignment('a1', hired, { ...pj, announceDate: '2026-03-02' }, sme).fundSource).toBe('cashNewHire');
+    expect(draftAssignment('a1', hired, { ...pj, announceDate: '2026-03-02' }, { ...sme, size: 'large' }).fundSource).toBe('inKind');
   });
 
-  it('기간·역할·재원 중 하나라도 다르면 기본값 아님', () => {
-    const a = defaultAssignment('a1', 'p1', pj, 30)!;
+  it('빠른 선택: [과제 시작부터] [입사월부터] [이번 달부터] / [과제 종료까지] [퇴사월까지]', () => {
+    const p = person({ id: 'p1', hireDate: '2025-12-22', resignDate: '2027-06-30' });
+    expect(quickStarts(p, pj, NOW)).toEqual([
+      { label: '과제 시작부터', value: '2026-04' },
+      { label: '입사월부터', value: '2025-12' },
+      { label: '이번 달부터', value: '2026-12' },
+    ]);
+    expect(quickEnds(p, pj)).toEqual([
+      { label: '과제 종료까지', value: '2027-12' },
+      { label: '퇴사월까지', value: '2027-06' },
+    ]);
+    expect(quickEnds(person({ id: 'x' }), pj)).toEqual([{ label: '과제 종료까지', value: '2027-12' }]);
+  });
+
+  it('과제 전체 기간 · 참여 역할이면 과제 기간을 따라가는 배정 (재원은 보지 않음)', () => {
+    const a = { id: 'a1', personId: 'p1', projectId: 'pj', role: 'member' as const, start: '2026-04', end: '2027-12', rate: 30, fundSource: 'inKind' as const };
+    expect(isDefaultAssignment(a, pj)).toBe(true);
+    expect(isDefaultAssignment({ ...a, fundSource: 'cashNewHire' }, pj)).toBe(true);
     expect(isDefaultAssignment({ ...a, start: '2026-05' }, pj)).toBe(false);
     expect(isDefaultAssignment({ ...a, role: 'PI' }, pj)).toBe(false);
-    expect(isDefaultAssignment({ ...a, fundType: 'inKind' }, pj)).toBe(false);
-  });
-
-  it('연차가 없는 과제는 배정 불가', () => {
-    expect(defaultAssignment('a', 'p', project({ id: 'x', periods: [] }), 10)).toBeUndefined();
   });
 });
 

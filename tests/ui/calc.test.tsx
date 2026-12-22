@@ -75,7 +75,7 @@ describe('요약 3칸과 목록 금액 = 엔진 값 (전체 기간)', () => {
       dataset({
         persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
         projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e9 } })],
-        assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 50 }],
+        assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 50, fundSource: 'inKind' }],
       }),
     );
     render(<CalcPage />);
@@ -108,7 +108,7 @@ describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
   it('같은 수준 안에서는 가장 심각한 사유 순(참여율 초과 → 퇴사 후 …), 그다음 등록 순', () => {
     const pj = project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e12 } });
     const pj2 = project({ id: 'pj2', name: '과제2', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], laborCostCapByYear: { 1: 1e12 } });
-    const a = (id: string, personId: string, projectId: string, rate: number) => ({ id, personId, projectId, role: 'member' as const, start: '2026-01', end: '2026-12', rate });
+    const a = (id: string, personId: string, projectId: string, rate: number) => ({ id, personId, projectId, role: 'member' as const, start: '2026-01', end: '2026-12', rate, fundSource: 'inKind' as const });
     load(
       dataset({
         persons: [
@@ -144,7 +144,7 @@ describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
     expect(expanded(id)).toBe(false);
   });
 
-  it('검색 중에는 정상·비참여도 모두 보임', () => {
+  it('검색 중에는 정상·배정 없음도 모두 보임', () => {
     sample();
     fireEvent.change(screen.getByLabelText('이름 검색'), { target: { value: '윤인상' } });
     expect(rowIds()).toEqual([idOf('윤인상')]);
@@ -164,24 +164,26 @@ describe('막대: 상한을 넘었을 때만 빨강, 상한 세로선', () => {
   });
 });
 
-describe('비참여 인원', () => {
+describe('배정 없는 인원', () => {
   const data = () =>
     dataset({
       persons: ['p1', 'p2', 'p3'].map((id, i) => person({ id, name: `사람${i + 1}`, salaryByYear: { 2026: salary(36_000_000) } })),
       projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
-      assignments: [{ id: 'a', personId: 'p2', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30 }],
+      assignments: [{ id: 'a', personId: 'p2', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30, fundSource: 'inKind' }],
     });
 
   it('기본 숨김, 누르면 맨 아래 표시', () => {
     load(data());
     render(<CalcPage />);
     expect(rowIds()).toEqual(['p2']);
-    expect(screen.getByTestId('list-note').textContent).toBe('비참여 2명은 숨김 · 문제가 있는 사람이 맨 위');
-    fireEvent.click(screen.getByRole('button', { name: '비참여 2명은 숨김' }));
+    expect(screen.getByTestId('list-note').textContent).toBe('배정 없음 2명은 숨김 · 문제가 있는 사람이 맨 위');
+    fireEvent.click(screen.getByRole('button', { name: '배정 없음 2명은 숨김' }));
     expect(rowIds()).toEqual(['p2', 'p1', 'p3']);
+    // 재직 중·배정 0건 = 미배정 (배정이 있는 사람은 상태 표시 없음 = 참여 중 또는 대기)
+    expect(screen.getByTestId('employment-p1').textContent).toBe('미배정');
   });
 
-  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, 배정 추가 → 기본값 배정', () => {
+  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, 숫자를 넣으면 배정 입력 팝오버 (기간을 정해야 저장)', () => {
     load(data());
     render(<CalcPage />);
     act(() => navStore.getState().setAddPerson(true));
@@ -196,8 +198,23 @@ describe('비참여 인원', () => {
     fireEvent.click(within(row).getByRole('button', { name: '+ 과제 배정' }));
     fireEvent.click(within(row).getByRole('button', { name: '과제' }));
     expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 0%는 저장 안 함
-    fireEvent.change(within(row).getByLabelText('홍가상 과제 참여율'), { target: { value: '20' } });
-    expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20 }]);
+    const input = within(row).getByLabelText('홍가상 과제 참여율');
+    fireEvent.change(input, { target: { value: '20' } });
+    fireEvent.blur(input);
+    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 기간을 짐작해 바로 저장하지 않음
+    const pop = screen.getByRole('dialog', { name: '홍가상 × 과제 배정' });
+    expect((within(pop).getByLabelText('참여율') as HTMLInputElement).value).toBe('20');
+    // 기간 없이 적용 → 오류, 저장 안 함
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    expect(within(pop).getByText('참여 시작월을 정하세요')).toBeTruthy();
+    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]);
+    fireEvent.click(within(pop).getByRole('button', { name: /^과제 시작부터/ }));
+    fireEvent.click(within(pop).getByRole('button', { name: /^과제 종료까지/ }));
+    // 공고일 없는 과제: 재원 제안은 현물 + 판정 불가 안내
+    expect((within(pop).getByLabelText('재원') as HTMLSelectElement).value).toBe('inKind');
+    expect(within(pop).getByTestId('fund-note').textContent).toContain('공고일 미입력: 신규채용 판정 불가');
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20, fundSource: 'inKind' }]);
   });
 });
 
@@ -206,7 +223,7 @@ describe('배정 지우기', () => {
     dataset({
       persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
       projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
-      assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30, ...a }],
+      assignments: [{ id: 'a', personId: 'p1', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30, fundSource: 'inKind', ...a }],
     });
   const clear = () => {
     fireEvent.click(screen.getByLabelText('가나다 펼치기'));

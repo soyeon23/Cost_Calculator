@@ -1,11 +1,12 @@
 /** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
 import { useState } from 'react';
-import type { Project, ProjectPeriod, ProjectType } from '../../domain/types';
+import type { NewHireUntilMode, Project, ProjectPeriod, ProjectType } from '../../domain/types';
+import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { isYearMonth, ymToIndex } from '../../domain/yearMonth';
 import { useApp } from '../../store';
-import { ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
-import { addMonths, isDefaultAssignment, projectSpan, thisMonth } from '../calculator/model';
+import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
+import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
 import { navStore } from '../nav';
 import { btn, cx, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
@@ -25,7 +26,13 @@ const FIELD_LABELS: Record<string, string> = {
   laborCostCap: '전체 기간 한도',
   cashRatioMin: '현금 최소 비율',
   projectType: '과제 유형',
+  announceDate: '공고일',
+  newHireFrom: '신규채용 인정 시작',
+  newHireUntil: '신규채용 인정 끝',
 };
+
+const UNTIL_LABEL: Record<NewHireUntilMode, string> = { projectEnd: '과제 종료일', year1End: '1차년도 종료일', custom: '직접 입력' };
+const dateOrUndef = (v: string | undefined, kind: 'start' | 'end') => (v && v.trim() ? normalizeDateInput(v, kind) : undefined);
 
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { rnd: 'R&D', voucher: '바우처', other: '기타' };
 
@@ -115,6 +122,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
+      ...optionalDates(p),
     };
     const result = projectSchema.safeParse(candidate);
     if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
@@ -251,6 +259,72 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           <li>기간을 바꾸면 기본값 배정(과제 전체 기간)도 새 기간을 따라감 · 기간을 직접 정한 배정은 그대로</li>
         </ul>
       </Section>
+
+      <Section title="추가 설정 · 신규채용 인정 기간">
+        <NewHireFields p={{ ...p, periods: rows.map(({ year, start, end }) => ({ year, start, end })) }} set={set} />
+      </Section>
     </SidePanel>
+  );
+}
+
+/** 저장할 공고일·신규채용 인정 기간 (빈 값은 저장하지 않음) */
+function optionalDates(p: Project): Partial<Project> {
+  const announceDate = dateOrUndef(p.announceDate, 'start');
+  const newHireFrom = dateOrUndef(p.newHireFrom, 'start');
+  const mode = p.newHireUntilMode && p.newHireUntilMode !== 'projectEnd' ? p.newHireUntilMode : undefined;
+  const newHireUntil = mode === 'custom' ? dateOrUndef(p.newHireUntil, 'end') : undefined;
+  return {
+    ...(announceDate ? { announceDate } : {}),
+    ...(newHireFrom ? { newHireFrom } : {}),
+    ...(mode ? { newHireUntilMode: mode } : {}),
+    ...(newHireUntil ? { newHireUntil } : {}),
+  };
+}
+
+/** 공고일 · 신규채용 인정 시작(기본 공고일 6개월 전) · 끝(과제 종료일 / 1차년도 종료일 / 직접 입력) */
+function NewHireFields(props: { p: Project; set: (patch: Partial<Project>) => void }) {
+  const { p, set } = props;
+  const mode = p.newHireUntilMode ?? 'projectEnd';
+  // 미리보기: 형식이 맞는 날짜만 (입력 중인 값은 무시)
+  const ok = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const d = optionalDates(p);
+  const w = newHireWindow({ ...p, announceDate: ok(d.announceDate), newHireFrom: ok(d.newHireFrom), newHireUntil: ok(d.newHireUntil) });
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="공고일" hint="YYYY-MM-DD">
+          <DateTextInput ariaLabel="공고일" placeholder="미입력" value={p.announceDate ?? ''} onChange={(v) => set({ announceDate: v || undefined })} />
+        </Field>
+        <Field label="신규채용 인정 시작" hint="비우면 공고일 6개월 전">
+          <DateTextInput ariaLabel="신규채용 인정 시작" placeholder="기본값" value={p.newHireFrom ?? ''} onChange={(v) => set({ newHireFrom: v || undefined })} />
+        </Field>
+        <Field label="신규채용 인정 끝" className="col-span-2">
+          <span className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="신규채용 인정 끝"
+              className={inputCls}
+              value={mode}
+              onChange={(e) => set({ newHireUntilMode: e.target.value as NewHireUntilMode })}
+            >
+              {(Object.keys(UNTIL_LABEL) as NewHireUntilMode[]).map((k) => (
+                <option key={k} value={k}>
+                  {UNTIL_LABEL[k]}
+                </option>
+              ))}
+            </select>
+            {mode === 'custom' && (
+              <DateTextInput ariaLabel="신규채용 인정 끝 날짜" value={p.newHireUntil ?? ''} onChange={(v) => set({ newHireUntil: v || undefined })} />
+            )}
+          </span>
+        </Field>
+      </div>
+      <p className="text-[13px] text-slate-600" data-testid="new-hire-window">
+        {w ? `인정 기간: ${w.from} ~ ${w.until ?? '?'}` : '공고일 미입력: 신규채용 판정 불가 (재원 제안은 현물)'}
+      </p>
+      <ul className="list-disc pl-4 text-xs text-slate-500">
+        <li>인정 기간 안에 입사한 인원의 배정에 '현금-신규채용'을 제안 (중소·중견기업, 확정은 배정에서)</li>
+        <li>{NEW_HIRE_NOTICE}</li>
+      </ul>
+    </div>
   );
 }

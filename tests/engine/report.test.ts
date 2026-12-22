@@ -11,13 +11,13 @@ describe('반올림 단위 — 인원 × 연차 × 현금/현물 셀에서 1회'
     // 각 1,999원 → 천 원 절사 시 현금 1,000 / 현물 1,000. 합계를 따로 절사했다면 3,000원
     const data = dataset({
       persons: [
-        person({ id: 'e', hireType: 'existing', salaryByYear: { 2026: salary(23_988) } }),
-        person({ id: 'n', hireType: 'new', salaryByYear: { 2026: salary(23_988) } }),
+        person({ id: 'e', salaryByYear: { 2026: salary(23_988) } }),
+        person({ id: 'n', salaryByYear: { 2026: salary(23_988) } }),
       ],
       projects: [project({ id: 'pj' })],
       assignments: [
         assignment({ personId: 'e', projectId: 'pj', start: '2026-01', end: '2026-01' }),
-        assignment({ personId: 'n', projectId: 'pj', start: '2026-01', end: '2026-01' }),
+        assignment({ personId: 'n', projectId: 'pj', start: '2026-01', end: '2026-01', fundSource: 'cashNewHire' }),
       ],
     });
     const r = computeReport(data);
@@ -65,8 +65,8 @@ describe('반올림 단위 — 인원 × 연차 × 현금/현물 셀에서 1회'
       persons: [person({ id: 'p1', salaryByYear: { 2026: salary(23_988) } })],
       projects: [project({ id: 'pj' })],
       assignments: [
-        assignment({ personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-01', rate: 50, fundType: 'cash' }),
-        assignment({ personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-01', rate: 50, fundType: 'inKind' }),
+        assignment({ personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-01', rate: 50, fundSource: 'cashMinistry' }),
+        assignment({ personId: 'p1', projectId: 'pj', start: '2026-01', end: '2026-01', rate: 50, fundSource: 'inKind' }),
       ],
     });
     // 각 999.5원 → 절사 0원
@@ -102,7 +102,6 @@ function randomDataset(seed: number): Dataset {
   const persons: Person[] = Array.from({ length: 6 }, (_, i) =>
     person({
       id: `p${i}`,
-      hireType: r() < 0.5 ? 'existing' : 'new',
       hireDate: '2020-01-01',
       salaryByYear: {
         2026: salary(int(20_000_000, 90_000_000), { bonus: int(0, 5_000_000), allowances: int(0, 999_999) }),
@@ -136,7 +135,7 @@ function randomDataset(seed: number): Dataset {
       start: toYm(s),
       end: toYm(e),
       rate: int(1, 5000) / 100,
-      ...(fund < 0.3 ? { fundType: 'cash' as const } : fund < 0.6 ? { fundType: 'inKind' as const } : {}),
+      fundSource: fund < 0.2 ? 'cashNewHire' : fund < 0.3 ? 'cashSpecialist' : fund < 0.4 ? 'cashMinistry' : 'inKind',
     });
   });
 
@@ -233,7 +232,8 @@ describe('info 수준 (CAP_NOT_SET)', () => {
   it('info는 isComplete·경고 수에 영향 없이 infoCount로만 집계', () => {
     const data = dataset({
       persons: [person({ id: 'p1', salaryByYear: { 2026: salary(12_000_000) } })],
-      projects: [project({ id: 'pj', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
+      // 공고일을 넣어 공고일 미입력 안내(ANNOUNCE_DATE_MISSING)와 섞이지 않게 함
+      projects: [project({ id: 'pj', announceDate: '2025-12-01', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })],
       assignments: [assignment({ personId: 'p1', projectId: 'pj' })],
     });
     const r = computeReport(data);

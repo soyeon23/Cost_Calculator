@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Assignment, Dataset } from '../../src/domain/types';
 import { computeReport } from '../../src/engine/report';
 import { createSampleDataset } from '../../src/sample/sampleData';
-import { barGeometry, eunNeun, euroRo, fmtRange, monthRanges, personStatus, rateSummary, summarize } from '../../src/ui/cards/model';
+import { barGeometry, employmentStatus, eunNeun, euroRo, fmtRange, monthRanges, personStatus, rateSummary, summarize } from '../../src/ui/cards/model';
 import { dataset, person, project, salary } from '../engine/fixtures';
 
 const statusOf = (d: Dataset, personId: string) => {
@@ -19,6 +19,7 @@ const asg = (id: string, projectId: string, rate: number, extra: Partial<Assignm
   start: '2026-01',
   end: '2026-12',
   rate,
+  fundSource: 'inKind',
   ...extra,
 });
 const one = (over: Partial<Dataset> & { personExtra?: object } = {}) => {
@@ -141,5 +142,35 @@ describe('요약 3칸', () => {
     expect(s.errorPersons + s.warningPersons).toBe(people.size);
     expect(s.projects.map((p) => p.total)).toEqual([...r.projects.map((p) => p.total.total)].sort((a, b) => b - a));
     expect(s.projectWarnings).toBe(r.issues.filter((i) => !i.personId && i.level !== 'info').length);
+  });
+});
+
+describe('재직·참여 상태 (겹치지 않음: 퇴사 > 휴직 > 참여 중 > 대기 > 미배정)', () => {
+  const d = dataset({
+    persons: [
+      person({ id: 'on' }),
+      person({ id: 'wait' }),
+      person({ id: 'none' }),
+      person({ id: 'ext' }),
+      person({ id: 'leave', leaves: [{ start: '2026-06', end: '2026-08', type: '육아휴직' }] }),
+      person({ id: 'left', resignDate: '2026-05-31' }),
+    ],
+    projects: [pj('pj')],
+    assignments: [
+      { ...asg('a1', 'pj', 10), personId: 'on' },
+      { ...asg('a2', 'pj', 10, { start: '2026-09', end: '2026-12' }), personId: 'wait' },
+      { ...asg('a3', 'pj', 10), personId: 'leave' },
+      { ...asg('a4', 'pj', 10), personId: 'left' },
+    ],
+    externalParticipations: [{ id: 'x', personId: 'ext', title: '외부', organization: '', role: 'member', start: '2026-07', end: '2026-07', rate: 10 }],
+  });
+  const st = (id: string, ym = '2026-07') => employmentStatus(d, d.persons.find((p) => p.id === id)!, ym);
+  it('기준월 2026-07', () => {
+    expect(['on', 'wait', 'none', 'ext', 'leave', 'left'].map((id) => st(id))).toEqual(['참여 중', '대기', '미배정', '참여 중', '휴직', '퇴사']);
+  });
+  it('퇴사월 당월은 퇴사 아님, 휴직이 끝나면 참여 중', () => {
+    expect(st('left', '2026-05')).toBe('참여 중');
+    expect(st('leave', '2026-09')).toBe('참여 중');
+    expect(st('ext', '2026-08')).toBe('대기');
   });
 });

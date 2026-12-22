@@ -10,6 +10,7 @@
 import type {
   Assignment,
   Dataset,
+  FundSource,
   FundType,
   Person,
   Project,
@@ -111,8 +112,14 @@ export function applyRounding(raw: RawAmount, rule: RoundingRule): number {
   return Number(units * unit);
 }
 
-export function resolveFundType(assignment: Assignment, person: Person): FundType {
-  return assignment.fundType ?? (person.hireType === 'new' ? 'cash' : 'inKind');
+/** 재원 → 현금/현물 구분 */
+export function fundTypeOf(source: FundSource): FundType {
+  return source === 'inKind' ? 'inKind' : 'cash';
+}
+
+/** 배정의 현금/현물 구분 (재원은 배정마다 저장, D35) */
+export function resolveFundType(assignment: Assignment): FundType {
+  return fundTypeOf(assignment.fundSource);
 }
 
 export function findPeriod(project: Project, month: YearMonth): ProjectPeriod | undefined {
@@ -131,6 +138,7 @@ export interface CostLine {
   /** 과제 연차 */
   projectYear: number;
   fundType: FundType;
+  fundSource: FundSource;
   rateBp: number;
   raw: RawAmount;
 }
@@ -162,7 +170,8 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
     const person = persons.get(a.personId);
     const project = projects.get(a.projectId);
     if (!person || !project) continue;
-    const fundType = resolveFundType(a, person);
+    const fundType = resolveFundType(a);
+    const fundSource = a.fundSource;
     const rateBp = rateToBp(a.rate);
     const ids = { assignmentId: a.id, personId: person.id, projectId: project.id };
 
@@ -195,6 +204,7 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
           salaryFrom: salary.effectiveFrom,
           projectYear: period.year,
           fundType,
+          fundSource,
           rateBp,
           raw: BigInt(annualTotal(salary.components)) * BigInt(rateBp),
         },

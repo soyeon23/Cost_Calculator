@@ -178,13 +178,13 @@ describe('인건비 한도 (CAP_OVER) / 현금 비율 (CASH_RATIO)', () => {
   const base = (cap?: number, cashRatioMin?: number) =>
     dataset({
       persons: [
-        person({ id: 'e', hireType: 'existing', salaryByYear: { 2026: salary(12_000_000) } }),
-        person({ id: 'n', hireType: 'new', salaryByYear: { 2026: salary(12_000_000) } }),
+        person({ id: 'e', salaryByYear: { 2026: salary(12_000_000) } }),
+        person({ id: 'n', salaryByYear: { 2026: salary(12_000_000) } }),
       ],
       projects: [project({ id: 'pj', laborCostCap: cap, cashRatioMin })],
       assignments: [
         assignment({ personId: 'e', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 75 }),
-        assignment({ personId: 'n', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 25 }),
+        assignment({ personId: 'n', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 25, fundSource: 'cashNewHire' }),
       ],
     });
   // 합계 12,000,000 (현물 9,000,000 / 현금 3,000,000 → 현금 25%)

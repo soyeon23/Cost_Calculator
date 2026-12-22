@@ -216,12 +216,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           <Field label="퇴사일 (선택)" hint="퇴사월까지 계상 · YYYY-MM이면 말일">
             <DateTextInput ariaLabel="퇴사일" placeholder="재직 중" value={p.resignDate ?? ''} onChange={(v) => setP({ ...p, resignDate: v || undefined })} />
           </Field>
-          <Field label="구분" hint="재원 자동 기준" className="col-span-2">
-            <select className={inputCls} value={p.hireType} onChange={(e) => setP({ ...p, hireType: e.target.value as Person['hireType'] })}>
-              <option value="existing">기존 인력 (현물)</option>
-              <option value="new">신규 채용 (현금)</option>
-            </select>
-          </Field>
+          <p className="col-span-2 text-[13px] text-slate-500">재원(현물·현금)은 과제 배정마다 정함</p>
         </div>
       </Section>
 

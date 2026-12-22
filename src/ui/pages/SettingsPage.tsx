@@ -6,7 +6,9 @@ import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
 import { SaveStatus } from '../components/SaveStatus';
 import { navStore, useNav } from '../nav';
-import { btn, cx } from '../util';
+import { btn, cx, inputCls } from '../util';
+import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
+import type { CompanySize } from '../../domain/types';
 
 const ROUNDING_MODE = { floor: '절사', round: '반올림', ceil: '올림' } as const;
 const section = 'space-y-1.5 rounded-2xl border border-sage-200 bg-white p-4 shadow-sm';
@@ -79,6 +81,7 @@ export function SettingsPage() {
       lines: [
         `불러옴: ${file.name}`,
         ...(r.migratedFrom !== undefined ? [`이전 형식(version ${r.migratedFrom})을 최신 형식(version ${next.version})으로 변환`] : []),
+        ...(r.notes ?? []),
       ],
     });
   };
@@ -104,6 +107,8 @@ export function SettingsPage() {
             현재 상태: <SaveStatus />
           </div>
         </section>
+
+        <CompanySection />
 
         <section className={section}>
           <h3 className="font-medium">급여 표시</h3>
@@ -253,5 +258,44 @@ function AutoSaveOffDialog(props: { onCancel: () => void; onOff: (backup: boolea
         </div>
       </div>
     </div>
+  );
+}
+
+/** 회사 설정: 재원 제안(신규채용 현금·전문연구사업자)에 쓰임 (D35) */
+function CompanySection() {
+  const company = useApp((s) => s.dataset.company);
+  const setCompany = useApp((s) => s.setCompany);
+  return (
+    <section className={section} aria-label="회사">
+      <h3 className="font-medium">회사</h3>
+      <label className="flex items-center gap-2">
+        <span className="w-28 text-slate-600">기업 유형</span>
+        <select
+          aria-label="기업 유형"
+          className={inputCls}
+          value={company.size}
+          onChange={(e) => setCompany({ ...company, size: e.target.value as CompanySize })}
+        >
+          {(Object.keys(COMPANY_SIZE_LABEL) as CompanySize[]).map((k) => (
+            <option key={k} value={k}>
+              {COMPANY_SIZE_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={company.specialistRegistered}
+          onChange={(e) => setCompany({ ...company, specialistRegistered: e.target.checked })}
+        />
+        전문연구사업자 신고
+      </label>
+      <ul className="list-disc pl-5 text-xs text-slate-500">
+        <li>중소·중견기업: 신규채용 인정 기간 안에 입사한 인원의 배정에 '현금-신규채용' 제안 · 대기업은 제안 안 함</li>
+        <li>신고 시 모든 배정에서 '현금-전문연구사업자' 선택 가능 (기본은 현물) · {SPECIALIST_NOTICE}</li>
+        <li>{NEW_HIRE_NOTICE}</li>
+      </ul>
+    </section>
   );
 }

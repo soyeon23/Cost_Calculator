@@ -165,25 +165,24 @@ describe('반올림 — 집계 후 1회만 적용', () => {
 });
 
 describe('현금/현물 구분', () => {
-  it('fundType 미지정 시 hireType으로 결정, 지정 시 우선', () => {
-    const existing = person({ id: 'e', hireType: 'existing' });
-    const hired = person({ id: 'n', hireType: 'new' });
+  it('배정의 재원으로 현금/현물 결정 (현금 재원 3가지는 모두 현금)', () => {
     const a = assignment({ personId: 'e', projectId: 'pj' });
-    expect(resolveFundType(a, existing)).toBe('inKind');
-    expect(resolveFundType(a, hired)).toBe('cash');
-    expect(resolveFundType({ ...a, fundType: 'cash' }, existing)).toBe('cash');
+    expect(resolveFundType(a)).toBe('inKind');
+    expect(resolveFundType({ ...a, fundSource: 'cashNewHire' })).toBe('cash');
+    expect(resolveFundType({ ...a, fundSource: 'cashSpecialist' })).toBe('cash');
+    expect(resolveFundType({ ...a, fundSource: 'cashMinistry' })).toBe('cash');
   });
 
   it('집계에서 현금·현물이 분리된다', () => {
     const data = dataset({
       persons: [
-        person({ id: 'e', hireType: 'existing', salaryByYear: { 2026: salary(12_000_000) } }),
-        person({ id: 'n', hireType: 'new', salaryByYear: { 2026: salary(24_000_000) } }),
+        person({ id: 'e', salaryByYear: { 2026: salary(12_000_000) } }),
+        person({ id: 'n', salaryByYear: { 2026: salary(24_000_000) } }),
       ],
       projects: [project({ id: 'pj' })],
       assignments: [
         assignment({ personId: 'e', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 50 }),
-        assignment({ personId: 'n', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 100 }),
+        assignment({ personId: 'n', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 100, fundSource: 'cashNewHire' }),
       ],
     });
     const [report] = projectsOf(data);

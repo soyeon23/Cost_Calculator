@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   Assignment,
+  CompanySettings,
   Dataset,
   ExternalParticipation,
   Leave,
@@ -24,6 +25,9 @@ const won = z
   .max(Number.MAX_SAFE_INTEGER, '값이 너무 큽니다');
 
 const yearMonth = z.string().regex(YEAR_MONTH_RE, 'YYYY-MM 형식이어야 합니다');
+const date = z.string().regex(DATE_RE, 'YYYY-MM-DD 형식이어야 합니다');
+
+export const FUND_SOURCES = ['inKind', 'cashNewHire', 'cashSpecialist', 'cashMinistry'] as const;
 const id = z.string().min(1, '비어 있을 수 없습니다');
 
 /** 0~100, 소수점 둘째 자리(basis point)까지 허용 */
@@ -64,7 +68,6 @@ export const leaveSchema: z.ZodType<Leave> = z
   })
   .refine((l) => ordered(l.start, l.end), { message: '휴직 시작월이 종료월보다 늦습니다', path: ['end'] });
 
-const date = z.string().regex(DATE_RE, 'YYYY-MM-DD 형식이어야 합니다');
 
 export const personSchema: z.ZodType<Person> = z
   .object({
@@ -73,7 +76,6 @@ export const personSchema: z.ZodType<Person> = z
     position: z.string(),
     hireDate: date,
     resignDate: date.optional(),
-    hireType: z.enum(['existing', 'new']),
     hireDateEstimated: z.boolean().optional(),
     salaryHistory: z.array(salaryRecordSchema),
     leaves: z.array(leaveSchema),
@@ -107,6 +109,10 @@ export const projectSchema: z.ZodType<Project> = z.object({
   laborCostCapByYear: z.record(z.string().regex(/^[1-9]\d*$/, '연차 키는 1 이상의 정수여야 합니다'), won).optional(),
   laborCostCap: won.optional(),
   cashRatioMin: percent.optional(),
+  announceDate: date.optional(),
+  newHireFrom: date.optional(),
+  newHireUntilMode: z.enum(['projectEnd', 'year1End', 'custom']).optional(),
+  newHireUntil: date.optional(),
 });
 
 export const assignmentSchema: z.ZodType<Assignment> = z
@@ -118,7 +124,7 @@ export const assignmentSchema: z.ZodType<Assignment> = z
     start: yearMonth,
     end: yearMonth,
     rate: percent,
-    fundType: z.enum(['cash', 'inKind']).optional(),
+    fundSource: z.enum(FUND_SOURCES, { error: '재원은 현물·현금-신규채용·현금-전문연구사업자·현금-중앙행정기관 인정 중 하나' }),
   })
   .refine((a) => ordered(a.start, a.end), { message: '배정 시작월이 종료월보다 늦습니다', path: ['end'] });
 
@@ -149,8 +155,14 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
   insuranceEmployerRate: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1, '1 이하여야 합니다'),
 });
 
+export const companySchema: z.ZodType<CompanySettings> = z.object({
+  size: z.enum(['sme', 'midsize', 'large'], { error: '기업 유형은 중소·중견·대기업 중 하나' }),
+  specialistRegistered: z.boolean(),
+});
+
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(4, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(5, { error: '지원하지 않는 데이터 버전입니다' }),
+  company: companySchema,
   persons: z.array(personSchema),
   projects: z.array(projectSchema),
   assignments: z.array(assignmentSchema),

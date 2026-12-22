@@ -31,17 +31,17 @@ const complete = () =>
   dataset({
     persons: [
       person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(37_000_000), 2027: salary(41_000_000) } }),
-      person({ id: 'p2', name: '라마바', hireType: 'new', salaryByYear: { 2026: salary(29_333_333) } }),
+      person({ id: 'p2', name: '라마바', salaryByYear: { 2026: salary(29_333_333) } }),
     ],
     projects: [
       project({ id: 'A', code: 'RS-A', name: '과제 A', periods: [{ year: 1, start: '2026-04', end: '2026-12' }, { year: 2, start: '2027-01', end: '2027-12' }], laborCostCapByYear: { 1: 1e10, 2: 1e10 } }),
       project({ id: 'B', code: 'RS-B', name: '과제 B', periods: [{ year: 1, start: '2026-07', end: '2027-06' }], laborCostCapByYear: { 1: 1e10 } }),
     ],
     assignments: [
-      { id: 'a1', personId: 'p1', projectId: 'A', role: 'PI', start: '2026-04', end: '2027-12', rate: 33.33 },
-      { id: 'a2', personId: 'p1', projectId: 'B', role: 'member', start: '2026-07', end: '2027-06', rate: 41.17 },
-      { id: 'a3', personId: 'p2', projectId: 'A', role: 'member', start: '2026-04', end: '2027-12', rate: 70 },
-      { id: 'a4', personId: 'p2', projectId: 'B', role: 'member', start: '2026-07', end: '2027-06', rate: 12.5, fundType: 'inKind' },
+      { id: 'a1', personId: 'p1', projectId: 'A', role: 'PI', start: '2026-04', end: '2027-12', rate: 33.33, fundSource: 'inKind' },
+      { id: 'a2', personId: 'p1', projectId: 'B', role: 'member', start: '2026-07', end: '2027-06', rate: 41.17, fundSource: 'inKind' },
+      { id: 'a3', personId: 'p2', projectId: 'A', role: 'member', start: '2026-04', end: '2027-12', rate: 70, fundSource: 'cashNewHire' },
+      { id: 'a4', personId: 'p2', projectId: 'B', role: 'member', start: '2026-07', end: '2027-06', rate: 12.5, fundSource: 'inKind' },
     ],
   });
 
@@ -109,7 +109,7 @@ describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
     const { rows } = roundTrip(complete());
     const info = Object.fromEntries(rows('정보').slice(1).map((x) => [x[0], x[1]]));
     expect(info['생성 일시']).toBe('2026-12-21 09:05');
-    expect(info['데이터 버전']).toBe(4);
+    expect(info['데이터 버전']).toBe(5);
     expect(info['완성 여부']).toBe('확정');
     expect(info['  월 참여율 합계 상한']).toBe('100%');
     expect(info['  금액 처리']).toBe('1,000원 미만 절사');

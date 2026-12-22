@@ -27,9 +27,9 @@ const errorsOf = (rows: Rows, edit?: (wb: XLSX.WorkBook) => void): ImportError[]
 /** 정상 가상 데이터 */
 const base = (): Rows => ({
   인력: [
-    ['가상하나', '책임연구원', '2019-03', null, '기존'],
-    ['가상두리', '연구원', '2026-05-15', '2027-06', '신규'],
-    ['가상세찌', '주임연구원', '2021-01-04', null, null],
+    ['가상하나', '책임연구원', '2019-03', null],
+    ['가상두리', '연구원', '2026-05-15', '2027-06'],
+    ['가상세찌', '주임연구원', '2021-01-04', null],
   ],
   급여: [
     ['가상하나', '2026-01', 60_000_000, 2_400_000, 6_000_000, 7_182_000, 5_700_000, 'Y', 'Y', 'Y', 'Y'],
@@ -42,10 +42,10 @@ const base = (): Rows => ({
     ['RS-0000-00000102', '가상 바우처', '바우처', 'N', 1, '2026-07', '2027-06', 50_000_000, null, null, 120_000_000],
   ],
   배정: [
-    ['가상하나', 'RS-0000-00000101', 33.33, null, null, '책임', null],
-    ['가상하나', 'RS-0000-00000102', '20.5', '2026-07', '2027-03', null, '현금'],
-    ['가상두리', 'RS-0000-00000101', 70, '2026-05', '2027-06', '참여', '자동'],
-    ['가상세찌', 'RS-0000-00000101', 50, null, null, null, null],
+    ['가상하나', 'RS-0000-00000101', 33.33, '2026-04', '2027-12', '책임', '현물'],
+    ['가상하나', 'RS-0000-00000102', '20.5', '2026-07', '2027-03', null, '현금-중앙행정기관 인정'],
+    ['가상두리', 'RS-0000-00000101', 70, '2026-05', '2027-06', '참여', '현금-신규채용'],
+    ['가상세찌', 'RS-0000-00000101', 50, '2026-04', '2027-12', null, '현물'],
   ],
   휴직: [['가상하나', '2027-02', '2027-03', '육아휴직']],
   외부참여: [['가상세찌', '가상 외부 과제', '가상대학교', '참여', '2026-06', '2026-11', 10]],
@@ -79,10 +79,10 @@ describe('정상 가져오기', () => {
     expect(r.preview).toEqual({ persons: 3, projects: 2, assignments: 4, leaves: 1, externals: 1, salaryRecords: 3, noSalaryPersons: 1, estimatedPersons: 1 });
   });
 
-  it('인력: 월만 쓴 입사일 = 1일, 퇴사일 = 말일, 고용구분 기본 기존', () => {
-    expect(p('가상하나')).toMatchObject({ hireDate: '2019-03-01', hireType: 'existing', position: '책임연구원' });
-    expect(p('가상두리')).toMatchObject({ hireDate: '2026-05-15', resignDate: '2027-06-30', hireType: 'new' });
-    expect(p('가상세찌').hireType).toBe('existing');
+  it('인력: 월만 쓴 입사일 = 1일, 퇴사일 = 말일 (고용 구분은 받지 않음, 재원은 배정마다)', () => {
+    expect(p('가상하나')).toMatchObject({ hireDate: '2019-03-01', position: '책임연구원' });
+    expect(p('가상두리')).toMatchObject({ hireDate: '2026-05-15', resignDate: '2027-06-30' });
+    expect(d.persons.some((x) => 'hireType' in x)).toBe(false);
   });
 
   it('급여: 쉼표 금액, 빈 4대보험·퇴직충당금은 추정 + 추정 표시, 포함 기본 Y', () => {
@@ -123,13 +123,24 @@ describe('정상 가져오기', () => {
     expect(d.projects[1]).toMatchObject({ projectType: 'voucher', countsTowardLimit: false, laborCostCap: 120_000_000, agency: '' });
   });
 
-  it('배정: 비운 기간 = 과제 전체 기간, 역할·재원, 소수 참여율', () => {
+  it('배정: 기간·재원 필수, 역할 기본 참여, 소수 참여율', () => {
     const [a1, a2, a3, a4] = d.assignments;
-    expect(a1).toMatchObject({ rate: 33.33, start: '2026-04', end: '2027-12', role: 'PI' });
-    expect(a1).not.toHaveProperty('fundType');
-    expect(a2).toMatchObject({ rate: 20.5, start: '2026-07', end: '2027-03', role: 'member', fundType: 'cash' });
-    expect(a3).not.toHaveProperty('fundType');
-    expect(a4).toMatchObject({ start: '2026-04', end: '2027-12' });
+    expect(a1).toMatchObject({ rate: 33.33, start: '2026-04', end: '2027-12', role: 'PI', fundSource: 'inKind' });
+    expect(a2).toMatchObject({ rate: 20.5, start: '2026-07', end: '2027-03', role: 'member', fundSource: 'cashMinistry' });
+    expect(a3).toMatchObject({ fundSource: 'cashNewHire' });
+    expect(a4).toMatchObject({ start: '2026-04', end: '2027-12', fundSource: 'inKind' });
+  });
+
+  it('배정의 기간·재원을 비우면 오류 (과제 기간으로 짐작하지 않음)', () => {
+    const rows = base();
+    rows['배정']![3]![3] = null;
+    rows['배정']![3]![4] = null;
+    rows['배정']![3]![6] = null;
+    expect(errorsOf(rows)).toEqual([
+      { sheet: '배정', row: 6, col: '시작월', reason: '필수 칸이 비어 있음' },
+      { sheet: '배정', row: 6, col: '종료월', reason: '필수 칸이 비어 있음' },
+      { sheet: '배정', row: 6, col: '재원', reason: '필수 칸이 비어 있음' },
+    ]);
   });
 
   it('휴직·외부 참여, 엔진 계산과 추정 알림', () => {
@@ -213,7 +224,7 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
 
   it('중복 이름', () => {
     const rows = base();
-    rows['인력']!.push(['가상하나', '연구원', '2024-01', null, null]);
+    rows['인력']!.push(['가상하나', '연구원', '2024-01', null]);
     expect(errorsOf(rows)).toEqual([{ sheet: '인력', row: 6, col: '이름', reason: '같은 이름이 둘 이상 (3행과 6행) · 이름으로 다른 시트와 연결하므로 구분해 주세요' }]);
   });
 
@@ -237,12 +248,12 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
     rows['과제']!.push(['RS-0000-00000101', null, null, null, 3, '2027-12', '2028-03', null, null, null, null]);
     rows['급여']!.push(['가상두리', '2026-05', 1, null, null, null, null, null, null, null, null]);
     rows['배정']![2]![3] = '2027-08';
-    rows['인력']![1]![4] = '계약직';
+    rows['배정']![1]![6] = '현금';
     expect(errorsOf(rows)).toEqual([
-      { sheet: '인력', row: 4, col: '고용구분', reason: "기존 / 신규 중 하나 ('계약직')" },
       { sheet: '급여', row: 6, col: '적용 시작월', reason: '같은 사람의 같은 적용 시작월이 둘 이상 (5행과 6행)' },
       { sheet: '과제', row: 4, col: '과제명', reason: '같은 과제번호의 첫 행(3행)과 값이 다름' },
       { sheet: '과제', row: 6, col: '시작월', reason: '2차년도 기간(~2027-12)과 겹침' },
+      { sheet: '배정', row: 4, col: '재원', reason: "현물 / 현금-신규채용 / 현금-전문연구사업자 / 현금-중앙행정기관 인정 중 하나 ('현금')" },
       { sheet: '배정', row: 5, col: '종료월', reason: '종료월(2027-06)이 시작월(2027-08)보다 앞섬' },
     ]);
   });

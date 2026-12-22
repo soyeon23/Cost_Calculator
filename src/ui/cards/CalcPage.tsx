@@ -33,7 +33,7 @@ export function CalcPage() {
   const [showIdle, setShowIdle] = useState(false);
   const [showAllNormal, setShowAllNormal] = useState(false);
   const [overrides, setOverrides] = useState<Map<string, boolean>>(new Map());
-  // 방금 추가했거나 이동해 온 인원은 정상·비참여여도 계속 표시
+  // 방금 추가했거나 이동해 온 인원은 정상·배정 없음이어도 계속 표시
   const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [popover, setPopover] = useState<PopoverRequest | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -66,12 +66,12 @@ export function CalcPage() {
   const idleCount = items.length - participants.length;
   const q = query.trim();
   const lv = (x: Item) => LEVEL_ORDER[x.status.level ?? 'none'];
-  // 검색 중에는 비참여·정상도 모두 보여준다
+  // 검색 중에는 배정 없음·정상도 모두 보여준다
   const pool = items
     .filter((x) => !q || x.row.person.name.includes(q))
     .filter((x) => q || showIdle || !x.idle || pinned.has(x.row.person.id) || participants.length === 0)
     .filter((x) => mode === 'all' || x.status.level);
-  // 비참여는 맨 아래, 그 위는 오류 → 경고 → 정상, 같은 수준은 가장 심각한 사유 순 → 등록 순
+  // 배정 없음(내부·외부 모두 없음)은 맨 아래, 그 위는 오류 → 경고 → 정상, 같은 수준은 가장 심각한 사유 순 → 등록 순
   const rr = (x: Item) => (x.status.reasons[0] ? reasonRank(x.status.reasons[0].code) : 0);
   const sorted = [...pool].sort((a, b) => Number(a.idle) - Number(b.idle) || lv(a) - lv(b) || rr(a) - rr(b));
   const normals = sorted.filter((x) => !x.status.level && !x.idle);
@@ -166,7 +166,7 @@ export function CalcPage() {
               {idleCount > 0 && (
                 <>
                   <button type="button" className="hover:text-brand-700 hover:underline" onClick={() => setShowIdle((x) => !x)}>
-                    {showIdle ? `비참여 ${idleCount}명 표시 중 (숨기기)` : `비참여 ${idleCount}명은 숨김`}
+                    {showIdle ? `배정 없음 ${idleCount}명 표시 중 (숨기기)` : `배정 없음 ${idleCount}명은 숨김`}
                   </button>
                   {' · '}
                 </>
@@ -226,9 +226,11 @@ export function CalcPage() {
 
       {popover && popPerson && popProject && popCell && (
         <AssignmentPopover
-          key={`${popover.personId}-${popover.projectId}`}
+          key={`${popover.personId}-${popover.projectId}-${popover.initialRate ?? ''}`}
           person={popPerson}
           project={popProject}
+          company={dataset.company}
+          initialRate={popover.initialRate}
           assignments={popCell.assignments}
           issues={popCell.issues}
           anchor={popover.anchor}

@@ -3,10 +3,11 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Assignment, Dataset, Person, Project } from '../../domain/types';
 import type { CostReport } from '../../engine/report';
 import { useApp } from '../../store';
-import { defaultAssignment, issueTitle, parseRate, projectSpan, type GridRow } from '../calculator/model';
+import { FUND_SOURCE_LABEL } from '../../engine/suggest';
+import { isDefaultAssignment, issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
 import { navStore } from '../nav';
-import { cx, fmtNum, newId } from '../util';
-import { barGeometry, bpToPct, excludedByAssignment, fmtRange, personProjectTotal, type PersonStatus, type RateSummary } from './model';
+import { cx, fmtNum } from '../util';
+import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, personProjectTotal, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(140px,190px)_minmax(140px,1fr)_64px_128px_minmax(200px,300px)] items-center gap-x-5';
@@ -15,6 +16,8 @@ export interface PopoverRequest {
   personId: string;
   projectId: string;
   anchor: DOMRect;
+  /** 배정이 없는 과제에 숫자를 먼저 넣은 경우: 그 참여율로 새 배정 입력을 연다 (기간·재원은 팝오버에서) */
+  initialRate?: number;
 }
 
 const DOT = { error: 'bg-red-600', warning: 'bg-orange-500', none: 'bg-slate-400' };
@@ -35,6 +38,7 @@ export function PersonRow(props: {
   const p = row.person;
   const tone = status.level ?? 'none';
   const bar = barGeometry(s.maxBp, s.limitBp);
+  const employment = employmentStatus(props.dataset, p, thisMonth());
 
   return (
     <div
@@ -59,6 +63,11 @@ export function PersonRow(props: {
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="truncate font-semibold">{p.name || '(이름 없음)'}</span>
           <span className="truncate text-[13px] text-slate-500">{p.position}</span>
+          {employment !== '참여 중' && (
+            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[13px] text-slate-600" data-testid={`employment-${p.id}`} title="이번 달 기준 재직·참여 상태">
+              {employment}
+            </span>
+          )}
         </span>
         <span
           className="relative block h-2.5 overflow-hidden rounded-full bg-slate-200"
@@ -156,8 +165,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
                   assignments={cell.assignments}
                   issues={cell.issues}
                   excludedMonths={cell.assignments.reduce((n, a) => n + (exByAsg.get(a.id)?.length ?? 0), 0)}
-                  onPopover={(anchor) => props.onPopover({ personId: p.id, projectId: pj.id, anchor })}
-                  onCreated={() => setPending((x) => x.filter((id) => id !== pj.id))}
+                  onPopover={(anchor, initialRate) => props.onPopover({ personId: p.id, projectId: pj.id, anchor, ...(initialRate !== undefined ? { initialRate } : {}) })}
                 />
               );
             })}
@@ -186,26 +194,26 @@ function ProjectLine(props: {
   assignments: Assignment[];
   issues: GridRow['issues'];
   excludedMonths: number;
-  onPopover: (anchor: DOMRect) => void;
-  onCreated: () => void;
+  onPopover: (anchor: DOMRect, initialRate?: number) => void;
 }) {
   const { person: p, project: pj } = props;
   const ref = useRef<HTMLDivElement>(null);
   const amount = personProjectTotal(props.r, p.id, pj.id);
   const span = projectSpan(pj);
   const rows: (Assignment | undefined)[] = props.assignments.length > 0 ? props.assignments : [undefined];
-  const open = () => ref.current && props.onPopover(ref.current.getBoundingClientRect());
+  const open = (initialRate?: number) => ref.current && props.onPopover(ref.current.getBoundingClientRect(), initialRate);
   const level = props.issues.some((i) => i.level === 'error') ? 'error' : props.issues.some((i) => i.level === 'warning') ? 'warning' : undefined;
 
   return (
     <div ref={ref} id={`block-${p.id}-${pj.id}`} className="scroll-mt-24 py-1" title={props.issues.length ? issueTitle(props.issues) : undefined}>
       {rows.map((a, k) => {
-        const custom = a && span && (a.start !== span.start || a.end !== span.end || a.role !== 'member' || a.fundType !== undefined);
+        // 기본값 = 과제 전체 기간 · 참여 · 현물. 그 밖이면 다른 값만 적어 보여 줌
+        const custom = !!a && (!isDefaultAssignment(a, pj) || a.fundSource !== 'inKind');
         const note = a
           ? [
               a.start !== span?.start || a.end !== span?.end ? `${fmtRange(a)}만` : '',
               a.role === 'PI' ? '책임' : '',
-              a.fundType ? (a.fundType === 'cash' ? '현금' : '현물') : '',
+              a.fundSource !== 'inKind' ? FUND_SOURCE_LABEL[a.fundSource] : '',
             ]
               .filter(Boolean)
               .join(' · ')
@@ -221,7 +229,7 @@ function ProjectLine(props: {
                   title="기간·역할·재원 수정"
                   aria-label={`${p.name} ${pj.name} 기간·역할·재원 (기본값 아님)`}
                   onMouseDown={(e) => e.nativeEvent.stopPropagation()}
-                  onClick={open}
+                  onClick={() => open()}
                 >
                   {note} •
                 </button>
@@ -232,7 +240,7 @@ function ProjectLine(props: {
                   title="기간·역할·재원 수정 · 배정 나누기"
                   aria-label={`${p.name} ${pj.name} 배정 상세`}
                   onMouseDown={(e) => e.nativeEvent.stopPropagation()}
-                  onClick={open}
+                  onClick={() => open()}
                 >
                   ⋯
                 </button>
@@ -241,7 +249,7 @@ function ProjectLine(props: {
                 <span className={cx('shrink-0 text-[13px]', level === 'error' ? 'text-red-700' : 'text-orange-700')}>계상 제외 {props.excludedMonths}개월</span>
               )}
             </span>
-            <RateControl person={p} project={pj} assignment={a} isDefault={!custom} onCreated={props.onCreated} />
+            <RateControl person={p} project={pj} assignment={a} isDefault={!custom} onNew={(rate) => open(rate)} />
             <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined}>
               {k === 0 ? fmtNum(amount.total) : ''}
             </span>
@@ -252,8 +260,11 @@ function ProjectLine(props: {
   );
 }
 
-/** [−] 숫자(소수 둘째 자리) [+]. 새 배정은 0보다 큰 값을 넣을 때 기본값으로 생성, 비우면 삭제 */
-function RateControl(props: { person: Person; project: Project; assignment?: Assignment; isDefault: boolean; onCreated: () => void }) {
+/**
+ * [−] 숫자(소수 둘째 자리) [+]. 비우면 삭제.
+ * 배정이 없는 과제는 0보다 큰 값을 넣으면(또는 +) 그 참여율로 배정 입력 팝오버를 연다 — 참여 기간·재원을 정해야 저장 (D35)
+ */
+function RateControl(props: { person: Person; project: Project; assignment?: Assignment; isDefault: boolean; onNew: (rate: number) => void }) {
   const { person: p, project: pj, assignment: a } = props;
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const deleteAssignment = useApp((s) => s.deleteAssignment);
@@ -265,20 +276,18 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
     const clamped = Math.min(100, Math.max(0, Math.round(v * 100) / 100));
     if (a) {
       if (a.rate !== clamped) upsertAssignment({ ...a, rate: clamped });
-    } else if (clamped > 0) {
-      const created = defaultAssignment(newId('asg'), p.id, pj, clamped);
-      if (created) {
-        upsertAssignment(created);
-        props.onCreated();
-      }
-    }
+    } else if (clamped > 0) props.onNew(clamped);
   };
 
   const commit = () => {
     if (text === null) return;
     const v = parseRate(text);
     setText(null);
-    if (v !== null || !a) return;
+    if (!a) {
+      if (typeof v === 'number' && v > 0) props.onNew(v);
+      return;
+    }
+    if (v !== null) return;
     if (!props.isDefault && !window.confirm(`${p.name} · ${pj.name}: 기간·역할·재원을 따로 정한 배정입니다.\n(${a.start}~${a.end}, ${a.rate}%)\n삭제할까요?`)) return;
     deleteAssignment(a.id);
   };
@@ -297,7 +306,7 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
         onChange={(e) => {
           setText(e.target.value);
           const v = parseRate(e.target.value);
-          if (typeof v === 'number') setRate(v);
+          if (typeof v === 'number' && a) setRate(v); // 새 배정은 입력을 마칠 때(commit) 팝오버를 연다
         }}
         onBlur={commit}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {

@@ -2,13 +2,14 @@
  * 과제·연차·인원별 집계 (순수 함수)
  *
  * 반올림 위치
- * - 월별 정확값(RawAmount)을 '과제 × 인원 × 연차 × 현금/현물' 셀(CostCell) 단위로 합산한 뒤,
+ * - 월별 정확값(RawAmount)을 '과제 × 인원 × 연차 × 재원' 셀(CostCell) 단위로 합산한 뒤,
+ *   (재원은 현물 / 현금-신규채용 / 현금-전문연구사업자 / 현금-중앙행정기관 인정. 현금 = 현금 재원 셋의 합)
  *   과제 프리셋의 rounding을 셀마다 1회만 적용한다.
  * - 그보다 위의 모든 합계(인원 합계, 연차 합계, 과제 합계, 현금+현물 합계)는
  *   반올림된 셀 금액의 단순 합이다. 따라서 항상
  *   '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합 = 연차별 금액의 합'이 성립한다.
  */
-import type { Dataset, FundType } from '../domain/types';
+import type { Dataset, FundSource, FundType } from '../domain/types';
 import { resolvePreset } from '../rules';
 import { applyRounding, computeCostLines, type CostLine, type RawAmount } from './cost';
 
@@ -17,7 +18,10 @@ export interface CostCell {
   projectId: string;
   personId: string;
   projectYear: number;
+  /** 현금 / 현물 */
   fundType: FundType;
+  /** 재원 (현금은 근거별로 셀을 나눔) */
+  fundSource: FundSource;
   /** 셀 안 월별 정확값의 합 */
   raw: RawAmount;
   /** 반올림된 금액(원) */
@@ -43,7 +47,7 @@ export function computeCells(
   );
   const cells = new Map<string, Omit<CostCell, 'amount'>>();
   for (const l of lines) {
-    const key = JSON.stringify([l.projectId, l.personId, l.projectYear, l.fundType]);
+    const key = JSON.stringify([l.projectId, l.personId, l.projectYear, l.fundSource]);
     const cell = cells.get(key);
     if (cell) cell.raw += l.raw;
     else
@@ -52,6 +56,7 @@ export function computeCells(
         personId: l.personId,
         projectYear: l.projectYear,
         fundType: l.fundType,
+        fundSource: l.fundSource,
         raw: l.raw,
       });
   }

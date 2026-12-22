@@ -38,7 +38,6 @@ export function person(
     name: overrides.id,
     position: '연구원',
     hireDate: '2020-01-01',
-    hireType: 'existing',
     leaves: [],
     ...rest,
     salaryHistory: [...(rest.salaryHistory ?? []), ...(salaryByYear ? yearly(salaryByYear) : [])],
@@ -66,6 +65,7 @@ export function assignment(overrides: Partial<Assignment> & Pick<Assignment, 'pe
     start: '2026-01',
     end: '2026-12',
     rate: 100,
+    fundSource: 'inKind',
     ...overrides,
   };
 }
@@ -88,7 +88,8 @@ export function external(
 
 export function dataset(parts: Partial<Omit<Dataset, 'version'>>): Dataset {
   return {
-    version: 4,
+    version: 5,
+    company: { size: 'sme', specialistRegistered: false },
     persons: [],
     projects: [],
     assignments: [],

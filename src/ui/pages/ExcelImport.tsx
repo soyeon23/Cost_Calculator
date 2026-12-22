@@ -40,7 +40,8 @@ export function ExcelImport() {
       `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
     );
     if (!ok) return;
-    appStore.getState().replaceDataset(state.dataset);
+    // 회사 설정(기업 유형·전문연구사업자)은 엑셀에 없으므로 지금 설정을 유지
+    appStore.getState().replaceDataset({ ...state.dataset, company: cur.company });
     setState({ kind: 'done', text: `불러옴: ${state.name} (${counts(state.dataset)})` });
   };
 

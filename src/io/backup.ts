@@ -6,7 +6,7 @@ import { datasetSchema } from '../domain/schema';
 import { migrateDataset } from '../domain/migrate';
 
 /** migratedFrom: 이전 버전 데이터를 자동 변환했으면 원래 버전 */
-export type ParseResult = { ok: true; data: Dataset; migratedFrom?: number } | { ok: false; errors: string[] };
+export type ParseResult = { ok: true; data: Dataset; migratedFrom?: number; notes?: string[] } | { ok: false; errors: string[] };
 
 const MAX_ERRORS = 20;
 
@@ -61,7 +61,7 @@ export function parseBackupJson(text: string): ParseResult {
 
 /** 이미 파싱된 값(IndexedDB 저장값 등)을 검증. 예외를 던지지 않는다 */
 export function parseBackupValue(json: unknown): ParseResult {
-  const { value, migratedFrom } = migrateDataset(json);
+  const { value, migratedFrom, notes } = migrateDataset(json);
   const result = datasetSchema.safeParse(value);
   if (!result.success) {
     const errors = result.error.issues
@@ -76,7 +76,7 @@ export function parseBackupValue(json: unknown): ParseResult {
   const refErrors = checkReferences(result.data);
   if (refErrors.length > 0) return { ok: false, errors: ['백업 데이터 참조 오류', ...refErrors] };
 
-  return migratedFrom === undefined ? { ok: true, data: result.data } : { ok: true, data: result.data, migratedFrom };
+  return migratedFrom === undefined ? { ok: true, data: result.data } : { ok: true, data: result.data, migratedFrom, ...(notes ? { notes } : {}) };
 }
 
 export function serializeBackup(data: Dataset): string {

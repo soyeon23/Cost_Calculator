@@ -11,6 +11,7 @@ import { parseBackupValue } from '../../src/io/backup';
 import { importExcel } from '../../src/io/excelImport';
 import companyJson from './company.json';
 import importB64 from './company-import.xlsx?inline';
+import { legacyCounts } from './legacyCodes';
 
 const fromJson = parseBackupValue(companyJson);
 if (!fromJson.ok) throw new Error(fromJson.errors.join());
@@ -56,7 +57,8 @@ describe('가상컴퍼니: 엑셀 가져오기 = JSON 불러오기', () => {
       expect(nb(rb[k])).toEqual(na(ra[k]));
     });
     it('예상값과 맞춘 숫자 그대로', () => {
-      expect([rb.total.total, rb.errorCount, rb.warningCount, rb.infoCount, rb.cells.length]).toEqual([2_239_691_000, 15, 19, 4, 93]);
+      const c = legacyCounts(rb.issues);
+      expect([rb.total.total, c.errorCount, c.warningCount, c.infoCount, rb.cells.length]).toEqual([2_239_691_000, 15, 19, 4, 93]);
     });
   });
 });

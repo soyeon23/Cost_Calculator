@@ -21,6 +21,7 @@ import {
   type CostLine,
 } from './cost';
 import { ESTIMATED_FIELD_LABEL } from './estimate';
+import { addMonthsToDate, COMPANY_SIZE_LABEL, FUND_SOURCE_LABEL, hiredInWindow, newHireWindow } from './suggest';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
 
 const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -318,6 +319,88 @@ function validateEstimatedInputs(data: Dataset): Issue[] {
   return issues;
 }
 
+/**
+ * 재원 점검 (D35)
+ * - ANNOUNCE_DATE_MISSING(info): 중소·중견기업이고 배정이 있는 과제에 공고일·신규채용 인정 시작이 없음 (과제 1건)
+ * - NEW_HIRE_OUT_OF_WINDOW(warning): 현금-신규채용 배정인데 대기업이거나 입사일이 인정 기간 밖 (배정 1건, 판정 불가면 보고 안 함)
+ * - SPECIALIST_NOT_REGISTERED(warning): 현금-전문연구사업자 배정인데 회사 설정의 신고가 꺼져 있음 (배정 1건)
+ */
+function validateFundSources(data: Dataset, persons: Map<string, Person>, projects: Map<string, Project>): Issue[] {
+  const issues: Issue[] = [];
+  const company = data.company;
+  if (company.size !== 'large') {
+    for (const project of data.projects) {
+      if (project.announceDate || project.newHireFrom) continue;
+      if (!data.assignments.some((a) => a.projectId === project.id && persons.has(a.personId))) continue;
+      issues.push({
+        level: 'info',
+        code: 'ANNOUNCE_DATE_MISSING',
+        message: `[${project.name}] 공고일 미입력: 신규채용 판정 불가`,
+        projectId: project.id,
+      });
+    }
+  }
+  for (const a of data.assignments) {
+    const person = persons.get(a.personId);
+    const project = projects.get(a.projectId);
+    if (!person || !project) continue;
+    const base = { personId: person.id, projectId: project.id, assignmentId: a.id };
+    const tag = `${person.name}: [${project.name}]`;
+    if (a.fundSource === 'cashNewHire') {
+      if (company.size === 'large') {
+        issues.push({
+          level: 'warning',
+          code: 'NEW_HIRE_OUT_OF_WINDOW',
+          message: `${tag} ${FUND_SOURCE_LABEL.cashNewHire} 재원이지만 회사가 ${COMPANY_SIZE_LABEL.large}로 설정됨 (공고문 확인)`,
+          ...base,
+        });
+      } else {
+        const w = newHireWindow(project);
+        if (w && !hiredInWindow(person, w)) {
+          issues.push({
+            level: 'warning',
+            code: 'NEW_HIRE_OUT_OF_WINDOW',
+            message: `${tag} ${FUND_SOURCE_LABEL.cashNewHire} 재원이지만 입사일 ${person.hireDate}이(가) 인정 기간(${w.from}~${w.until ?? ''}) 밖`,
+            ...base,
+          });
+        }
+      }
+    }
+    if (a.fundSource === 'cashSpecialist' && !company.specialistRegistered) {
+      issues.push({
+        level: 'warning',
+        code: 'SPECIALIST_NOT_REGISTERED',
+        message: `${tag} ${FUND_SOURCE_LABEL.cashSpecialist} 재원이지만 회사 설정의 전문연구사업자 신고가 꺼져 있음`,
+        ...base,
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * 입사 3개월 이내 미배정 (UNASSIGNED_RECENT_HIRE, info). 판정 기준일(asOf, YYYY-MM-DD)이 있을 때만.
+ * 기준일에 재직 중(입사일 ≤ 기준일, 퇴사 전)이고 입사일이 기준일 3개월 전 이후인데 내부 배정이 0건.
+ */
+function validateUnassignedRecentHires(data: Dataset, asOf: string | undefined): Issue[] {
+  if (!asOf) return [];
+  const since = addMonthsToDate(asOf, -3);
+  return data.persons
+    .filter(
+      (p) =>
+        p.hireDate <= asOf &&
+        p.hireDate >= since &&
+        (p.resignDate === undefined || p.resignDate >= asOf) &&
+        !data.assignments.some((a) => a.personId === p.id),
+    )
+    .map((p) => ({
+      level: 'info' as const,
+      code: 'UNASSIGNED_RECENT_HIRE' as const,
+      message: `${p.name || p.id}: 입사(${p.hireDate}) 3개월 이내인데 과제 배정 없음`,
+      personId: p.id,
+    }));
+}
+
 function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue[] {
   const issues: Issue[] = [];
   for (const project of data.projects) {
@@ -385,10 +468,16 @@ function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue
  * 규정 검증. 한도·현금 비율은 계상표와 같은 금액(반올림된 셀의 합)으로 판정한다.
  * cells를 넘기지 않으면 data로부터 계산한다.
  */
+export interface ValidateOptions {
+  /** 판정 기준일 YYYY-MM-DD (화면이 오늘 날짜를 넘김). 없으면 기준일이 필요한 알림(UNASSIGNED_RECENT_HIRE)은 보고하지 않음 */
+  asOf?: string;
+}
+
 export function validate(
   data: Dataset,
   cells: readonly CostCell[] = computeCellsFromData(data),
   lines: readonly CostLine[] = computeCostLines(data),
+  options: ValidateOptions = {},
 ): Issue[] {
   const persons = new Map(data.persons.map((p) => [p.id, p]));
   const projects = new Map(data.projects.map((p) => [p.id, p]));
@@ -415,5 +504,7 @@ export function validate(
   issues.push(...validateProjectTotals(data, cells));
   issues.push(...validateSalaryStale(data, persons, lines));
   issues.push(...validateEstimatedInputs(data));
+  issues.push(...validateFundSources(data, persons, projects));
+  issues.push(...validateUnassignedRecentHires(data, options.asOf));
   return issues;
 }

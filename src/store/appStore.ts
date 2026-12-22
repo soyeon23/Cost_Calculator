@@ -7,7 +7,7 @@
  *   사용자가 '모든 데이터 삭제' 또는 '예시 데이터 불러오기'를 하기 전까지 원본을 덮어쓰지 않는다.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { Assignment, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
+import type { Assignment, CompanySettings, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
 import { parseBackupValue } from '../io/backup';
 import { DEFAULT_PRESET } from '../rules';
 import { DEFAULT_SETTINGS, parseSettings, type AppStorage, type Settings } from './storage';
@@ -38,6 +38,8 @@ export interface AppState {
   upsertAssignment(assignment: Assignment): void;
   deleteAssignment(id: string): void;
   upsertExternal(external: ExternalParticipation): void;
+  /** 회사 설정 (기업 유형·전문연구사업자 신고) */
+  setCompany(company: CompanySettings): void;
   deleteExternal(id: string): void;
   /** 전체 교체 (예시 데이터 불러오기 등). 저장 차단 상태도 해제 */
   replaceDataset(dataset: Dataset): void;
@@ -49,7 +51,7 @@ export interface AppState {
 }
 
 export function emptyDataset(): Dataset {
-  return { version: 4, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
+  return { version: 5, company: { size: 'sme', specialistRegistered: false }, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
 }
 
 export function hasUserData(d: Dataset): boolean {
@@ -123,6 +125,7 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
         editDataset((d) => ({ ...d, externalParticipations: upsert(d.externalParticipations, external) })),
       deleteExternal: (id) =>
         editDataset((d) => ({ ...d, externalParticipations: d.externalParticipations.filter((x) => x.id !== id) })),
+      setCompany: (company) => editDataset((d) => ({ ...d, company })),
 
       replaceDataset(dataset) {
         const { settings } = get();

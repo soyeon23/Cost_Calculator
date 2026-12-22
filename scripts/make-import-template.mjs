@@ -25,12 +25,21 @@ const label = (sheet, key, code) => {
 const yn = (b) => (b ? 'Y' : 'N');
 const v = (x) => (x === undefined ? null : x);
 
+/** 배정의 재원. version 4 이하(고용 구분 + 현금/현물)는 앱의 변환 규칙(domain/migrate.ts v4→5)과 같게 옮긴다 */
+function fundSourceOf(a, p) {
+  if (a.fundSource) return a.fundSource;
+  const isNew = p.hireType === 'new';
+  if (a.fundType === 'inKind') return 'inKind';
+  if (a.fundType === 'cash') return isNew ? 'cashNewHire' : 'cashMinistry';
+  return isNew ? 'cashNewHire' : 'inKind';
+}
+
 /** Dataset → 시트별 데이터 행 */
 function rowsFrom(d) {
   const person = new Map(d.persons.map((p) => [p.id, p]));
   const project = new Map(d.projects.map((p) => [p.id, p]));
   return {
-    인력: d.persons.map((p) => [p.name, p.position, p.hireDate, v(p.resignDate), label('인력', 'hireType', p.hireType)]),
+    인력: d.persons.map((p) => [p.name, p.position, p.hireDate, v(p.resignDate)]),
     급여: d.persons.flatMap((p) =>
       p.salaryHistory.map((s) => {
         const c = s.components;
@@ -72,7 +81,7 @@ function rowsFrom(d) {
       a.start,
       a.end,
       label('배정', 'role', a.role),
-      label('배정', 'fundType', a.fundType),
+      label('배정', 'fundSource', fundSourceOf(a, person.get(a.personId))),
     ]),
     휴직: d.persons.flatMap((p) => p.leaves.map((l) => [p.name, l.start, l.end, l.type])),
     외부참여: d.externalParticipations.map((x) => [person.get(x.personId).name, x.title, x.organization || null, label('외부참여', 'role', x.role), x.start, x.end, x.rate]),

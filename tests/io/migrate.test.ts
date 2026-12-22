@@ -162,7 +162,7 @@ describe('version 3 → 4 자동 변환', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(3);
-    expect(r.data.version).toBe(4);
+    expect(r.data.version).toBe(CURRENT_DATASET_VERSION);
     expect(r.data.presets[0]!.insuranceEmployerRate).toBe(0.105);
   });
 
@@ -172,10 +172,10 @@ describe('version 3 → 4 자동 변환', () => {
     expect(r.ok && r.data.presets[0]!.insuranceEmployerRate).toBe(0.09);
   });
 
-  it('version 1에서도 1→2→3→4로 이어서 변환', () => {
+  it('version 1에서도 1→2→3→4→5로 이어서 변환', () => {
     const old = { ...v1, presets: [{ id: 'default', label: '기본', maxTotalRate: 100, maxConcurrentProjects: 5, maxPIProjects: 3, rounding: { unit: 1000, mode: 'floor' } }] };
     const r = parseBackupValue(old);
-    expect(r.ok && [r.migratedFrom, r.data.version, r.data.presets[0]!.salaryStaleMonths, r.data.presets[0]!.insuranceEmployerRate]).toEqual([1, 4, 12, 0.105]);
+    expect(r.ok && [r.migratedFrom, r.data.version, r.data.presets[0]!.salaryStaleMonths, r.data.presets[0]!.insuranceEmployerRate]).toEqual([1, CURRENT_DATASET_VERSION, 12, 0.105]);
   });
 
   it('요율이 0~1 밖이면 거부', () => {
@@ -183,5 +183,65 @@ describe('version 3 → 4 자동 변환', () => {
     for (const bad of [-0.1, 1.5, '0.1']) {
       expect(parseBackupValue({ ...d, presets: [{ ...d.presets[0], insuranceEmployerRate: bad }] }).ok).toBe(false);
     }
+  });
+});
+
+describe('version 4 → 5 자동 변환 (D35: 사람별 고용 구분 → 배정별 재원)', () => {
+  const v4 = {
+    version: 4,
+    persons: [
+      { id: 'old', name: '기존', position: '', hireDate: '2020-01-01', hireType: 'existing', salaryHistory: [], leaves: [] },
+      { id: 'new', name: '신규', position: '', hireDate: '2026-02-01', hireType: 'new', salaryHistory: [], leaves: [] },
+    ],
+    projects: [{ id: 'pj', code: 'X', name: '과제', agency: '', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], rulePresetId: 'default', projectType: 'rnd', countsTowardLimit: true }],
+    assignments: [
+      { id: 'a1', personId: 'old', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 10 },
+      { id: 'a2', personId: 'new', projectId: 'pj', role: 'member', start: '2026-02', end: '2026-12', rate: 20 },
+      { id: 'a3', personId: 'old', projectId: 'pj', role: 'member', start: '2026-01', end: '2026-12', rate: 30, fundType: 'cash' },
+      { id: 'a4', personId: 'new', projectId: 'pj', role: 'member', start: '2026-02', end: '2026-12', rate: 40, fundType: 'cash' },
+      { id: 'a5', personId: 'new', projectId: 'pj', role: 'member', start: '2026-02', end: '2026-12', rate: 5, fundType: 'inKind' },
+    ],
+    externalParticipations: [],
+    presets: [],
+  };
+
+  it('재원: 미지정 기존 → 현물, 미지정 신규 → 현금-신규채용, 현금 지정 기존 → 현금-중앙행정기관 인정, 현금 지정 신규 → 현금-신규채용, 현물 지정 → 현물', () => {
+    const r = parseBackupValue(v4);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.version).toBe(5);
+    expect(r.migratedFrom).toBe(4);
+    expect(r.data.assignments.map((a) => [a.id, a.fundSource])).toEqual([
+      ['a1', 'inKind'],
+      ['a2', 'cashNewHire'],
+      ['a3', 'cashMinistry'],
+      ['a4', 'cashNewHire'],
+      ['a5', 'inKind'],
+    ]);
+    expect(r.data.assignments.some((a) => 'fundType' in a)).toBe(false);
+    expect(r.data.persons.some((p) => 'hireType' in p)).toBe(false);
+  });
+
+  it('기존 인력의 현금 배정은 변환 안내에 \'재원 확인 필요\' (신규채용으로 바꾸지 않음)', () => {
+    const r = parseBackupValue(v4);
+    expect(r.ok && r.notes).toEqual(["재원 확인 필요: 기존 · 과제 배정의 '현금'을 '현금-중앙행정기관 인정'으로 옮김"]);
+  });
+
+  it('회사 설정 기본값: 중소기업, 전문연구사업자 신고 안 함', () => {
+    const r = parseBackupValue(v4);
+    expect(r.ok && r.data.company).toEqual({ size: 'sme', specialistRegistered: false });
+  });
+
+  it('현금·현물 합계는 변환 전 규칙과 같음 (현금 = 신규 미지정 + 현금 지정)', () => {
+    const r = parseBackupValue(v4);
+    if (!r.ok) throw new Error();
+    const cash = r.data.assignments.filter((a) => a.fundSource !== 'inKind').map((a) => a.id);
+    expect(cash).toEqual(['a2', 'a3', 'a4']);
+  });
+
+  it('migrateDataset 결과에 원본은 그대로 (불변)', () => {
+    const before = JSON.stringify(v4);
+    migrateDataset(v4);
+    expect(JSON.stringify(v4)).toBe(before);
   });
 });

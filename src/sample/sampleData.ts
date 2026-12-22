@@ -47,7 +47,6 @@ const persons: Person[] = [
     name: '김가상',
     position: '수석연구원',
     hireDate: '2015-03-02',
-    hireType: 'existing',
     salaryHistory: history(['2026-01', 60_000_000], ['2027-01', 62_400_000]),
     leaves: [],
   },
@@ -56,7 +55,6 @@ const persons: Person[] = [
     name: '이예시',
     position: '책임연구원',
     hireDate: '2018-09-03',
-    hireType: 'existing',
     salaryHistory: history(['2026-01', 48_000_000], ['2027-01', 49_900_000]),
     leaves: [],
   },
@@ -65,7 +63,6 @@ const persons: Person[] = [
     name: '박샘플',
     position: '연구원',
     hireDate: '2026-06-15',
-    hireType: 'new',
     // 입사월(2026-06)부터 급여 적용, 첫해 상여 제외
     salaryHistory: history(['2026-06', 40_000_000, { bonus: false }], ['2027-01', 41_600_000], ['2028-01', 43_200_000]),
     leaves: [],
@@ -75,7 +72,6 @@ const persons: Person[] = [
     name: '최테스트',
     position: '선임연구원',
     hireDate: '2012-01-02',
-    hireType: 'existing',
     salaryHistory: history(['2026-01', 55_000_000], ['2027-01', 57_200_000]),
     leaves: [],
   },
@@ -84,7 +80,6 @@ const persons: Person[] = [
     name: '정임시',
     position: '연구원',
     hireDate: '2027-01-04',
-    hireType: 'new',
     salaryHistory: history(['2027-01', 38_000_000]),
     leaves: [],
   },
@@ -94,7 +89,6 @@ const persons: Person[] = [
     position: '선임연구원',
     hireDate: '2019-05-07',
     resignDate: '2027-03-31',
-    hireType: 'existing',
     salaryHistory: history(['2026-01', 50_000_000], ['2027-01', 51_500_000]),
     leaves: [],
   },
@@ -103,7 +97,6 @@ const persons: Person[] = [
     name: '윤인상',
     position: '책임연구원',
     hireDate: '2016-02-01',
-    hireType: 'existing',
     // 2027-04 연봉 인상
     salaryHistory: history(['2026-01', 52_000_000], ['2027-01', 54_000_000], ['2027-04', 59_000_000]),
     leaves: [],
@@ -113,6 +106,7 @@ const persons: Person[] = [
 const projects: Project[] = [
   {
     id: 'sample-pj-a',
+    announceDate: '2026-03-02', // 가상 공고일 (신규채용 인정 기간 판정용)
     code: 'EX-2026-A001',
     name: '예시 과제 A (가상 품질예측 AI)',
     agency: '가상산업기술진흥원',
@@ -127,6 +121,7 @@ const projects: Project[] = [
   },
   {
     id: 'sample-pj-b',
+    announceDate: '2026-06-01', // 가상 공고일 (신규채용 인정 기간 판정용)
     code: 'EX-2026-B002',
     name: '예시 과제 B (가상 저전력 센서)',
     agency: '예시연구재단',
@@ -142,6 +137,7 @@ const projects: Project[] = [
   },
   {
     id: 'sample-pj-c',
+    announceDate: '2026-12-01', // 가상 공고일 (신규채용 인정 기간 판정용)
     code: 'EX-2027-C003',
     name: '예시 과제 C (가상 데이터 플랫폼)',
     agency: '샘플기술평가원',
@@ -155,22 +151,22 @@ const projects: Project[] = [
 
 const assignments: Assignment[] = [
   // 김가상: 과제 A 50% + 과제 B 50% → 겹치는 달 정확히 100%
-  { id: 'sample-a1', personId: 'sample-p1', projectId: 'sample-pj-a', role: 'PI', start: '2026-04', end: '2027-12', rate: 50 },
-  { id: 'sample-a2', personId: 'sample-p1', projectId: 'sample-pj-b', role: 'member', start: '2026-07', end: '2027-06', rate: 50 },
+  { id: 'sample-a1', personId: 'sample-p1', projectId: 'sample-pj-a', role: 'PI', start: '2026-04', end: '2027-12', rate: 50, fundSource: 'inKind' },
+  { id: 'sample-a2', personId: 'sample-p1', projectId: 'sample-pj-b', role: 'member', start: '2026-07', end: '2027-06', rate: 50, fundSource: 'inKind' },
   // 이예시: 과제 A 60% + 과제 C 50% → 2027-01 ~ 03 110% (초과)
-  { id: 'sample-a3', personId: 'sample-p2', projectId: 'sample-pj-a', role: 'member', start: '2026-04', end: '2027-12', rate: 60 },
-  { id: 'sample-a4', personId: 'sample-p2', projectId: 'sample-pj-c', role: 'member', start: '2027-01', end: '2027-03', rate: 50 },
-  // 박샘플: 신규 채용(현금), 입사월 다음 달부터
-  { id: 'sample-a5', personId: 'sample-p3', projectId: 'sample-pj-b', role: 'member', start: '2026-07', end: '2028-06', rate: 100 },
+  { id: 'sample-a3', personId: 'sample-p2', projectId: 'sample-pj-a', role: 'member', start: '2026-04', end: '2027-12', rate: 60, fundSource: 'inKind' },
+  { id: 'sample-a4', personId: 'sample-p2', projectId: 'sample-pj-c', role: 'member', start: '2027-01', end: '2027-03', rate: 50, fundSource: 'inKind' },
+  // 박샘플: 신규 채용(현금-신규채용, 공고일 6개월 전 이후 입사), 입사월 다음 달부터
+  { id: 'sample-a5', personId: 'sample-p3', projectId: 'sample-pj-b', role: 'member', start: '2026-07', end: '2028-06', rate: 100, fundSource: 'cashNewHire' },
   // 최테스트: 과제 B 책임 30% + 과제 C 40%
-  { id: 'sample-a6', personId: 'sample-p4', projectId: 'sample-pj-b', role: 'PI', start: '2026-07', end: '2027-06', rate: 30 },
-  { id: 'sample-a7', personId: 'sample-p4', projectId: 'sample-pj-c', role: 'member', start: '2027-01', end: '2027-12', rate: 40 },
-  // 정임시: 신규 채용(현금), 과제 C 책임
-  { id: 'sample-a8', personId: 'sample-p5', projectId: 'sample-pj-c', role: 'PI', start: '2027-01', end: '2027-12', rate: 100 },
+  { id: 'sample-a6', personId: 'sample-p4', projectId: 'sample-pj-b', role: 'PI', start: '2026-07', end: '2027-06', rate: 30, fundSource: 'inKind' },
+  { id: 'sample-a7', personId: 'sample-p4', projectId: 'sample-pj-c', role: 'member', start: '2027-01', end: '2027-12', rate: 40, fundSource: 'inKind' },
+  // 정임시: 신규 채용(현금-신규채용), 과제 C 책임
+  { id: 'sample-a8', personId: 'sample-p5', projectId: 'sample-pj-c', role: 'PI', start: '2027-01', end: '2027-12', rate: 100, fundSource: 'cashNewHire' },
   // 한퇴사: 퇴사월(2027-03)까지 배정
-  { id: 'sample-a9', personId: 'sample-p6', projectId: 'sample-pj-a', role: 'member', start: '2026-04', end: '2027-03', rate: 40 },
+  { id: 'sample-a9', personId: 'sample-p6', projectId: 'sample-pj-a', role: 'member', start: '2026-04', end: '2027-03', rate: 40, fundSource: 'inKind' },
   // 윤인상: 2027-04 인상 전후 단가 전환
-  { id: 'sample-a10', personId: 'sample-p7', projectId: 'sample-pj-c', role: 'member', start: '2027-01', end: '2027-12', rate: 50 },
+  { id: 'sample-a10', personId: 'sample-p7', projectId: 'sample-pj-c', role: 'member', start: '2027-01', end: '2027-12', rate: 50, fundSource: 'inKind' },
 ];
 
 const externalParticipations: ExternalParticipation[] = [
@@ -188,5 +184,5 @@ const externalParticipations: ExternalParticipation[] = [
 
 export function createSampleDataset(): Dataset {
   // 호출할 때마다 새 객체 (상태 공유 방지)
-  return structuredClone({ version: 4, persons, projects, assignments, externalParticipations, presets: [DEFAULT_PRESET] });
+  return structuredClone({ version: 5, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations, presets: [DEFAULT_PRESET] });
 }

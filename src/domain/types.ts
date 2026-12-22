@@ -1,8 +1,16 @@
 /** "2027-03" 형식의 연월 */
 export type YearMonth = string;
 
-export type HireType = 'existing' | 'new';
+/** 현금 / 현물 (집계 구분) */
 export type FundType = 'cash' | 'inKind';
+/**
+ * 배정별 재원 (고시 제65조④). 현금은 세 가지 근거로 나뉜다.
+ * - inKind: 현물
+ * - cashNewHire: 현금-신규채용 (제1호)
+ * - cashSpecialist: 현금-전문연구사업자 (제2호)
+ * - cashMinistry: 현금-중앙행정기관 인정 (제3~6호)
+ */
+export type FundSource = 'inKind' | 'cashNewHire' | 'cashSpecialist' | 'cashMinistry';
 export type Role = 'PI' | 'member';
 
 export interface SalaryInclude {
@@ -51,8 +59,6 @@ export interface Person {
   hireDate: string;
   /** YYYY-MM-DD. 퇴사월까지 계상 */
   resignDate?: string;
-  /** 기존 인력(현물) / 신규 채용(현금) */
-  hireType: HireType;
   /** 입사일이 기본값으로 들어감 (직접 입력 전까지 ESTIMATED_INPUT 대상) */
   hireDateEstimated?: boolean;
   /** 급여 이력. 각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 이력 적용 */
@@ -85,7 +91,17 @@ export interface Project {
   laborCostCap?: number;
   /** 현금 부담 최소 비율(%, 0~100) */
   cashRatioMin?: number;
+  /** 공고일 YYYY-MM-DD. 신규채용 현금 제안의 기준 (없으면 제안하지 않음) */
+  announceDate?: string;
+  /** 신규채용 인정 시작일 YYYY-MM-DD. 없으면 공고일 6개월 전 */
+  newHireFrom?: string;
+  /** 신규채용 인정 끝: 과제 종료일(기본) / 1차년도 종료일 / 직접 입력(newHireUntil) */
+  newHireUntilMode?: NewHireUntilMode;
+  /** newHireUntilMode = 'custom'일 때 YYYY-MM-DD */
+  newHireUntil?: string;
 }
+
+export type NewHireUntilMode = 'projectEnd' | 'year1End' | 'custom';
 
 export interface Assignment {
   id: string;
@@ -96,8 +112,8 @@ export interface Assignment {
   end: YearMonth;
   /** 참여율(%, 0~100, 소수점 둘째 자리까지 = basis point 정밀도) */
   rate: number;
-  /** 미지정 시 hireType 기준 자동 (new → cash, existing → inKind) */
-  fundType?: FundType;
+  /** 재원 (필수). 화면은 제안만 하고, 저장되는 값은 사용자가 확인한 값 */
+  fundSource: FundSource;
 }
 
 /** 다른 기관 과제 참여 (금액 계산 없음, 참여율·과제 수 검증에만 사용) */
@@ -133,9 +149,20 @@ export interface RulePreset {
   insuranceEmployerRate: number;
 }
 
+export type CompanySize = 'sme' | 'midsize' | 'large';
+
+/** 회사 설정 (재원 제안에 사용) */
+export interface CompanySettings {
+  /** 중소 / 중견 / 대기업. 대기업이면 신규채용 현금을 제안하지 않음 */
+  size: CompanySize;
+  /** 전문연구사업자 신고 여부 (켜면 현금-전문연구사업자를 고를 수 있음) */
+  specialistRegistered: boolean;
+}
+
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 4;
+  version: 5;
+  company: CompanySettings;
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
@@ -160,7 +187,11 @@ export type IssueCode =
   | 'ON_LEAVE'
   | 'ZERO_RATE'
   | 'SALARY_STALE'
-  | 'ESTIMATED_INPUT';
+  | 'ESTIMATED_INPUT'
+  | 'ANNOUNCE_DATE_MISSING'
+  | 'NEW_HIRE_OUT_OF_WINDOW'
+  | 'SPECIALIST_NOT_REGISTERED'
+  | 'UNASSIGNED_RECENT_HIRE';
 
 export interface Issue {
   level: IssueLevel;

@@ -13,6 +13,7 @@ import { parseBackupValue } from '../../src/io/backup';
 import { buildExcelSheets, writeXlsx } from '../../src/io/excel';
 import companyJson from './company.json';
 import expectedXlsx from './가상컴퍼니_인건비_검증데이터_v2.xlsx?inline';
+import { isLegacy, legacyCounts, newCodeKeys } from './legacyCodes';
 
 // ── 입력 ──
 const parsed = parseBackupValue(companyJson);
@@ -150,6 +151,7 @@ function appIssueKeys(): Set<string> {
   const keys = new Set<string>();
   for (const e of r.excluded) keys.add(`error|${e.reason}|${e.personId}|${e.projectId}|${e.month}`);
   for (const i of r.issues) {
+    if (!isLegacy(i)) continue; // 예상값 이후 생긴 코드는 따로 고정 (아래 '새 코드 목록')
     if (EXCLUDE_CODES.has(i.code)) continue; // 계상 제외 오류는 배정 단위로 묶여 있어 excluded(배정 × 월)로 펼침
     const person = i.personId ?? '';
     if (PERSON_MONTH.has(i.code)) keys.add(`${i.level}|${i.code}|${person}||${i.month}`);
@@ -177,6 +179,11 @@ describe('3. 예상검증결과 ↔ 엔진 검증 결과 (코드 · 대상 · �
   it('계상 제외 오류는 배정마다 엔진 오류도 있음 (excluded와 issues가 서로 맞음)', () => {
     const missing = r.excluded.filter((e) => !r.issues.some((i) => i.code === e.reason && i.personId === e.personId && i.projectId === e.projectId));
     expect(missing).toEqual([]);
+  });
+
+  it('새 코드 목록 (예상값 이후 추가, 비교에서 빼고 따로 고정): 공고일이 없는 과제 5개의 공고일 미입력 안내만', () => {
+    expect(newCodeKeys(r.issues)).toEqual(d.projects.map((p) => `info|ANNOUNCE_DATE_MISSING||${p.id}|`));
+    expect(d.projects.every((p) => p.announceDate === undefined)).toBe(true);
   });
 
   it('미완성: isComplete false', () => {
@@ -260,7 +267,8 @@ describe('6. 비참여 인원 이름 변경 (E28: 공개 전 실존 인물과 �
     expect(r.excluded.filter((x) => x.personId === 'E28')).toEqual([]);
   });
   it('전체 결과 숫자는 이름 변경 전과 같음', () => {
-    expect([r.total.cash, r.total.inKind, r.total.total, r.cells.length, r.errorCount, r.warningCount, r.infoCount]).toEqual([
+    const c = legacyCounts(r.issues);
+    expect([r.total.cash, r.total.inKind, r.total.total, r.cells.length, c.errorCount, c.warningCount, c.infoCount]).toEqual([
       212_381_000, 2_027_310_000, 2_239_691_000, 93, 15, 19, 4,
     ]);
   });

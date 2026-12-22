@@ -297,7 +297,6 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       position: str(v.position),
       hireDate,
       ...(resignDate ? { resignDate } : {}),
-      hireType: v.hireType as Person['hireType'],
       salaryHistory: [],
       leaves: [],
     });
@@ -407,7 +406,6 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       if (cur.start <= prev.end) errors.push({ sheet: '과제', row: yearRow.get(`${p.code}|${cur.year}`), col: '시작월', reason: `${prev.year}차년도 기간(~${prev.end})과 겹침` });
     }
   }
-  const span = (p: Project) => ({ start: p.periods[0]?.start ?? '', end: p.periods.at(-1)?.end ?? '' });
 
   // 배정
   const assignments: Assignment[] = [];
@@ -416,8 +414,9 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
     const project = projectByCode.get(str(v.code));
     if (str(v.code) && !project) errors.push({ sheet: '배정', row, col: '과제번호', reason: `과제 시트에 없는 과제번호 ('${str(v.code)}')` });
     if (!person || !project || v.rate === undefined) continue;
-    const start = v.start === undefined ? span(project).start : str(v.start);
-    const end = v.end === undefined ? span(project).end : str(v.end);
+    if (v.start === undefined || v.end === undefined || v.fundSource === undefined) continue; // 필수 칸 오류는 이미 보고됨
+    const start = str(v.start);
+    const end = str(v.end);
     if (end < start) {
       errors.push({ sheet: '배정', row, col: '종료월', reason: `종료월(${end})이 시작월(${start})보다 앞섬` });
       continue;
@@ -430,7 +429,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       start,
       end,
       rate: v.rate as number,
-      ...(v.fundType ? { fundType: v.fundType as Assignment['fundType'] } : {}),
+      fundSource: v.fundSource as Assignment['fundSource'],
     });
   }
 
@@ -471,7 +470,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
 
   if (errors.length) return { ok: false, errors: cap(errors) };
 
-  const dataset: Dataset = { version: 4, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
+  const dataset: Dataset = { version: 5, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
   // 마지막으로 백업 불러오기와 같은 검증(Zod + 참조)을 한 번 더
   const checked = parseBackupValue(dataset);
   if (!checked.ok) return { ok: false, errors: checked.errors.map((reason) => ({ sheet: '(전체)', reason })) };

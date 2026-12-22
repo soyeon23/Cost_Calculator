@@ -13,11 +13,19 @@
  * version 3 → 4
  * - RulePreset.insuranceEmployerRate 없음 → 기본 프리셋(default.json) 값
  *
+ * version 4 → 5 (D35)
+ * - Person.hireType 삭제. 배정의 재원(fundSource)으로 옮긴다:
+ *   재원 미지정 배정은 기존 → 현물(inKind), 신규 → 현금-신규채용(cashNewHire)
+ *   재원을 직접 '현물'로 지정한 배정 → 현물
+ *   재원을 직접 '현금'으로 지정한 배정 → 신규 인력이면 현금-신규채용, 기존 인력이면 현금-중앙행정기관 인정(cashMinistry)
+ *   + 변환 안내 '재원 확인 필요' (기존 인력을 신규채용으로 바꾸지 않음)
+ * - company 없음 → { size: 'sme', specialistRegistered: false }
+ *
  * 형식이 예상과 다르면 손대지 않고 넘겨, 이후 스키마 검증이 오류로 보고하게 한다.
  */
 import defaultPreset from '../rules/presets/default.json';
 
-export const CURRENT_DATASET_VERSION = 4;
+export const CURRENT_DATASET_VERSION = 5;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -72,18 +80,60 @@ function v3to4(d: Obj): Obj {
   };
 }
 
-const STEPS: Record<number, (d: Obj) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4 };
+function v4to5(d: Obj, notes: string[]): Obj {
+  const persons = Array.isArray(d.persons) ? d.persons : [];
+  const hireType = new Map<unknown, unknown>(persons.filter(isObj).map((p) => [p.id, p.hireType]));
+  const names = new Map<unknown, unknown>(persons.filter(isObj).map((p) => [p.id, p.name]));
+  const projectNames = new Map<unknown, unknown>(
+    (Array.isArray(d.projects) ? d.projects : []).filter(isObj).map((p) => [p.id, p.name]),
+  );
+  const assignments = Array.isArray(d.assignments)
+    ? d.assignments.map((a) => {
+        if (!isObj(a) || 'fundSource' in a) return a;
+        const { fundType, ...rest } = a;
+        const isNew = hireType.get(a.personId) === 'new';
+        let fundSource: string;
+        if (fundType === 'inKind') fundSource = 'inKind';
+        else if (fundType === 'cash') {
+          fundSource = isNew ? 'cashNewHire' : 'cashMinistry';
+          if (!isNew)
+            notes.push(
+              `재원 확인 필요: ${String(names.get(a.personId) ?? a.personId)} · ${String(projectNames.get(a.projectId) ?? a.projectId)} 배정의 '현금'을 '현금-중앙행정기관 인정'으로 옮김`,
+            );
+        } else fundSource = isNew ? 'cashNewHire' : 'inKind';
+        return { ...rest, fundSource };
+      })
+    : d.assignments;
+  return {
+    ...d,
+    version: 5,
+    company: isObj(d.company) ? d.company : { size: 'sme', specialistRegistered: false },
+    persons: Array.isArray(d.persons)
+      ? d.persons.map((p) => {
+          if (!isObj(p)) return p;
+          const { hireType: _h, ...rest } = p;
+          return rest;
+        })
+      : d.persons,
+    assignments,
+  };
+}
+
+const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5 };
 
 export interface MigrationResult {
   value: unknown;
   /** 변환했으면 원래 버전 */
   migratedFrom?: number;
+  /** 변환하면서 사용자 확인이 필요한 항목 (예: '재원 확인 필요') */
+  notes?: string[];
 }
 
 export function migrateDataset(raw: unknown): MigrationResult {
   if (!isObj(raw) || typeof raw.version !== 'number' || !(raw.version in STEPS)) return { value: raw };
   const from = raw.version;
+  const notes: string[] = [];
   let d: Obj = raw;
-  while (typeof d.version === 'number' && d.version in STEPS) d = STEPS[d.version]!(d);
-  return { value: d, migratedFrom: from };
+  while (typeof d.version === 'number' && d.version in STEPS) d = STEPS[d.version]!(d, notes);
+  return { value: d, migratedFrom: from, ...(notes.length > 0 ? { notes } : {}) };
 }
