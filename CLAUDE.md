@@ -179,7 +179,7 @@ interface ExternalParticipation {
 - 참여율 0% 배정의 계상액은 0원.
 - 외부 참여 과제는 금액을 계산하지 않는다.
 - **미완성 상태**: 검증 결과에 error가 1건이라도 있으면 보고서(`computeReport`)에 `isComplete: false`와 `errorCount`를 함께 반환한다. UI는 이 상태의 금액을 확정값처럼 보이게 하지 않는다. warning·info는 `isComplete`에 영향 없음 (`warningCount`, `infoCount`는 각각 별도 집계).
-- 부분월(월 중 입사 등)은 v1에서는 월 단위로만 처리하고, 일할 계산은 v2 옵션으로 둔다.
+- 부분월(월 중 시작·종료·입사·퇴사)은 과제별 `partialMonth`로 처리한다(D37, 위 계상 비율). 값이 없는 이전 과제는 한 달.
 - 설계 판단의 근거는 `docs/decisions.md` 참고.
 
 ## 7. 검증 규칙 (engine/validate.ts)
