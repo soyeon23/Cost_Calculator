@@ -42,13 +42,20 @@ export interface SalaryRecord {
   estimated?: EstimatedField[];
 }
 
-export type LeaveType = '육아휴직' | '병가' | '기타';
+export type LeaveType = '출산전후휴가' | '육아휴직' | '병가' | '기타';
 
-/** 휴직 기간 (월 단위, 양끝 포함) */
+/**
+ * 휴직 기간 (월 단위, 양끝 포함). 유형별 처리 (D36)
+ * - 출산전후휴가: 계상 가능. 그 달은 monthlyPay(회사가 지급할 의무가 있는 월 금액, 고용보험 등 정부 지원분 제외)로 계산. 없으면 계상 제외 + LEAVE_PAY_MISSING
+ * - 육아휴직: 직접비 계상 제외 + 간접비 안내 (PARENTAL_LEAVE_INDIRECT)
+ * - 병가·기타: 계상 제외, 사내 규정 확인
+ */
 export interface Leave {
   start: YearMonth;
   end: YearMonth;
   type: LeaveType;
+  /** 출산전후휴가만: 회사 지급 의무 월 금액(원) */
+  monthlyPay?: number;
 }
 
 export interface Person {
@@ -191,7 +198,9 @@ export type IssueCode =
   | 'ANNOUNCE_DATE_MISSING'
   | 'NEW_HIRE_OUT_OF_WINDOW'
   | 'SPECIALIST_NOT_REGISTERED'
-  | 'UNASSIGNED_RECENT_HIRE';
+  | 'UNASSIGNED_RECENT_HIRE'
+  | 'LEAVE_PAY_MISSING'
+  | 'PARENTAL_LEAVE_INDIRECT';
 
 export interface Issue {
   level: IssueLevel;

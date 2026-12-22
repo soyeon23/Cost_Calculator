@@ -208,15 +208,28 @@ function validateAssignment(a: Assignment, person: Person, project: Project): Is
     const s = ymToIndex(leave.start);
     const e = ymToIndex(leave.end);
     const overlap = months.filter((m) => s <= ymToIndex(m) && ymToIndex(m) <= e);
-    if (overlap.length > 0) {
-      issues.push({
-        level: 'error',
-        code: 'ON_LEAVE',
-        message: `${tag} ${leave.type} 기간(${leave.start}~${leave.end}) 중 배정 ${overlap.length}개월 (계상 제외)`,
-        month: overlap[0],
-        ...base,
-      });
+    if (overlap.length === 0) continue;
+    if (leave.type === '출산전후휴가') {
+      // 계상 가능. 월 지급액이 없을 때만 오류 (D36)
+      if (leave.monthlyPay === undefined) {
+        issues.push({
+          level: 'error',
+          code: 'LEAVE_PAY_MISSING',
+          message: `${tag} 출산전후휴가(${leave.start}~${leave.end}) 월 지급액 미입력 ${overlap.length}개월 (계상 제외) · 회사 지급 의무 금액(정부 지원분 제외)을 입력`,
+          month: overlap[0],
+          ...base,
+        });
+      }
+      continue;
     }
+    const note = leave.type === '육아휴직' ? '' : ' · 사내 규정 확인';
+    issues.push({
+      level: 'error',
+      code: 'ON_LEAVE',
+      message: `${tag} ${leave.type} 기간(${leave.start}~${leave.end}) 중 배정 ${overlap.length}개월 (계상 제외${note})`,
+      month: overlap[0],
+      ...base,
+    });
   }
 
   // 급여는 계상 대상이 될 달(과제 기간 안, 재직, 휴직 아님)에만 요구한다
@@ -259,6 +272,7 @@ function validateSalaryStale(data: Dataset, persons: Map<string, Person>, lines:
   // personId|month → 최소 기준 개월 수, 적용 급여 시작월
   const months = new Map<string, { personId: string; month: YearMonth; salaryFrom: YearMonth; threshold: number }>();
   for (const l of lines) {
+    if (l.leavePay) continue; // 출산전후휴가 달은 급여 이력이 아니라 휴가의 월 지급액으로 계산
     const threshold = projectPreset.get(l.projectId)!.salaryStaleMonths;
     const key = `${l.personId}|${l.month}`;
     const cur = months.get(key);
@@ -401,6 +415,30 @@ function validateUnassignedRecentHires(data: Dataset, asOf: string | undefined):
     }));
 }
 
+/**
+ * 육아휴직 간접비 안내 (PARENTAL_LEAVE_INDIRECT, info). 사람 × 육아휴직 1건, 내부 배정과 겹칠 때만 (D36).
+ * 직접비 인건비는 계상 제외(ON_LEAVE)이고, 4대보험 기관부담금·퇴직급여충당금은 간접비로 계상 가능(고시 제69조⑤).
+ */
+function validateParentalLeaves(data: Dataset): Issue[] {
+  const issues: Issue[] = [];
+  for (const p of data.persons) {
+    const mine = data.assignments.filter((a) => a.personId === p.id);
+    for (const l of p.leaves) {
+      if (l.type !== '육아휴직') continue;
+      if (!mine.some((a) => compareYm(a.start, l.end) <= 0 && compareYm(l.start, a.end) <= 0)) continue;
+      issues.push({
+        level: 'info',
+        code: 'PARENTAL_LEAVE_INDIRECT',
+        message: `${p.name || p.id}: 육아휴직(${l.start}~${l.end}) 직접비 인건비 계상 제외 · 4대보험 기관부담금·퇴직급여충당금은 간접비로 계상 가능(제69조⑤)`,
+        personId: p.id,
+        month: l.start,
+        monthEnd: l.end,
+      });
+    }
+  }
+  return issues;
+}
+
 function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue[] {
   const issues: Issue[] = [];
   for (const project of data.projects) {
@@ -506,5 +544,6 @@ export function validate(
   issues.push(...validateEstimatedInputs(data));
   issues.push(...validateFundSources(data, persons, projects));
   issues.push(...validateUnassignedRecentHires(data, options.asOf));
+  issues.push(...validateParentalLeaves(data));
   return issues;
 }

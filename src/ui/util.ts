@@ -32,12 +32,15 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   NEW_HIRE_OUT_OF_WINDOW: '신규채용 인정 기간 밖',
   SPECIALIST_NOT_REGISTERED: '전문연구사업자 미신고',
   UNASSIGNED_RECENT_HIRE: '입사 후 미배정',
+  LEAVE_PAY_MISSING: '출산전후휴가 월 지급액 미입력',
+  PARENTAL_LEAVE_INDIRECT: '육아휴직 간접비 안내',
 };
 
 export const EXCLUDE_LABEL: Record<ExcludeReason, string> = {
   BEFORE_HIRE: '입사 전',
   AFTER_RESIGN: '퇴사 후',
   ON_LEAVE: '휴직',
+  LEAVE_PAY_MISSING: '출산휴가 지급액 없음',
   OUT_OF_PERIOD: '과제 기간 밖',
   NO_SALARY: '급여 없음',
 };

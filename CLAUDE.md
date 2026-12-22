@@ -86,7 +86,11 @@ interface SalaryRecord {
   estimated?: ('insuranceEmployer' | 'severanceReserve')[]; // 자동 추정값 항목 (직접 고치면 빠짐)
 }
 
-interface Leave { start: YearMonth; end: YearMonth; type: '육아휴직' | '병가' | '기타'; }
+interface Leave {
+  start: YearMonth; end: YearMonth;
+  type: '출산전후휴가' | '육아휴직' | '병가' | '기타';
+  monthlyPay?: number;       // 출산전후휴가만: 회사 지급 의무 월 금액(정부 지원분 제외). 그 달은 이 금액 × 참여율로 계상 (D36)
+}
 
 interface SalaryComponents {
   baseSalary: number;        // 기본급(연)
@@ -163,8 +167,9 @@ interface ExternalParticipation {
 - 셀 안의 월 계상액은 반올림 전 정확값(1/120000원 단위 정수, bigint)으로 합산한다. 원 미만 누적 오차 없음.
 - 참여율은 소수 둘째 자리까지 받아 basis point(1% = 100bp) 정수로 변환해 계산·비교한다.
 - **계상 제외 달**: 다음 달은 금액에 넣지 않고 검증 오류로 보고한다.
-  - 과제 기간 밖, 입사월 이전, 퇴사월 다음 달 이후, 휴직 기간, 적용할 급여 없음(첫 급여 이력 시작월 이전)
+  - 과제 기간 밖, 입사월 이전, 퇴사월 다음 달 이후, 휴직 기간(출산전후휴가는 월 지급액이 없을 때만), 적용할 급여 없음(첫 급여 이력 시작월 이전)
 - 퇴사월·휴직은 월 단위로 처리한다 (퇴사월은 계상, 휴직 기간에 걸친 달은 전부 제외).
+- 출산전후휴가 달은 계상한다: 급여 이력 대신 휴가의 `monthlyPay` × 참여율. 육아휴직은 제외하고 간접비 안내만, 병가·기타는 제외 + 사내 규정 확인 (D36).
 - 참여율 0% 배정의 계상액은 0원.
 - 외부 참여 과제는 금액을 계산하지 않는다.
 - **미완성 상태**: 검증 결과에 error가 1건이라도 있으면 보고서(`computeReport`)에 `isComplete: false`와 `errorCount`를 함께 반환한다. UI는 이 상태의 금액을 확정값처럼 보이게 하지 않는다. warning·info는 `isComplete`에 영향 없음 (`warningCount`, `infoCount`는 각각 별도 집계).
@@ -181,7 +186,9 @@ interface ExternalParticipation {
 | OUT_OF_PERIOD | 배정 기간이 과제 기간을 벗어남 (해당 달은 계상 제외) | error |
 | BEFORE_HIRE | 배정 시작월이 입사월보다 앞섬 (해당 달은 계상 제외) | error |
 | AFTER_RESIGN | 퇴사월 다음 달 이후 배정 (배정당 1건, 해당 달은 계상 제외) | error |
-| ON_LEAVE | 휴직 기간 중 배정 (배정·휴직당 1건, 해당 달은 계상 제외) | error |
+| ON_LEAVE | 휴직(육아휴직·병가·기타) 기간 중 배정 (배정·휴직당 1건, 해당 달은 계상 제외) | error |
+| LEAVE_PAY_MISSING | 출산전후휴가 기간 중 배정인데 월 지급액 없음 (배정·휴가당 1건, 해당 달은 계상 제외) | error |
+| PARENTAL_LEAVE_INDIRECT | 육아휴직과 겹치는 배정이 있음: 4대보험 기관부담금·퇴직급여충당금은 간접비로 계상 가능(제69조⑤) (사람 × 육아휴직 1건, `month`~`monthEnd`) | info |
 | NO_SALARY | 그 달에 적용할 급여 이력 없음 (배정당 1건, 계상 대상 달만 판정, 해당 달은 계상 제외) | error |
 | CAP_OVER | 연차별 인건비 합계 > `laborCostCapByYear[연차]` (기본, `projectYear` 포함) / 전체 기간 합계 > `laborCostCap` (선택) | warning |
 | CASH_RATIO | 과제 현금 비율(%) < `cashRatioMin` | warning |
@@ -199,7 +206,8 @@ interface ExternalParticipation {
   | RATE_OVER · CONCURRENT_OVER · PI_OVER | 사람 × **월** (연속된 달도 달마다 1건. 예: 3개월 초과 = 3건) |
   | OUT_OF_PERIOD · AFTER_RESIGN · NO_SALARY | **배정** 1건 (해당 달이 떨어져 있어도 묶어 1건, 메시지에 개월 수·첫 달) |
   | BEFORE_HIRE | 배정 1건 (배정 시작월 기준) |
-  | ON_LEAVE | 배정 × 휴직 기간 1건 |
+  | ON_LEAVE · LEAVE_PAY_MISSING | 배정 × 휴직 기간 1건 |
+  | PARENTAL_LEAVE_INDIRECT | 사람 × 육아휴직 1건 |
   | CAP_OVER | 과제 × 연차 1건 + 전체 기간 한도 1건 |
   | CASH_RATIO | 과제 1건 |
   | CAP_NOT_SET | 과제 × 연차 1건 |
@@ -218,7 +226,7 @@ interface ExternalParticipation {
 - info는 위반이 아닌 입력 누락 안내. `isComplete`와 경고 수에 영향을 주지 않는다.
 - SALARY_STALE: 계상된 달만 판정. 기준 개월 수는 그 달 계상된 과제들의 프리셋 중 가장 엄격한 값(최솟값). 금액에는 영향 없음.
 - 보고서(`computeReport`)는 화면용으로 다음도 함께 반환한다 (엔진이 계산, 화면은 다시 계산하지 않음).
-  - `excluded`: 계상에서 빠진 배정 월과 사유(입사 전 > 퇴사 후 > 휴직 > 과제 기간 밖 > 급여 없음 순으로 1개). 계상 월 + 제외 월 = 배정 전체 월.
+  - `excluded`: 계상에서 빠진 배정 월과 사유(입사 전 > 퇴사 후 > 휴직(출산휴가 지급액 없음 포함) > 과제 기간 밖 > 급여 없음 순으로 1개). 계상 월 + 제외 월 = 배정 전체 월.
   - `personMonths`: 인력·월별 참여율 합계와 항목(내부·외부 과제, 과제 수 산입 여부). RATE_OVER 판정과 같은 값.
 
 ## 8. 규정 프리셋 (rules/presets/default.json)
@@ -290,7 +298,7 @@ interface ExternalParticipation {
 - 연도 경계를 넘는 배정에서 연도별 단가 전환, 연중 급여 변경(예: 4월 인상) 시 변경월부터 단가 전환
 - 첫 급여 이력 이전 달은 NO_SALARY, 마지막 이력은 다음 이력 전까지 계속 적용
 - 퇴사월까지 계상, 다음 달부터 AFTER_RESIGN·계상 제외
-- 휴직 기간 배정은 ON_LEAVE·계상 제외
+- 휴직 기간 배정은 ON_LEAVE·계상 제외. 출산전후휴가는 월 지급액으로 계상, 없으면 LEAVE_PAY_MISSING·계상 제외. 육아휴직은 PARENTAL_LEAVE_INDIRECT(info) (`tests/engine/leave.test.ts`)
 - 외부 참여 과제가 참여율 합계·동시수행·책임자 과제 수에 포함되고 금액에는 영향 없음
 - 3책5공 미산입 과제와 0% 배정은 과제 수에서 제외되고 참여율 합계에는 포함, 0%는 ZERO_RATE(info)
 - 이전 형식(salaryByYear) 백업·IndexedDB 데이터가 자동 변환되는지

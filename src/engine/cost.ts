@@ -141,11 +141,16 @@ export interface CostLine {
   fundSource: FundSource;
   rateBp: number;
   raw: RawAmount;
+  /** 출산전후휴가 달: 급여 대신 휴가의 월 지급액으로 계산 (D36) */
+  leavePay?: true;
 }
 
-export type ExcludeReason = 'BEFORE_HIRE' | 'AFTER_RESIGN' | 'ON_LEAVE' | 'OUT_OF_PERIOD' | 'NO_SALARY';
+export type ExcludeReason = 'BEFORE_HIRE' | 'AFTER_RESIGN' | 'ON_LEAVE' | 'LEAVE_PAY_MISSING' | 'OUT_OF_PERIOD' | 'NO_SALARY';
 
-/** 계상에서 빠진 배정 월 1건 (사유는 1개: 입사 전 > 퇴사 후 > 휴직 > 과제 기간 밖 > 급여 없음 순) */
+/**
+ * 계상에서 빠진 배정 월 1건 (사유는 1개: 입사 전 > 퇴사 후 > 휴직 > 과제 기간 밖 > 급여 없음 순).
+ * 휴직 자리의 사유는 유형에 따라 ON_LEAVE(육아휴직·병가·기타) 또는 LEAVE_PAY_MISSING(출산전후휴가인데 월 지급액 없음).
+ */
 export interface ExcludedMonth {
   assignmentId: string;
   personId: string;
@@ -178,18 +183,23 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
     for (const month of monthRange(a.start, a.end)) {
       const period = findPeriod(project, month);
       const salary = salaryForMonth(person, month);
+      const leave = leaveAt(person, month);
+      // 출산전후휴가는 계상 가능: 월 지급액이 있으면 그 금액으로 (급여 이력 없어도 됨)
+      const paidLeave = leave?.type === '출산전후휴가' && leave.monthlyPay !== undefined ? leave : undefined;
       const reason: ExcludeReason | undefined = isBeforeHire(person, month)
         ? 'BEFORE_HIRE'
         : isAfterResign(person, month)
           ? 'AFTER_RESIGN'
-          : leaveAt(person, month)
-            ? 'ON_LEAVE'
+          : leave && !paidLeave
+            ? leave.type === '출산전후휴가'
+              ? 'LEAVE_PAY_MISSING'
+              : 'ON_LEAVE'
             : !period
               ? 'OUT_OF_PERIOD'
-              : !salary
+              : !salary && !paidLeave
                 ? 'NO_SALARY'
                 : undefined;
-      if (reason || !period || !salary) {
+      if (reason || !period || (!salary && !paidLeave)) {
         out.push({
           kind: 'excluded',
           excluded: { ...ids, month, ...(period ? { projectYear: period.year } : {}), reason: reason ?? 'NO_SALARY' },
@@ -201,12 +211,15 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
         line: {
           ...ids,
           month,
-          salaryFrom: salary.effectiveFrom,
+          // 휴가 달은 급여 이력이 없을 수 있음: 휴가 시작월 (급여 갱신 누락 판정에서는 빠짐)
+          salaryFrom: paidLeave ? (salary?.effectiveFrom ?? paidLeave.start) : salary!.effectiveFrom,
           projectYear: period.year,
           fundType,
           fundSource,
           rateBp,
-          raw: BigInt(annualTotal(salary.components)) * BigInt(rateBp),
+          // 정확값 = 연간 금액 × bp. 휴가 달은 월 지급액 × 12를 연간 금액으로 본다 (월 지급액 × 참여율과 같음)
+          raw: BigInt(paidLeave ? paidLeave.monthlyPay! * 12 : annualTotal(salary!.components)) * BigInt(rateBp),
+          ...(paidLeave ? { leavePay: true as const } : {}),
         },
       });
     }

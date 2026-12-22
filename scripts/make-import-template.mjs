@@ -83,7 +83,7 @@ function rowsFrom(d) {
       label('배정', 'role', a.role),
       label('배정', 'fundSource', fundSourceOf(a, person.get(a.personId))),
     ]),
-    휴직: d.persons.flatMap((p) => p.leaves.map((l) => [p.name, l.start, l.end, l.type])),
+    휴직: d.persons.flatMap((p) => p.leaves.map((l) => [p.name, l.start, l.end, l.type, v(l.monthlyPay)])),
     외부참여: d.externalParticipations.map((x) => [person.get(x.personId).name, x.title, x.organization || null, label('외부참여', 'role', x.role), x.start, x.end, x.rate]),
   };
 }

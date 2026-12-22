@@ -91,6 +91,10 @@ export function issueTarget(i: Issue, personOfAssignment: (id: string) => string
     case 'AFTER_RESIGN':
     case 'ON_LEAVE':
       return cellTarget(i, personOfAssignment);
+    case 'LEAVE_PAY_MISSING':
+    case 'PARENTAL_LEAVE_INDIRECT':
+      if (!i.personId) return undefined;
+      return { label: '인력 정보', go: () => nav.focus({ kind: 'row', personId: i.personId! }, { kind: 'person', id: i.personId! }) };
   }
 }
 

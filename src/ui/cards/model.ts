@@ -101,7 +101,7 @@ export function barGeometry(maxBp: number, limitBp: number): { fillPct: number; 
 
 // ───────── 상태 한 문장 + 고칠 방법 ─────────
 
-const ORDER: IssueCode[] = ['RATE_OVER', 'AFTER_RESIGN', 'ON_LEAVE', 'BEFORE_HIRE', 'OUT_OF_PERIOD', 'NO_SALARY', 'PI_OVER', 'CONCURRENT_OVER'];
+const ORDER: IssueCode[] = ['RATE_OVER', 'AFTER_RESIGN', 'ON_LEAVE', 'LEAVE_PAY_MISSING', 'BEFORE_HIRE', 'OUT_OF_PERIOD', 'NO_SALARY', 'PI_OVER', 'CONCURRENT_OVER'];
 /** 사유 순서 (같은 수준 안에서 목록 정렬에도 사용) */
 export const reasonRank = (code: IssueCode) => {
   const i = ORDER.indexOf(code);
@@ -163,6 +163,7 @@ export function personStatus(d: Dataset, r: CostReport, person: Person, s: RateS
 const EXCLUDED_LABEL: Partial<Record<IssueCode, string>> = {
   AFTER_RESIGN: '퇴사 후 배정',
   ON_LEAVE: '휴직 중 배정',
+  LEAVE_PAY_MISSING: '출산휴가 지급액 미입력',
   BEFORE_HIRE: '입사 전 배정',
   OUT_OF_PERIOD: '과제 기간 밖 배정',
   NO_SALARY: '급여 없음',
@@ -230,6 +231,8 @@ function reasonFor(d: Dataset, r: CostReport, p: Person, s: RateSummary, code: I
       const desc = leaves.map((l) => `${l.type}(${fmtRange(l)})`).join(', ') || '휴직';
       return { code, level, text, hint: `${subject} ${desc} 기간이라 계상에서 빠졌어요. 배정 기간을 휴직 전후로 나누세요.` };
     }
+    case 'LEAVE_PAY_MISSING':
+      return { code, level, text, hint: `${subject} 출산전후휴가 월 지급액이 없어 계상에서 빠졌어요. 인력 상세에서 회사가 지급할 월 금액을 입력하세요.` };
     case 'BEFORE_HIRE':
       return { code, level, text, hint: `${subject} 입사(${p.hireDate}) 전이라 계상에서 빠졌어요. 배정 시작월을 ${euroRo(dateToYm(p.hireDate))} 바꾸세요.` };
     case 'OUT_OF_PERIOD': {

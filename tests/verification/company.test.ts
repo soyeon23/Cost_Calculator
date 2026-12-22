@@ -181,9 +181,14 @@ describe('3. 예상검증결과 ↔ 엔진 검증 결과 (코드 · 대상 · �
     expect(missing).toEqual([]);
   });
 
-  it('새 코드 목록 (예상값 이후 추가, 비교에서 빼고 따로 고정): 공고일이 없는 과제 5개의 공고일 미입력 안내만', () => {
-    expect(newCodeKeys(r.issues)).toEqual(d.projects.map((p) => `info|ANNOUNCE_DATE_MISSING||${p.id}|`));
+  it('새 코드 목록 (예상값 이후 추가, 비교에서 빼고 따로 고정): 공고일 미입력 5건(과제) + 육아휴직 간접비 안내 1건(E17)', () => {
+    expect(newCodeKeys(r.issues)).toEqual([
+      ...d.projects.map((p) => `info|ANNOUNCE_DATE_MISSING||${p.id}|`), // A1: 공고일이 없는 과제
+      'info|PARENTAL_LEAVE_INDIRECT|E17||', // A2: 육아휴직(2027-02~07)과 겹치는 배정. 병가(E33)는 배정이 없어 안내 없음
+    ]);
     expect(d.projects.every((p) => p.announceDate === undefined)).toBe(true);
+    // 새 코드는 모두 참고(info): 오류·경고 건수와 isComplete에 영향 없음
+    expect(r.issues.filter((i) => !isLegacy(i)).every((i) => i.level === 'info')).toBe(true);
   });
 
   it('미완성: isComplete false', () => {

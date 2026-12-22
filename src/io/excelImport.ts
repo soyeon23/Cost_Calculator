@@ -442,7 +442,12 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       errors.push({ sheet: '휴직', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
       continue;
     }
-    const leave: Leave = { start: str(v.start), end: str(v.end), type: v.type as Leave['type'] };
+    const type = v.type as Leave['type'];
+    if (v.monthlyPay !== undefined && type !== '출산전후휴가') {
+      errors.push({ sheet: '휴직', row, col: '월지급액', reason: `월지급액은 출산전후휴가에만 입력 (유형: ${type})` });
+      continue;
+    }
+    const leave: Leave = { start: str(v.start), end: str(v.end), type, ...(v.monthlyPay !== undefined ? { monthlyPay: v.monthlyPay as number } : {}) };
     person.leaves.push(leave);
     leaveCount++;
   }

@@ -64,9 +64,11 @@ export const leaveSchema: z.ZodType<Leave> = z
   .object({
     start: yearMonth,
     end: yearMonth,
-    type: z.enum(['육아휴직', '병가', '기타'], { error: '휴직 유형은 육아휴직·병가·기타 중 하나' }),
+    type: z.enum(['출산전후휴가', '육아휴직', '병가', '기타'], { error: '휴직 유형은 출산전후휴가·육아휴직·병가·기타 중 하나' }),
+    monthlyPay: won.optional(),
   })
-  .refine((l) => ordered(l.start, l.end), { message: '휴직 시작월이 종료월보다 늦습니다', path: ['end'] });
+  .refine((l) => ordered(l.start, l.end), { message: '휴직 시작월이 종료월보다 늦습니다', path: ['end'] })
+  .refine((l) => l.monthlyPay === undefined || l.type === '출산전후휴가', { message: '월 지급액은 출산전후휴가에만 입력', path: ['monthlyPay'] });
 
 
 export const personSchema: z.ZodType<Person> = z

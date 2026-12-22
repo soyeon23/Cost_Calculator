@@ -14,7 +14,7 @@ import { isYearMonth } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
 import { applyEstimates, ESTIMATED_FIELD_LABEL } from '../../engine/estimate';
 import { useApp } from '../../store';
-import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { addMonths, insuranceRate, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
@@ -47,7 +47,15 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const OPTIONAL_ITEMS = ['allowances', 'bonus', 'insuranceEmployer', 'severanceReserve'] as const;
-const LEAVE_TYPES: LeaveType[] = ['육아휴직', '병가', '기타'];
+const LEAVE_TYPES: LeaveType[] = ['출산전후휴가', '육아휴직', '병가', '기타'];
+
+/** 휴직 유형별 처리 안내 (D36) */
+const LEAVE_NOTE: Record<LeaveType, string> = {
+  출산전후휴가: '계상 가능 · 그 기간 월 지급액은 회사가 지급할 의무가 있는 금액(고용보험 등 정부 지원분 제외)',
+  육아휴직: '직접비 인건비 계상 제외 · 4대보험 기관부담금·퇴직급여충당금은 간접비로 계상 가능(제69조⑤)',
+  병가: '계상 제외 · 사내 규정 확인',
+  기타: '계상 제외 · 사내 규정 확인',
+};
 
 /** 외부 과제 입력 중 참여율은 문자열로 보관 */
 type ExtDraft = Omit<ExternalParticipation, 'rate'> & { rateText: string };
@@ -318,11 +326,21 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
         }
       >
         {p.leaves.length === 0 ? (
-          <p className="text-xs text-slate-500">휴직 없음 · 휴직 기간과 겹치는 배정 월은 오류·계상 제외</p>
+          <p className="text-xs text-slate-500">휴직 없음 · 출산전후휴가는 월 지급액으로 계상, 그 밖의 휴직과 겹치는 배정 월은 오류·계상 제외</p>
         ) : (
           p.leaves.map((l, i) => (
-            <div key={i} className="flex items-center gap-1.5">
-              <select aria-label="휴직 유형" className={inputCls} value={l.type} onChange={(e) => setLeave(i, { ...l, type: e.target.value as LeaveType })}>
+            <div key={i} className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <select
+                aria-label="휴직 유형"
+                className={inputCls}
+                value={l.type}
+                onChange={(e) => {
+                  const type = e.target.value as LeaveType;
+                  const { monthlyPay, ...rest } = l;
+                  setLeave(i, type === '출산전후휴가' ? { ...rest, type, ...(monthlyPay !== undefined ? { monthlyPay } : {}) } : { ...rest, type });
+                }}
+              >
                 {LEAVE_TYPES.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
@@ -330,9 +348,27 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
               <YmInput ariaLabel="휴직 시작월" value={l.start} onChange={(v) => setLeave(i, { ...l, start: v })} />
               <span>~</span>
               <YmInput ariaLabel="휴직 종료월" value={l.end} onChange={(v) => setLeave(i, { ...l, end: v })} />
+              {l.type === '출산전후휴가' && (
+                <label className="flex items-center gap-1 text-[13px] text-slate-600">
+                  월 지급액
+                  <OptionalMoneyInput
+                    ariaLabel="출산전후휴가 월 지급액"
+                    value={l.monthlyPay}
+                    onChange={(v) => {
+                      const { monthlyPay: _old, ...rest } = l;
+                      setLeave(i, v === undefined ? rest : { ...rest, monthlyPay: v });
+                    }}
+                  />
+                </label>
+              )}
               <button type="button" className="ml-auto text-xs text-red-700 hover:underline" onClick={() => setP({ ...p, leaves: p.leaves.filter((_, j) => j !== i) })}>
                 삭제
               </button>
+            </div>
+            <p className={cx('text-xs', l.type === '출산전후휴가' && l.monthlyPay === undefined ? 'text-red-700' : 'text-slate-500')} data-testid="leave-note">
+              {l.type === '출산전후휴가' && l.monthlyPay === undefined ? '월 지급액 미입력: 계상 제외 · ' : ''}
+              {LEAVE_NOTE[l.type]}
+            </p>
             </div>
           ))
         )}

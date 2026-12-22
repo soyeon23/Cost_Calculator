@@ -277,3 +277,24 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
     expect(r).toEqual({ ok: false, errors: [{ sheet: '(파일)', reason: '엑셀 파일(.xlsx)로 읽을 수 없음. 파일이 손상되었거나 다른 형식' }] });
   });
 });
+
+describe('휴직: 출산전후휴가 월지급액 (D36)', () => {
+  it('출산전후휴가 + 월지급액 → 계상 가능한 휴가로 불러옴', () => {
+    const rows = base();
+    rows['휴직'] = [['가상하나', '2026-05', '2026-07', '출산전후휴가', '1,500,000']];
+    const r = run(rows);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.persons[0]!.leaves).toEqual([{ start: '2026-05', end: '2026-07', type: '출산전후휴가', monthlyPay: 1_500_000 }]);
+  });
+  it('월지급액을 비운 출산전후휴가도 불러옴 (계산 결과에서 오류)', () => {
+    const rows = base();
+    rows['휴직'] = [['가상하나', '2026-05', '2026-07', '출산전후휴가', null]];
+    const r = run(rows);
+    expect(r.ok && r.dataset.persons[0]!.leaves).toEqual([{ start: '2026-05', end: '2026-07', type: '출산전후휴가' }]);
+  });
+  it('다른 유형에 월지급액을 쓰면 오류', () => {
+    const rows = base();
+    rows['휴직'] = [['가상하나', '2026-05', '2026-07', '병가', 100]];
+    expect(errorsOf(rows)).toEqual([{ sheet: '휴직', row: 3, col: '월지급액', reason: '월지급액은 출산전후휴가에만 입력 (유형: 병가)' }]);
+  });
+});

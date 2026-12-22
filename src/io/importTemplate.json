@@ -70,9 +70,10 @@
         { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 인력 시트의 이름" },
         { "key": "start", "header": "시작월", "type": "ym", "required": true, "note": "필수. YYYY-MM. 휴직에 걸친 달은 계상 제외" },
         { "key": "end", "header": "종료월", "type": "ym", "required": true, "note": "필수. YYYY-MM" },
-        { "key": "type", "header": "유형", "type": "enum", "values": { "육아휴직": "육아휴직", "병가": "병가", "기타": "기타" }, "default": "기타", "note": "육아휴직 / 병가 / 기타. 비우면 기타" }
+        { "key": "type", "header": "유형", "type": "enum", "values": { "출산전후휴가": "출산전후휴가", "육아휴직": "육아휴직", "병가": "병가", "기타": "기타" }, "default": "기타", "note": "출산전후휴가 / 육아휴직 / 병가 / 기타. 비우면 기타. 출산전후휴가는 계상 가능, 그 밖은 계상 제외" },
+        { "key": "monthlyPay", "header": "월지급액", "type": "won", "note": "출산전후휴가만. 회사가 지급할 의무가 있는 월 금액(고용보험 등 정부 지원분 제외), 원. 비우면 그 기간 계상 제외(오류)" }
       ],
-      "example": ["김가상", "2026-08", "2026-09", "병가"]
+      "example": ["김가상", "2026-08", "2026-09", "병가", ""]
     },
     {
       "name": "외부참여",
