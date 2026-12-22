@@ -40,11 +40,11 @@ describe('월 중 계산 방식', () => {
     fireEvent.change(screen.getByLabelText('월 중 계산 방식'), { target: { value: 'half' } });
     expect(screen.getByTestId('partial-note').textContent).toContain('고시 기준이 아닌 기관 관행 — 전문기관 지침 확인');
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 새 과제' } });
-    fireEvent.change(screen.getByLabelText('1차년도 시작월'), { target: { value: '2026-07-16' } });
-    fireEvent.change(screen.getByLabelText('1차년도 종료월'), { target: { value: '2026-12-31' } });
+    fireEvent.change(screen.getByLabelText('협약 시작'), { target: { value: '2026-07-16' } });
+    fireEvent.change(screen.getByLabelText('협약 종료'), { target: { value: '2026-12-31' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 새 과제')!;
-    expect(saved).toMatchObject({ partialMonth: 'half', roundingOverride: { unit: 1000, position: 'row' }, periods: [{ year: 1, start: '2026-07-16', end: '2026-12-31' }] });
+    expect(saved).toMatchObject({ partialMonth: 'half', roundingOverride: { unit: 1000, position: 'row' }, periods: [{ year: 1, start: '2026-07-16', end: '2026-12' }] });
   });
 });
 
@@ -92,5 +92,39 @@ describe('연차별 계상액 · 연구수당 한도 (B3)', () => {
     render(<ProjectPanel projectId="old" />);
     expect(screen.getByTestId('allowance-1').textContent).toBe('4,800,000');
     expect(screen.getByTestId('allowance-2').textContent).toBe('2,400,000');
+  });
+});
+
+describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추가 설정 접힘 (C11)', () => {
+  it('시작은 빈칸·연차 없음 → 협약 기간을 넣으면 12개월 단위 연차, 연차를 고쳐 저장', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    expect((screen.getByLabelText('협약 시작') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByLabelText('1차년도 시작월')).toBeNull();
+    expect(screen.getByText('협약 기간을 넣으면 연차가 만들어져요')).toBeTruthy();
+    // 추가 설정은 접혀 있고, 새 과제의 계산 방식 이름표가 제목에 보임
+    const adv = screen.getByTestId('project-advanced') as HTMLDetailsElement;
+    expect(adv.open).toBe(false);
+    expect(adv.querySelector('summary')!.textContent).toContain('기본값과 다른 항목 2개');
+    expect(adv.querySelector('summary')!.textContent).toContain('반올림: 천 원 · 구간 행별');
+    fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 다년 과제' } });
+    fireEvent.change(screen.getByLabelText('협약 시작'), { target: { value: '2026-04' } });
+    fireEvent.change(screen.getByLabelText('협약 종료'), { target: { value: '2028-12' } });
+    expect([1, 2, 3].map((y) => [(screen.getByLabelText(`${y}차년도 시작월`) as HTMLInputElement).value, (screen.getByLabelText(`${y}차년도 종료월`) as HTMLInputElement).value])).toEqual([
+      ['2026-04', '2027-03'],
+      ['2027-04', '2028-03'],
+      ['2028-04', '2028-12'],
+    ]);
+    fireEvent.change(screen.getByLabelText('2차년도 인건비 한도'), { target: { value: '50,000,000' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 다년 과제')!;
+    expect(saved.periods).toHaveLength(3);
+    expect(saved.laborCostCapByYear).toEqual({ 2: 50_000_000 });
+  });
+
+  it('협약 기간 없이 추가하면 오류', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.getByText(/협약 기간: 입력 필요/)).toBeTruthy();
   });
 });

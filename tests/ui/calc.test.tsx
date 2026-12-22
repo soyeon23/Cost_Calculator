@@ -220,9 +220,17 @@ describe('배정 없는 인원', () => {
     act(() => navStore.getState().setAddPerson(true));
     fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
     fireEvent.change(screen.getByLabelText('새 연구원 기본급(연)'), { target: { value: '48,000,000' } });
+    // 입사일 없이 추가 → 오류, 추가 안 됨 (C12)
+    const before = current().persons.length;
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.getByTestId('add-person-errors').textContent).toBe('입사일: 입력 필요');
+    expect(current().persons).toHaveLength(before);
+    expect(screen.getByText('4대보험·퇴직급여충당금은 추정값으로 넣어요. 실제 금액은 인력 상세에서 고칠 수 있어요')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-01' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const p = current().persons.at(-1)!;
-    expect(p).toMatchObject({ name: '홍가상', hireDateEstimated: true });
+    expect(p).toMatchObject({ name: '홍가상', hireDate: '2026-01-01' });
+    expect(p).not.toHaveProperty('hireDateEstimated');
     expect(rowIds()).toContain(p.id);
     const row = screen.getByTestId(`row-${p.id}`);
     expect(expanded(p.id)).toBe(true);

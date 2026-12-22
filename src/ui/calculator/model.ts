@@ -37,29 +37,44 @@ export const insuranceRate = (d: Pick<Dataset, 'presets'>) => resolvePreset(d.pr
 export const thisMonth = (now = new Date()): YearMonth =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-/** 빠른 추가 기본 입사월: 등록된 과제 중 가장 이른 시작월, 없으면 이번 달 */
-export function defaultHireYm(d: Pick<Dataset, 'projects'>, now = new Date()): YearMonth {
-  const starts = d.projects.flatMap((p) => p.periods.map((x) => x.start)).filter(isYearMonth);
-  return starts.length > 0 ? starts.sort(compareYm)[0]! : thisMonth(now);
-}
-
-/** 이름 + 기본급만으로 만드는 인력. 입사일은 기본값(확인 필요), 4대보험·퇴직급여충당금은 추정 */
+/** 연구원 추가 창(C12): 이름 · 직급 · 기본급 · 입사일(필수) · 퇴사일(선택). 4대보험·퇴직급여충당금은 추정 */
 export function createQuickPerson(
   id: string,
-  input: { name: string; position?: string; baseSalary: number },
+  input: { name: string; position?: string; baseSalary: number; hireDate: string; resignDate?: string },
   d: Pick<Dataset, 'projects' | 'presets'>,
-  now = new Date(),
 ): Person {
-  const ym = defaultHireYm(d, now);
+  // 입사일은 필수 입력 (C12). 짐작한 기본값(hireDateEstimated)은 더 만들지 않음 — 이전 데이터의 표시는 그대로
+  const hireDate = normalizeDateInput(input.hireDate, 'start');
+  const resign = input.resignDate?.trim() ? normalizeDateInput(input.resignDate, 'end') : '';
   return {
     id,
     name: input.name.trim(),
     position: (input.position ?? '').trim(),
-    hireDate: `${ym}-01`,
-    hireDateEstimated: true,
-    salaryHistory: [estimatedRecord(input.baseSalary, ym, insuranceRate(d))],
+    hireDate,
+    ...(resign ? { resignDate: resign } : {}),
+    salaryHistory: [estimatedRecord(input.baseSalary, hireDate.slice(0, 7), insuranceRate(d))],
     leaves: [],
   };
+}
+
+/** 연구원 추가 창의 입사일·퇴사일 검사: 오류 문구 목록 (빈 목록 = 통과) */
+export function quickPersonDateErrors(hireDate: string, resignDate: string): string[] {
+  const errs: string[] = [];
+  const valid = (t: string, kind: 'start' | 'end') => {
+    const n = normalizeDateInput(t, kind);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(n)) return undefined;
+    const [y, m, dd] = n.split('-').map(Number) as [number, number, number];
+    return m >= 1 && m <= 12 && dd >= 1 && dd <= new Date(Date.UTC(y, m, 0)).getUTCDate() ? n : undefined;
+  };
+  const h = hireDate.trim() ? valid(hireDate, 'start') : undefined;
+  if (!hireDate.trim()) errs.push('입사일: 입력 필요');
+  else if (!h) errs.push('입사일: YYYY-MM 또는 YYYY-MM-DD');
+  if (resignDate.trim()) {
+    const r = valid(resignDate, 'end');
+    if (!r) errs.push('퇴사일: YYYY-MM 또는 YYYY-MM-DD');
+    else if (h && r < h) errs.push('퇴사일: 입사일보다 뒤여야 함');
+  }
+  return errs;
 }
 
 /**

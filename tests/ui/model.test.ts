@@ -4,7 +4,7 @@ import { createSampleDataset } from '../../src/sample/sampleData';
 import {
   buildGrid,
   createQuickPerson,
-  defaultHireYm,
+  quickPersonDateErrors,
   draftAssignment,
   isDefaultAssignment,
   normalizeDateInput,
@@ -18,21 +18,19 @@ import { dataset, person, project, salary } from '../engine/fixtures';
 const NOW = new Date(2026, 11, 21);
 
 describe('빠른 추가', () => {
-  it('입사월 기본값 = 가장 이른 과제 시작월, 과제가 없으면 이번 달', () => {
-    const d = dataset({
-      projects: [
-        project({ id: 'a', periods: [{ year: 1, start: '2026-07', end: '2026-12' }] }),
-        project({ id: 'b', periods: [{ year: 1, start: '2026-03', end: '2026-12' }] }),
-      ],
-    });
-    expect(defaultHireYm(d, NOW)).toBe('2026-03');
-    expect(defaultHireYm(dataset({}), NOW)).toBe('2026-12');
+  it('입사일(필수) · 퇴사일(선택) 검사: 월만 넣으면 입사 1일 · 퇴사 말일', () => {
+    expect(quickPersonDateErrors('', '')).toEqual(['입사일: 입력 필요']);
+    expect(quickPersonDateErrors('2026-13', '')).toEqual(['입사일: YYYY-MM 또는 YYYY-MM-DD']);
+    expect(quickPersonDateErrors('2026-02-30', '')).toEqual(['입사일: YYYY-MM 또는 YYYY-MM-DD']);
+    expect(quickPersonDateErrors('2026-04', '2026-03')).toEqual(['퇴사일: 입사일보다 뒤여야 함']);
+    expect(quickPersonDateErrors('2026-04-15', '2026-04')).toEqual([]);
   });
 
-  it('이름+기본급 → 입사일 기본값(확인 필요), 4대보험·퇴직급여충당금 추정, 포함 체크 켬', () => {
+  it('이름+기본급+입사일 → 입사일 그대로(짐작 표시 없음), 급여는 입사월부터 · 4대보험·퇴직급여충당금 추정', () => {
     const d = dataset({ projects: [project({ id: 'a', periods: [{ year: 1, start: '2026-04', end: '2027-03' }] })] });
-    const p = createQuickPerson('p1', { name: ' 홍가상 ', baseSalary: 48_000_000 }, d, NOW);
-    expect(p).toMatchObject({ id: 'p1', name: '홍가상', position: '', hireDate: '2026-04-01', hireDateEstimated: true, leaves: [] });
+    const p = createQuickPerson('p1', { name: ' 홍가상 ', baseSalary: 48_000_000, hireDate: '2026-04', resignDate: '2027-02' }, d);
+    expect(p).toMatchObject({ id: 'p1', name: '홍가상', position: '', hireDate: '2026-04-01', resignDate: '2027-02-28', leaves: [] });
+    expect(p).not.toHaveProperty('hireDateEstimated');
     expect(p).not.toHaveProperty('hireType');
     expect(p.salaryHistory).toHaveLength(1);
     expect(p.salaryHistory[0]).toMatchObject({

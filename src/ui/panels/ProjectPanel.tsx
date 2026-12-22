@@ -5,7 +5,8 @@ import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
-import { projectTags } from '../calculator/tags';
+import { projectTags, type Tag } from '../calculator/tags';
+import { splitAgreement } from './agreement';
 import { allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { useApp } from '../../store';
@@ -45,13 +46,12 @@ interface PeriodRow extends ProjectPeriod {
 }
 
 function newProject(presetId: string): Project {
-  const start = thisMonth();
   return {
     id: newId('project'),
     code: '',
     name: '',
     agency: '',
-    periods: [{ year: 1, start, end: addMonths(start, 11) }],
+    periods: [], // 협약 기간을 넣으면 연차를 자동으로 나눔 (C11). 시작월은 빈칸으로 시작
     rulePresetId: presetId,
     projectType: 'rnd',
     countsTowardLimit: true,
@@ -63,7 +63,7 @@ function newProject(presetId: string): Project {
 /** 스키마 외 연차 구성 검사: 연차 1부터 연속, 기간이 앞 연차 뒤에 오도록 */
 function periodErrors(rows: PeriodRow[]): string[] {
   const errs: string[] = [];
-  if (rows.length === 0) errs.push('연차: 1개 이상 필요');
+  if (rows.length === 0) errs.push('협약 기간: 입력 필요 (넣으면 연차를 12개월 단위로 나눔)');
   rows.forEach((r, i) => {
     const prev = rows[i - 1];
     if (prev && isYmOrDate(r.start) && isYmOrDate(prev.end) && startDateOf(r.start) <= endDateOf(prev.end)) {
@@ -96,6 +96,13 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const [rows, setRows] = useState<PeriodRow[]>(() =>
     [...props.initial.periods].sort((a, b) => a.year - b.year).map((x) => ({ ...x, cap: props.initial.laborCostCapByYear?.[x.year] })),
   );
+  const span0 = projectSpan(props.initial);
+  const [agree, setAgree] = useState({ start: span0?.start ?? '', end: span0?.end ?? '' });
+  const setAgreement = (next: { start: string; end: string }) => {
+    setAgree(next);
+    const split = splitAgreement(next.start, next.end);
+    if (split) setRows(split.map((x) => ({ ...x, cap: rows.find((r) => r.year === x.year)?.cap })));
+  };
   const [cashRatioText, setCashRatioText] = useState(props.initial.cashRatioMin === undefined ? '' : String(props.initial.cashRatioMin));
   const [errors, setErrors] = useState<string[]>([]);
   const set = (patch: Partial<Project>) => setP({ ...p, ...patch });
@@ -190,7 +197,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           기본값과 다른 계산 방식 <TagList tags={projectTags(p, allPersons)} />
         </div>
       )}
-      <Section title="과제 정보">
+      <Section title="과제 정보 (필수)">
         <div className="grid grid-cols-2 gap-2">
           <Field label="과제명" className="col-span-2">
             <input className={inputCls} value={p.name} onChange={(e) => set({ name: e.target.value })} />
@@ -198,36 +205,12 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           <Field label="과제번호">
             <input className={inputCls} value={p.code} onChange={(e) => set({ code: e.target.value })} />
           </Field>
-          <Field label="전담기관">
-            <input className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
-          </Field>
-          <Field label="과제 유형">
-            <select className={inputCls} value={p.projectType} onChange={(e) => set({ projectType: e.target.value as ProjectType })}>
-              {(Object.keys(PROJECT_TYPE_LABEL) as ProjectType[]).map((t) => (
-                <option key={t} value={t}>
-                  {PROJECT_TYPE_LABEL[t]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="적용 프리셋">
-            <select className={inputCls} value={p.rulePresetId} onChange={(e) => set({ rulePresetId: e.target.value })}>
-              {presets.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <label className="col-span-2 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={p.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />
-            3책5공(동시수행 과제 {preset.maxConcurrentProjects}개 · 책임자 과제 {preset.maxPIProjects}개) 산입 (해제 시 과제 수에서 제외, 참여율 합계에는 포함 · 해당 여부는 지침 확인)
-          </label>
-          <Field label="현금 최소 비율 (%, 선택)">
-            <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />
-          </Field>
-          <Field label="전체 기간 인건비 한도 (선택)">
-            <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
+          <Field label="협약 기간" className="col-span-2" hint="YYYY-MM 또는 YYYY-MM-DD · 넣으면 12개월 단위로 연차를 나눠요 (아래에서 고칠 수 있음)">
+            <span className="flex items-center gap-1.5">
+              <YmInput allowDate ariaLabel="협약 시작" value={agree.start} onChange={(v) => setAgreement({ ...agree, start: v })} />
+              <span className="text-slate-500">~</span>
+              <YmInput allowDate ariaLabel="협약 종료" value={agree.end} onChange={(v) => setAgreement({ ...agree, end: v })} />
+            </span>
           </Field>
         </div>
       </Section>
@@ -245,6 +228,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           </div>
         }
       >
+        {rows.length === 0 && <p className="text-[13px] text-slate-500">협약 기간을 넣으면 연차가 만들어져요</p>}
         <table className="text-sm">
           <thead className="text-left text-xs text-slate-500">
             <tr>
@@ -283,34 +267,83 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </Section>
       )}
 
-      <Section title="월 중 시작·종료 달 계산">
-        <PartialMonthField value={p.partialMonth ?? 'full'} onChange={(partialMonth) => set({ partialMonth })} />
-      </Section>
+      <details className="group rounded-xl border border-sage-200 bg-sage-50/40 p-3" data-testid="project-advanced">
+        <summary className="cursor-pointer text-sm font-semibold text-brand-800">
+          추가 설정
+          <span className="ml-2 text-[13px] font-normal text-slate-500">
+            {advancedTags(p, allPersons, cashRatioText).length === 0 ? '모두 기본값' : `기본값과 다른 항목 ${advancedTags(p, allPersons, cashRatioText).length}개`}
+          </span>
+          <span className="mt-1 block font-normal">
+            <TagList tags={advancedTags(p, allPersons, cashRatioText)} />
+          </span>
+        </summary>
+        <div className="mt-3 space-y-5">
+          <Section title="과제 속성">
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="전담기관">
+                <input className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
+              </Field>
+              <Field label="과제 유형">
+                <select className={inputCls} value={p.projectType} onChange={(e) => set({ projectType: e.target.value as ProjectType })}>
+                  {(Object.keys(PROJECT_TYPE_LABEL) as ProjectType[]).map((t) => (
+                    <option key={t} value={t}>
+                      {PROJECT_TYPE_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="적용 프리셋">
+                <select className={inputCls} value={p.rulePresetId} onChange={(e) => set({ rulePresetId: e.target.value })}>
+                  {presets.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <label className="col-span-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={p.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />
+                3책5공(동시수행 과제 {preset.maxConcurrentProjects}개 · 책임자 과제 {preset.maxPIProjects}개) 산입 (해제 시 과제 수에서 제외, 참여율 합계에는 포함 · 해당 여부는 지침 확인)
+              </label>
+              <Field label="현금 최소 비율 (%, 선택)">
+                <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />
+              </Field>
+              <Field label="전체 기간 인건비 한도 (선택)">
+                <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
+              </Field>
+            </div>
+          </Section>
 
-      <Section title="계상 표기 방식">
-        <CostMethodField
-          method={p.costMethod ?? 'segment'}
-          adjust={p.finalRateAdjust}
-          years={rows.map((r) => r.year)}
-          people={allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id))}
-          onChange={(costMethod, finalRateAdjust) => setP({ ...p, costMethod, finalRateAdjust })}
-        />
-      </Section>
+          <Section title="신규채용 인정 기간">
+            <NewHireFields p={{ ...p, periods: rows.map(({ year, start, end }) => ({ year, start, end })) }} set={set} />
+          </Section>
 
-      <Section title="금액 반올림">
-        <RoundingField
-          value={p.roundingOverride}
-          presetText={(() => {
-            const r = presets.find((x) => x.id === p.rulePresetId)?.rounding;
-            return r ? `${r.unit.toLocaleString('ko-KR')}원 미만 ${r.mode === 'floor' ? '절사' : r.mode === 'ceil' ? '올림' : '반올림'} · 사람·연차 셀별` : '';
-          })()}
-          onChange={(roundingOverride) => setP({ ...p, roundingOverride })}
-        />
-      </Section>
+          <Section title="월 중 시작·종료 달 계산">
+            <PartialMonthField value={p.partialMonth ?? 'full'} onChange={(partialMonth) => set({ partialMonth })} />
+          </Section>
 
-      <Section title="추가 설정 · 신규채용 인정 기간">
-        <NewHireFields p={{ ...p, periods: rows.map(({ year, start, end }) => ({ year, start, end })) }} set={set} />
-      </Section>
+          <Section title="계상 표기 방식">
+            <CostMethodField
+              method={p.costMethod ?? 'segment'}
+              adjust={p.finalRateAdjust}
+              years={rows.map((r) => r.year)}
+              people={allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id))}
+              onChange={(costMethod, finalRateAdjust) => setP({ ...p, costMethod, finalRateAdjust })}
+            />
+          </Section>
+
+          <Section title="금액 반올림">
+            <RoundingField
+              value={p.roundingOverride}
+              presetText={(() => {
+                const r = presets.find((x) => x.id === p.rulePresetId)?.rounding;
+                return r ? `${r.unit.toLocaleString('ko-KR')}원 미만 ${r.mode === 'floor' ? '절사' : r.mode === 'ceil' ? '올림' : '반올림'} · 사람·연차 셀별` : '';
+              })()}
+              onChange={(roundingOverride) => setP({ ...p, roundingOverride })}
+            />
+          </Section>
+        </div>
+      </details>
     </SidePanel>
   );
 }
@@ -321,6 +354,18 @@ const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
   half: '그 달 계상 시작일 1~15일 + 종료일 16일~말일이면 1개월, 아니면 0.5개월 · 입사·퇴사일에도 적용 · 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인',
   full: '월 중 시작·종료도 그 달 전체 (입사월·퇴사월 전체 계상)',
 };
+
+/** '추가 설정' 접힘 제목에 보일 이름표: 계산 방식(projectTags) + 기본값과 다른 과제 속성 */
+function advancedTags(p: Project, persons: Person[], cashRatioText: string): Tag[] {
+  const tags: Tag[] = [];
+  if (p.agency.trim()) tags.push({ label: '전담기관', value: p.agency.trim() });
+  if (p.projectType !== 'rnd') tags.push({ label: '과제 유형', value: PROJECT_TYPE_LABEL[p.projectType] });
+  if (!p.countsTowardLimit) tags.push({ label: '3책5공', value: '산입 안 함' });
+  if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
+  if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 한도', value: `${fmtNum(p.laborCostCap)}원` });
+  if (p.announceDate) tags.push({ label: '공고일', value: p.announceDate });
+  return [...tags, ...projectTags(p, persons)];
+}
 
 /** 저장된 과제의 연차별 계상액(엔진 값)과 연구수당 계상 한도 (B3, 고시 제26조①) */
 function YearAmounts({ project }: { project: Project }) {

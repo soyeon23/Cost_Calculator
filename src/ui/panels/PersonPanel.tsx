@@ -302,6 +302,11 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
                         />
                       )}
                     </span>
+                    {k === 'bonus' && (
+                      <span className="col-start-2 text-[13px] text-orange-800" data-testid="bonus-note">
+                        연구수당·연구개발능률성과급은 넣지 마세요 (고시 제65조③)
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>

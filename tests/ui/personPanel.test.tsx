@@ -51,3 +51,11 @@ describe('휴직 유형별 입력', () => {
     expect(appStore.getState().dataset.persons[0]!.leaves).toEqual([{ start: '2026-04', end: '2026-06', type: '육아휴직' }]);
   });
 });
+
+describe('급여 입력 안내 (C13)', () => {
+  it("'상여' 칸에 연구수당·연구개발능률성과급 제외 안내", () => {
+    appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryByYear: { 2026: salary(40_000_000) } })] }));
+    render(<PersonPanel personId="p1" />);
+    expect(screen.getAllByTestId('bonus-note')[0]!.textContent).toBe('연구수당·연구개발능률성과급은 넣지 마세요 (고시 제65조③)');
+  });
+});
