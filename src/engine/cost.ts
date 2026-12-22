@@ -54,6 +54,13 @@ export function monthFraction(mode: PartialMonthMode, startDay: number, endDay: 
   }
 }
 
+/** 과제에 적용할 반올림 (D38): 과제 설정이 있으면 그 단위·위치 + 절사, 없으면 프리셋 규칙 · 셀별 */
+export function effectiveRounding(project: Pick<Project, 'roundingOverride'>, preset: { rounding: RoundingRule }): Required<RoundingRule> {
+  const o = project.roundingOverride;
+  if (o) return { unit: o.unit, mode: 'floor', position: o.position };
+  return { unit: preset.rounding.unit, mode: preset.rounding.mode, position: preset.rounding.position ?? 'cell' };
+}
+
 /** 과제의 월 중 계산 방식 (없으면 한 달: 이전 데이터와 같은 결과) */
 export const partialMonthOf = (project: Pick<Project, 'partialMonth'>): PartialMonthMode => project.partialMonth ?? 'full';
 

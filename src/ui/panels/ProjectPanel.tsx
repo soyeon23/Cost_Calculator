@@ -1,6 +1,6 @@
 /** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
 import { useState } from 'react';
-import type { NewHireUntilMode, PartialMonthMode, Project, ProjectPeriod, ProjectType } from '../../domain/types';
+import type { NewHireUntilMode, PartialMonthMode, Project, ProjectPeriod, ProjectType, RoundingPosition } from '../../domain/types';
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
@@ -121,6 +121,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       projectType: p.projectType,
       countsTowardLimit: p.countsTowardLimit,
       ...(p.partialMonth ? { partialMonth: p.partialMonth } : {}),
+      ...(p.roundingOverride ? { roundingOverride: p.roundingOverride } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
@@ -266,6 +267,17 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         <PartialMonthField value={p.partialMonth ?? 'full'} onChange={(partialMonth) => set({ partialMonth })} />
       </Section>
 
+      <Section title="금액 반올림">
+        <RoundingField
+          value={p.roundingOverride}
+          presetText={(() => {
+            const r = presets.find((x) => x.id === p.rulePresetId)?.rounding;
+            return r ? `${r.unit.toLocaleString('ko-KR')}원 미만 ${r.mode === 'floor' ? '절사' : r.mode === 'ceil' ? '올림' : '반올림'} · 사람·연차 셀별` : '';
+          })()}
+          onChange={(roundingOverride) => setP({ ...p, roundingOverride })}
+        />
+      </Section>
+
       <Section title="추가 설정 · 신규채용 인정 기간">
         <NewHireFields p={{ ...p, periods: rows.map(({ year, start, end }) => ({ year, start, end })) }} set={set} />
       </Section>
@@ -279,6 +291,42 @@ const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
   half: '그 달 계상 시작일 1~15일 + 종료일 16일~말일이면 1개월, 아니면 0.5개월 · 입사·퇴사일에도 적용 · 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인',
   full: '월 중 시작·종료도 그 달 전체 (입사월·퇴사월 전체 계상)',
 };
+
+const POSITION_LABEL: Record<RoundingPosition, string> = { cell: '사람·연차 셀별 (기존)', row: '구간 행별', month: '월별' };
+
+/** 금액 반올림 (D38): 프리셋 그대로 또는 단위(원·천 원) × 위치, 절사 */
+function RoundingField(props: { value: Project['roundingOverride']; presetText: string; onChange: (v: Project['roundingOverride']) => void }) {
+  const v = props.value;
+  return (
+    <div className="space-y-1">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={!v} onChange={(e) => props.onChange(e.target.checked ? undefined : { unit: 1000, position: 'row' })} />
+        프리셋 그대로 ({props.presetText})
+      </label>
+      {v && (
+        <span className="flex flex-wrap items-center gap-2">
+          <select aria-label="반올림 단위" className={inputCls} value={v.unit} onChange={(e) => props.onChange({ ...v, unit: Number(e.target.value) })}>
+            <option value={1}>원</option>
+            <option value={1000}>천 원</option>
+          </select>
+          <select aria-label="반올림 위치" className={inputCls} value={v.position} onChange={(e) => props.onChange({ ...v, position: e.target.value as RoundingPosition })}>
+            {(Object.keys(POSITION_LABEL) as RoundingPosition[]).map((k) => (
+              <option key={k} value={k}>
+                {POSITION_LABEL[k]}
+              </option>
+            ))}
+          </select>
+          <span className="text-[13px] text-slate-600">미만 절사</span>
+        </span>
+      )}
+      <ul className="list-disc pl-4 text-xs text-slate-500">
+        <li>구간 행별: 행 지급액 = 연봉 × 구간 개월 ÷ 12 × 참여율을 행마다 절사 (참여율·급여가 바뀌면 행이 나뉨)</li>
+        <li>월별: 월 계상액마다 절사 · 셀별: 사람 × 연차 × 재원 합계에서 1회 절사</li>
+        <li>합계는 어느 방식이든 절사된 금액의 단순 합</li>
+      </ul>
+    </div>
+  );
+}
 
 /** 월 중 계산 방식 (D37). 참여율 합계(월 100%)도 같은 비율로 금액 기준 판정 */
 function PartialMonthField(props: { value: PartialMonthMode; onChange: (v: PartialMonthMode) => void }) {

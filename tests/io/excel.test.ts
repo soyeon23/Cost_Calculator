@@ -113,6 +113,10 @@ describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
     expect(info['완성 여부']).toBe('확정');
     expect(info['  월 참여율 합계 상한']).toBe('100%');
     expect(info['  금액 처리']).toBe('1,000원 미만 절사');
+    // 과제별 계산 방식 (D37·D38): 설정이 없으면 한 달 · 프리셋 셀별
+    expect(info['과제별 계산 방식']).toBeDefined();
+    expect(info['  월 중 계산']).toBe('한 달');
+    expect(info['  반올림']).toBe('1,000원 미만 절사 · 사람·연차 셀별 (프리셋)');
   });
 });
 

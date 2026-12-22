@@ -120,6 +120,12 @@ export const projectSchema: z.ZodType<Project> = z.object({
   newHireUntilMode: z.enum(['projectEnd', 'year1End', 'custom']).optional(),
   newHireUntil: date.optional(),
   partialMonth: z.enum(['daily', 'half', 'full'], { error: '월 중 계산 방식은 일할·반월·한 달 중 하나' }).optional(),
+  roundingOverride: z
+    .object({
+      unit: z.union([z.literal(1), z.literal(1000)], { error: '반올림 단위는 원(1)·천 원(1000) 중 하나' }),
+      position: z.enum(['month', 'row', 'cell'], { error: '반올림 위치는 월별·구간 행별·셀별 중 하나' }),
+    })
+    .optional(),
 });
 
 export const assignmentSchema: z.ZodType<Assignment> = z
@@ -157,6 +163,7 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
   rounding: z.object({
     unit: z.number().int().positive(),
     mode: z.enum(['floor', 'round', 'ceil']),
+    position: z.enum(['month', 'row', 'cell']).optional(),
   }),
   salaryStaleMonths: z.number().int().positive(),
   insuranceEmployerRate: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1, '1 이하여야 합니다'),

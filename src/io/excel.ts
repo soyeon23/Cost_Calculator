@@ -5,7 +5,9 @@
 import type { WorkBook } from 'xlsx';
 import type { Dataset, Issue, IssueLevel } from '../domain/types';
 import type { CostSummary } from '../engine/aggregate';
+import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
+import { resolvePreset } from '../rules';
 import { ISSUE_LABEL } from '../ui/util';
 import { fileStamp } from './fileName';
 
@@ -27,6 +29,8 @@ export interface ExcelExport {
 const LEVEL_LABEL: Record<IssueLevel, string> = { error: '오류', warning: '경고', info: '참고' };
 const LEVEL_ORDER: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
 const ROUNDING_MODE = { floor: '절사', round: '반올림', ceil: '올림' } as const;
+const ROUNDING_POSITION = { month: '월별', row: '구간 행별', cell: '사람·연차 셀별' } as const;
+const PARTIAL_MONTH = { daily: '일할', half: '반월 (기관 관행 — 전문기관 지침 확인)', full: '한 달' } as const;
 const amounts = (s: CostSummary): number[] => [s.cash, s.inKind, s.total];
 
 export function incompleteNotice(r: CostReport): string | undefined {
@@ -116,7 +120,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
     ['완성 여부', r.isComplete ? '확정' : `미완성 · 오류 ${r.errorCount}건`],
     ['오류 · 경고 · 참고', `${r.errorCount} · ${r.warningCount} · ${r.infoCount}`],
     ['인력 · 과제 · 배정', `${d.persons.length}명 · ${d.projects.length}개 · ${d.assignments.length}건`],
-    ['금액 기준', '과제 × 인원 × 연차 × 현금/현물 셀마다 1회 반올림, 그 위 합계는 단순 합 (계산기·계상표와 같은 값)'],
+    ['금액 기준', '과제별 반올림 위치(아래 과제별 계산 방식)에서 1회 반올림, 셀(과제 × 인원 × 연차 × 재원) 위 합계는 단순 합 (계산기·계상표와 같은 값)'],
     [],
     ['적용 프리셋', '수치는 해당 연도 연구개발비 사용 기준·전담기관 지침으로 확인 필요'],
   ];
@@ -131,6 +135,15 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
       ['  금액 처리', `${p.rounding.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[p.rounding.mode]}`],
       ['  급여 갱신 알림 기준', `${p.salaryStaleMonths}개월`],
       ['  4대보험 기관부담 추정 요율', `${Math.round(p.insuranceEmployerRate * 10000) / 100}%`],
+    );
+  }
+  info.push([], ['과제별 계산 방식', '월 중 시작·종료 달 계산과 금액 반올림 (D37·D38)']);
+  for (const pj of d.projects) {
+    const rule = effectiveRounding(pj, resolvePreset(d.presets, pj.rulePresetId));
+    info.push(
+      ['과제', pj.name || pj.code || pj.id],
+      ['  월 중 계산', PARTIAL_MONTH[partialMonthOf(pj)]],
+      ['  반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[rule.mode]} · ${ROUNDING_POSITION[rule.position]}${pj.roundingOverride ? '' : ' (프리셋)'}`],
     );
   }
 

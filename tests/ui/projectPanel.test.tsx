@@ -39,3 +39,17 @@ describe('월 중 계산 방식', () => {
     expect(saved).toMatchObject({ partialMonth: 'half', periods: [{ year: 1, start: '2026-07-16', end: '2026-12-31' }] });
   });
 });
+
+describe('금액 반올림 (D38)', () => {
+  it('기본은 프리셋 그대로(값 없음), 해제하면 천 원 · 구간 행별, 단위·위치를 바꿔 저장', () => {
+    render(<ProjectPanel projectId="old" />);
+    const keep = screen.getByRole('checkbox', { name: /^프리셋 그대로/ }) as HTMLInputElement;
+    expect(keep.checked).toBe(true);
+    fireEvent.click(keep);
+    expect((screen.getByLabelText('반올림 위치') as HTMLSelectElement).value).toBe('row');
+    fireEvent.change(screen.getByLabelText('반올림 단위'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('반올림 위치'), { target: { value: 'month' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.projects[0]!.roundingOverride).toEqual({ unit: 1, position: 'month' });
+  });
+});

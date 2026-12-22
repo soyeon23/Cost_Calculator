@@ -109,6 +109,8 @@ export interface Project {
   newHireUntil?: string;
   /** 월 중 시작·종료 달 계산 방식 (D37). 없으면 'full'(한 달, 이전 데이터와 같은 결과). 새 과제는 'daily' */
   partialMonth?: PartialMonthMode;
+  /** 과제별 금액 반올림 (D38): 단위(1 = 원, 1000 = 천 원) × 위치, 방법은 절사. 없으면 프리셋 규칙 · 셀별 */
+  roundingOverride?: { unit: number; position: RoundingPosition };
 }
 
 export type NewHireUntilMode = 'projectEnd' | 'year1End' | 'custom';
@@ -148,7 +150,12 @@ export interface RoundingRule {
   /** 반올림 단위(원). 1000 = 천 원 단위 */
   unit: number;
   mode: RoundingMode;
+  /** 반올림 위치 (D38). 없으면 'cell'(사람 × 과제 × 연차 × 재원 셀, 기존 동작) */
+  position?: RoundingPosition;
 }
+
+/** 월별(월 계상액마다) / 구간 행별(배정 × 연차 × 같은 급여 구간) / 셀별(사람 × 과제 × 연차 × 재원) */
+export type RoundingPosition = 'month' | 'row' | 'cell';
 
 export interface RulePreset {
   id: string;
