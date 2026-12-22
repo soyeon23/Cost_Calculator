@@ -366,6 +366,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
 
           <Section title="계상 표기 방식">
             <CostMethodField
+              {...(props.isNew ? {} : { projectId: p.id })}
               method={p.costMethod ?? 'segment'}
               adjust={p.finalRateAdjust}
               years={rows.map((r) => r.year)}
@@ -459,6 +460,7 @@ function YearAmounts({ project }: { project: Project }) {
             <th className="text-right font-normal">계상액</th>
             <th className="text-right font-normal">한도</th>
             <th className="text-right font-normal">연구수당 한도</th>
+            <th />
           </tr>
         </thead>
         <tbody>
@@ -472,6 +474,16 @@ function YearAmounts({ project }: { project: Project }) {
               <td className="text-right text-slate-600">{y.cap !== undefined ? fmtNum(y.cap) : '미입력'}</td>
               <td className="text-right" data-testid={`allowance-${y.year}`}>
                 {fmtNum(y.allowance)}
+              </td>
+              <td className="pl-2 text-right">
+                <button
+                  type="button"
+                  className="whitespace-nowrap text-xs text-brand-700 hover:underline"
+                  aria-label={`${y.year}차년도 목표 금액 맞추기`}
+                  onClick={() => navStore.getState().openGoalSeek({ projectId: project.id, projectYear: y.year })}
+                >
+                  목표 금액 맞추기
+                </button>
               </td>
             </tr>
           ))}
@@ -489,6 +501,8 @@ function YearAmounts({ project }: { project: Project }) {
  * 월 100%·과제 수 점검은 어느 방식이든 구간별 실제 참여율.
  */
 function CostMethodField(props: {
+  /** 저장된 과제면 id (역산 도우미 링크용) */
+  projectId?: string;
   method: CostMethod;
   adjust: Project['finalRateAdjust'];
   years: number[];
@@ -547,7 +561,23 @@ function CostMethodField(props: {
           })}
           <ul className="list-disc pl-4 text-xs text-slate-500">
             <li>역산한 최종 참여율이 구간 가중 평균과 다르면 '최종 참여율 불일치' 경고</li>
-            <li>월 100%·과제 수 점검은 구간별 실제 참여율로 · 구간 참여율도 맞추려면 배정의 참여율을 직접 고치세요</li>
+            <li>월 100%·과제 수 점검은 구간별 실제 참여율로</li>
+            <li data-testid="goal-seek-link">
+              목표 금액 역산 도우미로 구간 참여율을 맞출 수 있음
+              {props.projectId &&
+                props.years
+                  .filter((y) => adj[y])
+                  .map((y) => (
+                    <button
+                      key={y}
+                      type="button"
+                      className="ml-2 text-brand-700 underline underline-offset-2"
+                      onClick={() => navStore.getState().openGoalSeek({ projectId: props.projectId!, projectYear: y, target: adj[y]!.target })}
+                    >
+                      {y}차년도 도우미 열기
+                    </button>
+                  ))}
+            </li>
             <li>최종 참여율 자릿수·처리는 프리셋 값 (설정에서 확인)</li>
           </ul>
         </div>

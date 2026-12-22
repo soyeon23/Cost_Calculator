@@ -4,29 +4,11 @@
  * - 참여율·역할·재원은 그대로 복사. 첫째는 원래 id를 유지한다.
  */
 import type { Assignment, YearMonth } from '../../domain/types';
-import { DATE_RE, endDateOf, indexToYm, isYmOrDate, startDateOf, ymToIndex } from '../../domain/yearMonth';
+import { endDateOf, indexToYm, startDateOf, ymToIndex } from '../../domain/yearMonth';
+import { canSplitAt, splitAt } from '../../engine/split';
 
-function dayBefore(date: string): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  const t = new Date(Date.UTC(y, m - 1, d - 1));
-  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
-}
-
-/** at에서 나눌 수 있는지: 시작보다 뒤이고 끝 이전(같은 날 포함) */
-export function canSplitAt<T extends { start: string; end: string }>(a: T, at: string): boolean {
-  if (!isYmOrDate(at)) return false;
-  const cut = startDateOf(at);
-  return startDateOf(a.start) < cut && cut <= endDateOf(a.end);
-}
-
-export function splitAt<T extends { id: string; start: string; end: string }>(a: T, at: string, newId: string): [T, T] | null {
-  if (!canSplitAt(a, at)) return null;
-  const firstEnd = DATE_RE.test(at) ? dayBefore(at) : indexToYm(ymToIndex(at) - 1);
-  return [
-    { ...a, end: firstEnd },
-    { ...a, id: newId, start: at },
-  ];
-}
+// 나누기 자체는 엔진의 순수 함수 (목표 금액 역산 도우미와 같은 규칙)
+export { canSplitAt, splitAt };
 
 /**
  * 초과 기간만 나누기 (C5): 초과 구간의 시작 달과 끝 다음 달에서 나눔(배정 안에 있을 때만).

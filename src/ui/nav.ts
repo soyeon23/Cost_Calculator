@@ -8,6 +8,14 @@ export type DetailView = 'table' | 'heatmap' | 'issues';
 
 export type Panel = { kind: 'person'; id: string; section?: 'salary' | 'externals' } | { kind: 'project'; id: string };
 
+/** 목표 금액 역산 도우미를 열 때 채워 둘 값 */
+export interface GoalSeekRequest {
+  projectId: string;
+  projectYear: number;
+  /** 목표 금액(원). 없으면 지금 금액 */
+  target?: number;
+}
+
 /** 계산기 표에서 강조할 대상 */
 export type Highlight =
   | { kind: 'cell'; personId: string; projectId: string }
@@ -24,6 +32,9 @@ interface NavState {
   /** 상단 '연구원 추가' 창 */
   addPersonOpen: boolean;
   setAddPerson(open: boolean): void;
+  /** 목표 금액 역산 도우미 창 (B2) */
+  goalSeek?: GoalSeekRequest;
+  openGoalSeek(req: GoalSeekRequest | undefined): void;
   /** 설정 '급여 표시': 인력 패널 급여를 처음부터 표시. 저장하지 않음 (새로고침하면 다시 가림) */
   showSalary: boolean;
   setShowSalary(on: boolean): void;
@@ -42,6 +53,7 @@ export const navStore = createStore<NavState>()((set) => ({
   showSalary: false,
   setShowSalary: (showSalary) => set({ showSalary }),
   setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
+  openGoalSeek: (goalSeek) => set({ goalSeek }),
   setTab: (tab) => set({ tab }),
   showDetail: (detailView, opts) => set({ tab: 'detail', detailView, issueLevel: opts?.issueLevel }),
   openPanel: (panel) => set({ panel }),
