@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { parseBackupJson } from '../../io/backup';
 import { appStore, hasUserData, useApp } from '../../store';
 import { downloadBackup } from '../fileActions';
@@ -183,7 +183,7 @@ export function SettingsPage() {
 
         <section className={cx(section, 'border-red-200')}>
           <h3 className="font-medium text-red-800">모든 데이터 삭제</h3>
-          <p className="text-xs text-slate-500">인력·과제·참여 배정·설정을 이 브라우저에서 모두 삭제 (되돌릴 수 없음)</p>
+          <p className="text-xs text-slate-500">인력·과제·참여 배정·설정을 이 브라우저에서 모두 삭제하고 처음 화면으로 돌아갑니다 (되돌릴 수 없음)</p>
           <button className={cx(btn.base, btn.danger)} onClick={clearAll}>
             모든 데이터 삭제
           </button>
@@ -202,14 +202,21 @@ export function SettingsPage() {
             <dt className="text-slate-500">이름</dt>
             <dd>{p.label}</dd>
             <dt className="text-slate-500">월 참여율 합계 상한</dt>
-            <dd>{p.maxTotalRate}%</dd>
+            <dd>
+              {p.maxTotalRate}%<Basis>연구개발비 사용 기준 제65조⑦</Basis>
+            </dd>
             <dt className="text-slate-500">동시수행 과제 수 상한</dt>
-            <dd>{p.maxConcurrentProjects}개</dd>
+            <dd>
+              {p.maxConcurrentProjects}개<Basis>3책5공 · 국가연구개발혁신법 시행령</Basis>
+            </dd>
             <dt className="text-slate-500">책임자 과제 수 상한</dt>
-            <dd>{p.maxPIProjects}개</dd>
+            <dd>
+              {p.maxPIProjects}개<Basis>3책5공 · 국가연구개발혁신법 시행령</Basis>
+            </dd>
             <dt className="text-slate-500">금액 처리</dt>
             <dd>
               {p.rounding.unit.toLocaleString('ko-KR')}원 미만 {ROUNDING_MODE[p.rounding.mode]}
+              <Basis>기본값(이전 과제) · 새 과제는 과제마다 '천 원 · 구간 행별' · 전담기관 지침 확인</Basis>
             </dd>
             <dt className="text-slate-500">최종 참여율 자릿수</dt>
             <dd>
@@ -217,26 +224,39 @@ export function SettingsPage() {
                 const f = p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
                 return `소수 ${f.decimals}자리 ${ROUNDING_MODE[f.mode]}`;
               })()}
-              <span className="ml-1 text-xs text-slate-500">(최종 참여율 방식 과제에만 사용 · 임시 기본값)</span>
+              <Basis>최종 참여율 방식 과제에만 사용 · 임시 기본값 · 전담기관 지침 확인</Basis>
             </dd>
             <dt className="text-slate-500">연구수당 계상 한도</dt>
             <dd>
               연차 인건비 × {Math.round((p.researchAllowanceRate ?? DEFAULT_PRESET.researchAllowanceRate!) * 1000) / 10}%
-              <span className="ml-1 text-xs text-slate-500">(고시 제26조①: 수정인건비의 20% 이내, 미지급 인건비가 있으면 제외)</span>
+              <Basis>연구개발비 사용 기준 제26조①: 수정인건비의 20% 이내 (미지급 인건비가 있으면 제외)</Basis>
             </dd>
             <dt className="text-slate-500">급여 갱신 알림 기준</dt>
             <dd>{p.salaryStaleMonths}개월</dd>
             <dt className="text-slate-500">4대보험 기관부담 추정 요율</dt>
             <dd>
               {Math.round(p.insuranceEmployerRate * 10000) / 100}%
-              <span className="ml-1 text-xs text-slate-500">(빠른 추가 인력의 추정값에만 사용)</span>
+              <Basis>연구원 추가 때 추정값에만 사용 · 실제 요율 확인</Basis>
             </dd>
           </dl>
         ))}
-        <p className="text-xs text-slate-500">수치 변경은 프리셋 파일(JSON)을 수정해야 합니다</p>
+        <div className="space-y-0.5 text-xs text-slate-500" data-testid="basis-notes">
+          <p>과제마다 정하는 값의 근거</p>
+          <ul className="list-disc pl-4">
+            <li>현금 최소 비율 · 신규채용 인정 기간 끝: 사업별 공고 (과제 패널 › 추가 설정)</li>
+            <li>재원 '현금' 인정 (신규채용 · 전문연구사업자 · 중앙행정기관 인정): 연구개발비 사용 기준 제65조④</li>
+            <li>월 중 계산 '반월': 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인</li>
+          </ul>
+          <p>수치 변경은 프리셋 파일(JSON)을 수정해야 합니다</p>
+        </div>
       </section>
     </div>
   );
+}
+
+/** 프리셋 항목의 근거 조항 (C14) */
+function Basis({ children }: { children: ReactNode }) {
+  return <span className="ml-2 text-xs text-slate-500">근거: {children}</span>;
 }
 
 function AutoSaveOffDialog(props: { onCancel: () => void; onOff: (backup: boolean) => void }) {

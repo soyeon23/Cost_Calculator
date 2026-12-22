@@ -120,3 +120,15 @@ describe('엑셀 내려받기 (계상표)', () => {
     expect(codes).toEqual(new Set(d.projects.map((p) => p.code)));
   });
 });
+
+describe('설정: 근거 조항 (C14)', () => {
+  it('프리셋 항목마다 근거, 과제마다 정하는 값의 근거, 모든 데이터 삭제 = 처음 화면', () => {
+    render(<SettingsPage />);
+    const text = document.body.textContent!;
+    expect(text).toContain('근거: 연구개발비 사용 기준 제65조⑦');
+    expect(text).toContain('근거: 3책5공 · 국가연구개발혁신법 시행령');
+    expect(text).toContain('근거: 연구개발비 사용 기준 제26조①');
+    expect(screen.getByTestId('basis-notes').textContent).toContain('현금 최소 비율 · 신규채용 인정 기간 끝: 사업별 공고');
+    expect(text).toContain('처음 화면으로 돌아갑니다');
+  });
+});

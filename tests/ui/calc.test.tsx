@@ -419,3 +419,36 @@ describe('기간 나누기 · 초과 기간만 나누기 (C4·C5)', () => {
     expect(screen.queryByRole('button', { name: /^초과 기간만 나누기/ })).toBeNull(); // 초과가 풀림
   });
 });
+
+describe('예시 데이터 안내 (C1)', () => {
+  it('고친 것이 없으면 바로 지우고 처음 화면', () => {
+    sample();
+    expect(screen.getByTestId('sample-banner').textContent).toContain('예시 데이터를 보고 있습니다');
+    fireEvent.click(screen.getByRole('button', { name: '예시 지우고 시작하기' }));
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(current().projects).toEqual([]);
+    expect(screen.getByText('먼저 과제를 추가하세요')).toBeTruthy();
+    expect(screen.queryByTestId('sample-banner')).toBeNull();
+  });
+
+  it('고친 것이 있으면 확인창 (취소하면 그대로)', () => {
+    sample();
+    fireEvent.click(screen.getAllByRole('button', { name: '1% 늘리기' })[0]!);
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: '예시 지우고 시작하기' }));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(current().projects).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: '예시 지우고 시작하기' }));
+    expect(current().projects).toEqual([]);
+  });
+
+  it('직접 연구원을 추가하면 안내가 사라짐', () => {
+    sample();
+    act(() => navStore.getState().setAddPerson(true));
+    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
+    fireEvent.change(screen.getByLabelText('새 연구원 기본급(연)'), { target: { value: '48,000,000' } });
+    fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-01' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.queryByTestId('sample-banner')).toBeNull();
+  });
+});
