@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type {
+  AgreementRow,
+  AgreementSnapshot,
   Assignment,
   CompanySettings,
   Dataset,
@@ -8,6 +10,7 @@ import type {
   Person,
   Project,
   ProjectPeriod,
+  ProjectStage,
   RulePreset,
   SalaryComponents,
   SalaryRecord,
@@ -103,6 +106,36 @@ export const projectPeriodSchema: z.ZodType<ProjectPeriod> = z
   })
   .refine((p) => orderedDays(p.start, p.end), { message: '연차 시작이 종료보다 늦습니다', path: ['end'] });
 
+const yearNo = z.number({ error: '연차는 숫자여야 합니다' }).int('연차는 정수여야 합니다').positive('연차는 1 이상이어야 합니다');
+
+export const projectStageSchema: z.ZodType<ProjectStage> = z
+  .object({ name: z.string().min(1, '단계 이름이 비어 있습니다'), fromYear: yearNo, toYear: yearNo })
+  .refine((s) => s.fromYear <= s.toYear, { message: '단계의 시작 연차가 끝 연차보다 늦습니다', path: ['toYear'] });
+
+export const agreementRowSchema: z.ZodType<AgreementRow> = z.object({
+  personId: id,
+  name: z.string(),
+  position: z.string(),
+  projectYear: yearNo,
+  fundSource: z.enum(FUND_SOURCES),
+  annualSalary: won,
+  start: ymOrDate,
+  end: ymOrDate,
+  months: z.number().nonnegative(),
+  rate: percent,
+  amount: won,
+});
+
+export const agreementSnapshotSchema: z.ZodType<AgreementSnapshot> = z.object({
+  id,
+  savedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '저장 시각은 YYYY-MM-DDTHH:mm 형식이어야 합니다'),
+  label: z.string(),
+  periods: z.array(projectPeriodSchema),
+  cells: z.array(z.object({ projectYear: yearNo, fundSource: z.enum(FUND_SOURCES), amount: won })),
+  rows: z.array(agreementRowSchema),
+  errorCount: z.number().int().positive().optional(),
+});
+
 export const projectSchema: z.ZodType<Project> = z.object({
   id,
   code: z.string(),
@@ -136,6 +169,15 @@ export const projectSchema: z.ZodType<Project> = z.object({
       }),
     )
     .optional(),
+  businessName: z.string().optional(),
+  stages: z
+    .array(projectStageSchema)
+    .refine(
+      (ss) => [...ss].sort((a, b) => a.fromYear - b.fromYear).every((s, i, arr) => i === 0 || arr[i - 1]!.toYear < s.fromYear),
+      '단계의 연차 범위가 겹칩니다',
+    )
+    .optional(),
+  agreements: z.array(agreementSnapshotSchema).optional(),
 });
 
 export const assignmentSchema: z.ZodType<Assignment> = z
@@ -189,10 +231,11 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
 export const companySchema: z.ZodType<CompanySettings> = z.object({
   size: z.enum(['sme', 'midsize', 'large'], { error: '기업 유형은 중소·중견·대기업 중 하나' }),
   specialistRegistered: z.boolean(),
+  name: z.string().optional(),
 });
 
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(5, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(6, { error: '지원하지 않는 데이터 버전입니다' }),
   company: companySchema,
   persons: z.array(personSchema),
   projects: z.array(projectSchema),

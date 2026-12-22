@@ -21,11 +21,15 @@
  *   + 변환 안내 '재원 확인 필요' (기존 인력을 신규채용으로 바꾸지 않음)
  * - company 없음 → { size: 'sme', specialistRegistered: false }
  *
+ * version 5 → 6 (D41)
+ * - 선택 항목 추가만(과제 사업명·단계·협약 기준, 회사명): 버전 번호만 올림.
+ *   버전을 올린 이유: 이전 앱이 새 백업을 읽으면 모르는 항목(협약 기준)을 조용히 버리므로, '지원하지 않는 버전'으로 거절하게 함
+ *
  * 형식이 예상과 다르면 손대지 않고 넘겨, 이후 스키마 검증이 오류로 보고하게 한다.
  */
 import defaultPreset from '../rules/presets/default.json';
 
-export const CURRENT_DATASET_VERSION = 5;
+export const CURRENT_DATASET_VERSION = 6;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -119,7 +123,9 @@ function v4to5(d: Obj, notes: string[]): Obj {
   };
 }
 
-const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5 };
+const v5to6 = (d: Obj): Obj => ({ ...d, version: 6 });
+
+const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5, 5: v5to6 };
 
 export interface MigrationResult {
   value: unknown;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CURRENT_DATASET_VERSION, migrateDataset } from '../../src/domain/migrate';
 import { parseBackupJson, parseBackupValue } from '../../src/io/backup';
+import { createSampleDataset } from '../../src/sample/sampleData';
 import { salary } from '../engine/fixtures';
 
 /** M2 시점(version 1) 백업 형식 */
@@ -209,7 +210,7 @@ describe('version 4 → 5 자동 변환 (D35: 사람별 고용 구분 → 배정
     const r = parseBackupValue(v4);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.data.version).toBe(5);
+    expect(r.data.version).toBe(CURRENT_DATASET_VERSION);
     expect(r.migratedFrom).toBe(4);
     expect(r.data.assignments.map((a) => [a.id, a.fundSource])).toEqual([
       ['a1', 'inKind'],
@@ -243,5 +244,61 @@ describe('version 4 → 5 자동 변환 (D35: 사람별 고용 구분 → 배정
     const before = JSON.stringify(v4);
     migrateDataset(v4);
     expect(JSON.stringify(v4)).toBe(before);
+  });
+});
+
+describe('version 5 → 6 자동 변환 (D41: 사업명·단계·협약 기준·회사명 추가)', () => {
+  const v5 = () => ({ ...JSON.parse(JSON.stringify(createSampleDataset())), version: 5 });
+
+  it('버전 번호만 바뀌고 나머지는 그대로', () => {
+    const r = parseBackupValue(v5());
+    expect(r.ok && [r.migratedFrom, r.data.version]).toEqual([5, CURRENT_DATASET_VERSION]);
+    expect(r.ok && { ...r.data, version: 5 }).toEqual(v5());
+  });
+
+  it('새 선택 항목을 읽고, 잘못된 값은 오류', () => {
+    const base = createSampleDataset();
+    const pj = base.projects[0]!;
+    const withNew = {
+      ...base,
+      company: { ...base.company, name: '주식회사 가상' },
+      projects: [
+        {
+          ...pj,
+          businessName: '가상 기술개발사업',
+          stages: [{ name: '1단계', fromYear: 1, toYear: 1 }],
+          agreements: [
+            {
+              id: 'ag1',
+              savedAt: '2026-12-22T10:00',
+              label: '최초 협약',
+              periods: pj.periods,
+              cells: [{ projectYear: 1, fundSource: 'inKind', amount: 1_000_000 }],
+              rows: [
+                { personId: 'gone', name: '가상', position: '선임', projectYear: 1, fundSource: 'inKind', annualSalary: 48_000_000, start: '2026-04', end: '2026-12', months: 9, rate: 30, amount: 1_000_000 },
+              ],
+            },
+          ],
+        },
+        ...base.projects.slice(1),
+      ],
+    };
+    const ok = parseBackupValue(withNew);
+    expect(ok.ok).toBe(true);
+    // 협약 기준 행의 인력은 지금 없어도 됨 (저장 시점 고정값)
+    expect(ok.ok && ok.data.projects[0]!.agreements![0]!.rows[0]!.personId).toBe('gone');
+
+    const overlap = { ...withNew, projects: [{ ...withNew.projects[0]!, stages: [{ name: '1단계', fromYear: 1, toYear: 2 }, { name: '2단계', fromYear: 2, toYear: 2 }] }, ...withNew.projects.slice(1)] };
+    const bad = parseBackupValue(overlap);
+    expect(!bad.ok && bad.errors.join(' ')).toContain('단계의 연차 범위가 겹칩니다');
+
+    const missingYear = { ...withNew, projects: [{ ...withNew.projects[0]!, stages: [{ name: '1단계', fromYear: 1, toYear: 9 }] }, ...withNew.projects.slice(1)] };
+    const bad2 = parseBackupValue(missingYear);
+    expect(!bad2.ok && bad2.errors.join(' ')).toContain("단계 '1단계'에 없는 연차 (9차년도)");
+  });
+
+  it('지원하지 않는 버전(7)은 거절 (이전 앱이 새 데이터를 조용히 버리지 않게 하는 것과 같은 원리)', () => {
+    const r = parseBackupValue({ ...createSampleDataset(), version: 7 });
+    expect(!r.ok && r.errors.join(' ')).toContain('지원하지 않는 데이터 버전');
   });
 });

@@ -59,7 +59,7 @@ tests/ui/          # 화면용 순수 함수, 계산기 화면 (jsdom)
 type YearMonth = string; // "2027-03"
 
 interface Dataset {
-  version: 5;                // 1~4는 불러올 때 자동 변환 (domain/migrate.ts)
+  version: 6;                // 1~5는 불러올 때 자동 변환 (domain/migrate.ts)
   company: CompanySettings;  // 회사 설정 (D35)
   persons: Person[];
   projects: Project[];
@@ -121,9 +121,12 @@ interface Project {
   roundingOverride?: { unit: 1 | 1000; position: 'month' | 'row' | 'cell' }; // 금액 반올림(절사). 없으면 프리셋 · 셀별, 새 과제는 천 원 · 구간 행별 (D38)
   costMethod?: 'segment' | 'finalRate'; // 계상 표기 방식. 없으면 구간별 분리 (D39)
   finalRateAdjust?: Record<number, { target: number; personId: string }>; // 최종 참여율 끝자리 조정(키 = 연차)
+  businessName?: string;     // 사업명 (별지 제3호서식, D41)
+  stages?: { name: string; fromYear: number; toYear: number }[]; // 단계(연차 범위, 겹침 금지). 없으면 단계 없는 과제
+  agreements?: AgreementSnapshot[]; // 협약 기준 스냅샷(마지막 = 기준). 저장 시점의 연차 × 재원 금액과 구간 행(성명·직급·연봉·기간·참여율·금액)을 고정
 }
 
-interface CompanySettings { size: 'sme' | 'midsize' | 'large'; specialistRegistered: boolean; }
+interface CompanySettings { size: 'sme' | 'midsize' | 'large'; specialistRegistered: boolean; name?: string /* 회사명, D41 */; }
 
 interface ProjectPeriod { year: number; start: YearMonth; end: YearMonth; } // start·end는 YYYY-MM 또는 YYYY-MM-DD (D37)
 
@@ -154,6 +157,7 @@ interface ExternalParticipation {
 - version 2의 프리셋에 `salaryStaleMonths`가 없으면 기본 프리셋 값(12)으로 채워 version 3으로 변환한다.
 - version 3의 프리셋에 `insuranceEmployerRate`가 없으면 기본 프리셋 값(0.105)으로 채워 version 4로 변환한다.
 - version 4 → 5 (D35): 사람별 고용 구분을 배정 재원으로 옮긴다. 미지정: 기존 → 현물, 신규 → 현금-신규채용. 현물 지정 → 현물. 현금 지정: 신규 → 현금-신규채용, 기존 → 현금-중앙행정기관 인정 + 변환 안내 '재원 확인 필요'. 회사 설정 기본값(중소기업, 전문연구사업자 신고 안 함).
+- version 5 → 6 (D41): 선택 항목(사업명·단계·협약 기준·회사명) 추가만이라 버전 번호만 올린다. 이전 앱이 새 백업의 협약 기준을 조용히 버리지 않고 '지원하지 않는 버전'으로 거절하게 하려는 것.
 - 재원 제안(`engine/suggest.ts`, 제안만): 중소·중견 + 입사일이 신규채용 인정 기간 안 → 현금-신규채용(근거 표시). 대기업·공고일 미입력 → 현물. 전문연구사업자는 신고했을 때만 선택 가능.
 - 빠른 추가 추정값(`engine/estimate.ts`, 원 미만 절사):
   - 4대보험 기관부담분 = (기본급 + 수당 + 상여) × `rules.insuranceEmployerRate`

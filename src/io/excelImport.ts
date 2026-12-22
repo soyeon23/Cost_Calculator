@@ -499,7 +499,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
 
   if (errors.length) return { ok: false, errors: cap(errors) };
 
-  const dataset: Dataset = { version: 5, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
+  const dataset: Dataset = { version: 6, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
   // 마지막으로 백업 불러오기와 같은 검증(Zod + 참조)을 한 번 더
   const checked = parseBackupValue(dataset);
   if (!checked.ok) return { ok: false, errors: checked.errors.map((reason) => ({ sheet: '(전체)', reason })) };

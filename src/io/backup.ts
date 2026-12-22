@@ -36,6 +36,14 @@ function checkReferences(data: Dataset): string[] {
     for (const key of Object.keys(p.laborCostCapByYear ?? {})) {
       if (!years.has(Number(key))) errors.push(`과제 ${p.id}: 연차별 한도에 없는 연차 (${key}차년도)`);
     }
+    for (const s of p.stages ?? []) {
+      for (let y = s.fromYear; y <= s.toYear; y++) {
+        if (!years.has(y)) errors.push(`과제 ${p.id}: 단계 '${s.name}'에 없는 연차 (${y}차년도)`);
+      }
+    }
+    // 협약 기준은 저장 시점의 고정값이라 인력 참조를 검사하지 않음 (퇴사·삭제된 인력도 남아 있어야 함)
+    const snapIds = (p.agreements ?? []).map((a) => a.id);
+    if (new Set(snapIds).size !== snapIds.length) errors.push(`과제 ${p.id}: 협약 기준 id 중복`);
   }
 
   const personIds = new Set(data.persons.map((p) => p.id));

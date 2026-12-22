@@ -64,8 +64,8 @@ describe('JSON 백업/불러오기', () => {
     choose(JSON.stringify(v1), 'old.json');
     await waitFor(() => expect(appStore.getState().dataset.persons.map((p) => p.name)).toEqual(['가상일', '가상이']));
     expect(vi.mocked(window.confirm).mock.calls[0]![0]).toMatch(/^현재 데이터를 덮어씁니다\./);
-    expect(appStore.getState().dataset.version).toBe(5);
-    expect(screen.getByRole('status').textContent).toContain('이전 형식(version 1)을 최신 형식(version 5)으로 변환');
+    expect(appStore.getState().dataset.version).toBe(6);
+    expect(screen.getByRole('status').textContent).toContain('이전 형식(version 1)을 최신 형식(version 6)으로 변환');
   });
 
   it('확인창에서 취소하면 그대로', async () => {
@@ -130,5 +130,13 @@ describe('설정: 근거 조항 (C14)', () => {
     expect(text).toContain('근거: 연구개발비 사용 기준 제26조①');
     expect(screen.getByTestId('basis-notes').textContent).toContain('현금 최소 비율 · 신규채용 인정 기간 끝: 사업별 공고');
     expect(text).toContain('처음 화면으로 돌아갑니다');
+  });
+
+  it('회사명: 넣으면 저장, 비우면 항목 삭제 (D41)', () => {
+    render(<SettingsPage />);
+    fireEvent.change(screen.getByLabelText('회사명'), { target: { value: '주식회사 가상' } });
+    expect(appStore.getState().dataset.company.name).toBe('주식회사 가상');
+    fireEvent.change(screen.getByLabelText('회사명'), { target: { value: '' } });
+    expect(appStore.getState().dataset.company).not.toHaveProperty('name');
   });
 });

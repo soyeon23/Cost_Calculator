@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** 과제 패널: 월 중 계산 방식 · 일 단위 연차 기간 (A3, D37) */
 import 'fake-indexeddb/auto';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStore } from '../../src/store';
 import { navStore } from '../../src/ui/nav';
@@ -126,5 +126,56 @@ describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추�
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(screen.getByText(/협약 기간: 입력 필요/)).toBeTruthy();
+  });
+});
+
+describe('사업명·단계 (D41, 별지 제3호서식용)', () => {
+  const twoYears = () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 단계 과제' } });
+    fireEvent.change(screen.getByLabelText('협약 시작'), { target: { value: '2026-04' } });
+    fireEvent.change(screen.getByLabelText('협약 종료'), { target: { value: '2028-03' } });
+  };
+
+  it('사업명과 단계를 저장, 제목 이름표에 표시', () => {
+    twoYears();
+    fireEvent.change(screen.getByLabelText('사업명'), { target: { value: '가상 기술개발사업' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ 단계' }));
+    expect((screen.getByLabelText('1번째 단계 이름') as HTMLInputElement).value).toBe('1단계');
+    fireEvent.change(screen.getByLabelText('1번째 단계 끝 연차'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ 단계' }));
+    expect((screen.getByLabelText('2번째 단계 시작 연차') as HTMLSelectElement).value).toBe('2');
+    expect(screen.getByTestId('project-advanced').querySelector('summary')!.textContent).toContain('단계: 2개');
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 단계 과제')!;
+    expect(saved.businessName).toBe('가상 기술개발사업');
+    expect(saved.stages).toEqual([
+      { name: '1단계', fromYear: 1, toYear: 1 },
+      { name: '2단계', fromYear: 2, toYear: 2 },
+    ]);
+  });
+
+  it('단계 연차가 겹치거나 없는 연차면 오류', () => {
+    twoYears();
+    fireEvent.click(screen.getByRole('button', { name: '+ 단계' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ 단계' }));
+    fireEvent.change(screen.getByLabelText('2번째 단계 시작 연차'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.getByText(/단계의 연차 범위가 겹칩니다/)).toBeTruthy();
+    // 연차를 줄이면 단계의 연차가 사라짐
+    fireEvent.change(screen.getByLabelText('2번째 단계 시작 연차'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: '마지막 연차 삭제' }));
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.getByText("단계 '2단계': 2차년도가 없음")).toBeTruthy();
+  });
+
+  it('패널이 열린 뒤 저장된 협약 기준은 패널 저장으로 지워지지 않음', () => {
+    const pj = project({ id: 'pj', name: '가상', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] });
+    appStore.getState().replaceDataset(dataset({ projects: [pj] }));
+    render(<ProjectPanel projectId="pj" />);
+    const snap = { id: 'ag1', savedAt: '2026-12-22T10:00', label: '최초 협약', periods: pj.periods, cells: [], rows: [] };
+    act(() => appStore.getState().upsertProject({ ...pj, agreements: [snap] }));
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.projects[0]!.agreements).toEqual([snap]);
   });
 });

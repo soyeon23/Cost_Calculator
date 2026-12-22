@@ -1,6 +1,6 @@
 /** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
 import { useState } from 'react';
-import type { CostMethod, NewHireUntilMode, PartialMonthMode, Person, Project, ProjectPeriod, ProjectType, RoundingPosition } from '../../domain/types';
+import type { CostMethod, NewHireUntilMode, PartialMonthMode, Person, Project, ProjectPeriod, ProjectStage, ProjectType, RoundingPosition } from '../../domain/types';
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
@@ -9,7 +9,7 @@ import { projectTags, type Tag } from '../calculator/tags';
 import { splitAgreement } from './agreement';
 import { allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
-import { useApp } from '../../store';
+import { appStore, useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
 import { navStore } from '../nav';
@@ -142,7 +142,19 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
       ...optionalDates(p),
+      ...(p.businessName?.trim() ? { businessName: p.businessName.trim() } : {}),
+      ...(p.stages && p.stages.length > 0 ? { stages: p.stages.map((s) => ({ ...s, name: s.name.trim() })) } : {}),
+      // 협약 기준은 패널이 열린 뒤 저장됐을 수 있으므로 저장소의 최신 값을 그대로 둔다 (D41)
+      ...(() => {
+        const ag = appStore.getState().dataset.projects.find((x) => x.id === p.id)?.agreements;
+        return ag && ag.length > 0 ? { agreements: ag } : {};
+      })(),
     };
+    for (const s of p.stages ?? []) {
+      for (let y = s.fromYear; y <= s.toYear; y++) {
+        if (!rows.some((r) => r.year === y)) errs.push(`단계 '${s.name.trim() || '이름 없음'}': ${y}차년도가 없음`);
+      }
+    }
     const result = projectSchema.safeParse(candidate);
     if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
     if (errs.length > 0) return setErrors([...new Set(errs)]);
@@ -283,6 +295,9 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               <Field label="전담기관">
                 <input className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
               </Field>
+              <Field label="사업명 (선택)" hint="별지 제3호서식 머리 표">
+                <input aria-label="사업명" className={inputCls} value={p.businessName ?? ''} onChange={(e) => set({ businessName: e.target.value })} />
+              </Field>
               <Field label="과제 유형">
                 <select className={inputCls} value={p.projectType} onChange={(e) => set({ projectType: e.target.value as ProjectType })}>
                   {(Object.keys(PROJECT_TYPE_LABEL) as ProjectType[]).map((t) => (
@@ -312,6 +327,26 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
                 <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
               </Field>
             </div>
+          </Section>
+
+          <Section
+            title="단계 (선택)"
+            action={
+              <button
+                type="button"
+                className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')}
+                disabled={rows.length === 0}
+                onClick={() => {
+                  const stages = p.stages ?? [];
+                  const from = Math.min((stages.at(-1)?.toYear ?? 0) + 1, Math.max(1, rows.length));
+                  set({ stages: [...stages, { name: `${stages.length + 1}단계`, fromYear: from, toYear: Math.max(from, rows.length) }] });
+                }}
+              >
+                + 단계
+              </button>
+            }
+          >
+            <StageFields stages={p.stages ?? []} years={rows.map((r) => r.year)} onChange={(stages) => set({ stages })} />
           </Section>
 
           <Section title="신규채용 인정 기간">
@@ -364,7 +399,40 @@ function advancedTags(p: Project, persons: Person[], cashRatioText: string): Tag
   if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
   if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 한도', value: `${fmtNum(p.laborCostCap)}원` });
   if (p.announceDate) tags.push({ label: '공고일', value: p.announceDate });
+  if (p.businessName?.trim()) tags.push({ label: '사업명', value: p.businessName.trim() });
+  if (p.stages && p.stages.length > 0) tags.push({ label: '단계', value: `${p.stages.length}개` });
   return [...tags, ...projectTags(p, persons)];
+}
+
+/** 단계 편집: 이름 · 연차 범위 (별지 제3호서식 행 구성, 연차 번호는 단계마다 1부터 다시 셈) */
+function StageFields(props: { stages: ProjectStage[]; years: number[]; onChange: (s: ProjectStage[]) => void }) {
+  const { stages, years } = props;
+  const setStage = (i: number, patch: Partial<ProjectStage>) => props.onChange(stages.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  if (stages.length === 0) return <p className="text-[13px] text-slate-500">단계가 없으면 별지 제3호서식에 '전체기간'과 연차 행만 나옵니다</p>;
+  const yearSelect = (label: string, value: number, onChange: (y: number) => void) => (
+    <select aria-label={label} className={inputCls} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {[...new Set([...years, value])].sort((a, b) => a - b).map((y) => (
+        <option key={y} value={y}>
+          {y}차년도
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="space-y-1.5" data-testid="stages">
+      {stages.map((s, i) => (
+        <div key={i} className="flex items-center gap-1.5 text-sm">
+          <input aria-label={`${i + 1}번째 단계 이름`} className={cx(inputCls, 'w-24')} value={s.name} onChange={(e) => setStage(i, { name: e.target.value })} />
+          {yearSelect(`${i + 1}번째 단계 시작 연차`, s.fromYear, (fromYear) => setStage(i, { fromYear }))}
+          <span className="text-slate-500">~</span>
+          {yearSelect(`${i + 1}번째 단계 끝 연차`, s.toYear, (toYear) => setStage(i, { toYear }))}
+          <button type="button" className="ml-auto text-xs text-slate-500 hover:text-red-700" onClick={() => props.onChange(stages.filter((_, j) => j !== i))}>
+            삭제
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** 저장된 과제의 연차별 계상액(엔진 값)과 연구수당 계상 한도 (B3, 고시 제26조①) */

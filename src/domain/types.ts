@@ -115,6 +115,54 @@ export interface Project {
   costMethod?: CostMethod;
   /** 최종 참여율 방식의 끝자리 조정 (키 = 연차): 목표 금액(원) 이하 최대가 되도록 조정 인원의 최종 참여율을 역산 */
   finalRateAdjust?: Record<number, { target: number; personId: string }>;
+  /** 사업명 (별지 제3호서식 머리 표, D41) */
+  businessName?: string;
+  /** 단계 (별지 제3호서식 행 구성, D41). 없으면 단계 없는 과제 */
+  stages?: ProjectStage[];
+  /** 협약 기준 스냅샷 (저장 순서, 마지막 = 기준). 저장 시점의 계산 결과를 고정 (D41) */
+  agreements?: AgreementSnapshot[];
+}
+
+/** 단계: 연차 범위 (날짜는 연차 기간에서 가져옴) */
+export interface ProjectStage {
+  name: string;
+  fromYear: number;
+  toYear: number;
+}
+
+/** 협약 기준의 구간 행 (당초·변경 비교표의 '당초'). 성명·직급·연봉은 저장 시점 값 */
+export interface AgreementRow {
+  personId: string;
+  name: string;
+  position: string;
+  projectYear: number;
+  fundSource: FundSource;
+  /** 그 구간에 적용된 연간 금액(원) */
+  annualSalary: number;
+  start: string;
+  end: string;
+  /** 계상 개월 (예: 2.5) */
+  months: number;
+  /** 참여율 (%) */
+  rate: number;
+  /** 구간 행 금액(원, 과제 반올림 단위로 행마다 반올림한 값) */
+  amount: number;
+}
+
+/** 협약 기준 스냅샷 */
+export interface AgreementSnapshot {
+  id: string;
+  /** 저장 시각 YYYY-MM-DDTHH:mm (브라우저 시간) */
+  savedAt: string;
+  /** 예: '최초 협약', '1차 변경 승인' */
+  label: string;
+  /** 저장 시점의 연차 기간 */
+  periods: ProjectPeriod[];
+  /** 연차 × 재원별 금액(원, 계상표 셀 금액의 합) */
+  cells: { projectYear: number; fundSource: FundSource; amount: number }[];
+  rows: AgreementRow[];
+  /** 저장 시점에 이 과제와 관련된 검증 오류 건수 (0이면 생략) */
+  errorCount?: number;
 }
 
 export type CostMethod = 'segment' | 'finalRate';
@@ -188,11 +236,13 @@ export interface CompanySettings {
   size: CompanySize;
   /** 전문연구사업자 신고 여부 (켜면 현금-전문연구사업자를 고를 수 있음) */
   specialistRegistered: boolean;
+  /** 회사명 (별지 제3호서식의 연구개발기관명, D41) */
+  name?: string;
 }
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 5;
+  version: 6;
   company: CompanySettings;
   persons: Person[];
   projects: Project[];

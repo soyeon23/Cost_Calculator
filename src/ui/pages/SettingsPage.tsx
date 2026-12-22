@@ -302,6 +302,19 @@ function CompanySection() {
     <section className={section} aria-label="회사">
       <h3 className="font-medium">회사</h3>
       <label className="flex items-center gap-2">
+        <span className="w-28 text-slate-600">회사명 (선택)</span>
+        <input
+          aria-label="회사명"
+          className={inputCls}
+          placeholder="별지 제3호서식의 연구개발기관명"
+          value={company.name ?? ''}
+          onChange={(e) => {
+            const { name: _old, ...rest } = company;
+            setCompany(e.target.value.trim() ? { ...rest, name: e.target.value } : rest);
+          }}
+        />
+      </label>
+      <label className="flex items-center gap-2">
         <span className="w-28 text-slate-600">기업 유형</span>
         <select
           aria-label="기업 유형"

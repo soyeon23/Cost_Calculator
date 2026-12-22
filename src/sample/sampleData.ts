@@ -184,5 +184,5 @@ const externalParticipations: ExternalParticipation[] = [
 
 export function createSampleDataset(): Dataset {
   // 호출할 때마다 새 객체 (상태 공유 방지)
-  return structuredClone({ version: 5, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations, presets: [DEFAULT_PRESET] });
+  return structuredClone({ version: 6, company: { size: 'sme', specialistRegistered: false }, persons, projects, assignments, externalParticipations, presets: [DEFAULT_PRESET] });
 }

@@ -109,7 +109,7 @@ describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
     const { rows } = roundTrip(complete());
     const info = Object.fromEntries(rows('정보').slice(1).map((x) => [x[0], x[1]]));
     expect(info['생성 일시']).toBe('2026-12-21 09:05');
-    expect(info['데이터 버전']).toBe(5);
+    expect(info['데이터 버전']).toBe(6);
     expect(info['완성 여부']).toBe('확정');
     expect(info['  월 참여율 합계 상한']).toBe('100%');
     expect(info['  금액 처리']).toBe('1,000원 미만 절사');
