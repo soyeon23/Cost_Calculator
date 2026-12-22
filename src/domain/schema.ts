@@ -126,6 +126,16 @@ export const projectSchema: z.ZodType<Project> = z.object({
       position: z.enum(['month', 'row', 'cell'], { error: '반올림 위치는 월별·구간 행별·셀별 중 하나' }),
     })
     .optional(),
+  costMethod: z.enum(['segment', 'finalRate'], { error: '계상 표기 방식은 구간별 분리·최종 참여율 중 하나' }).optional(),
+  finalRateAdjust: z
+    .record(
+      z.string().regex(/^[1-9]\d*$/, { error: '끝자리 조정의 연차는 1 이상 정수' }),
+      z.object({
+        target: z.number().int({ error: '목표 금액은 원 단위 정수' }).nonnegative({ error: '목표 금액은 0 이상' }),
+        personId: z.string().min(1),
+      }),
+    )
+    .optional(),
 });
 
 export const assignmentSchema: z.ZodType<Assignment> = z
@@ -165,6 +175,12 @@ export const rulePresetSchema: z.ZodType<RulePreset> = z.object({
     mode: z.enum(['floor', 'round', 'ceil']),
     position: z.enum(['month', 'row', 'cell']).optional(),
   }),
+  finalRateRounding: z
+    .object({
+      decimals: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+      mode: z.enum(['floor', 'round', 'ceil']),
+    })
+    .optional(),
   salaryStaleMonths: z.number().int().positive(),
   insuranceEmployerRate: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1, '1 이하여야 합니다'),
 });

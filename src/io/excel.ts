@@ -7,7 +7,7 @@ import type { Dataset, Issue, IssueLevel } from '../domain/types';
 import type { CostSummary } from '../engine/aggregate';
 import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
-import { resolvePreset } from '../rules';
+import { DEFAULT_PRESET, resolvePreset } from '../rules';
 import { ISSUE_LABEL } from '../ui/util';
 import { fileStamp } from './fileName';
 
@@ -133,6 +133,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
       ['  동시수행 과제 수 상한', `${p.maxConcurrentProjects}개`],
       ['  책임자 과제 수 상한', `${p.maxPIProjects}개`],
       ['  금액 처리', `${p.rounding.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[p.rounding.mode]}`],
+      ['  최종 참여율 자릿수', `소수 ${(p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!).decimals}자리 ${ROUNDING_MODE[(p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!).mode]}`],
       ['  급여 갱신 알림 기준', `${p.salaryStaleMonths}개월`],
       ['  4대보험 기관부담 추정 요율', `${Math.round(p.insuranceEmployerRate * 10000) / 100}%`],
     );
@@ -143,6 +144,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
     info.push(
       ['과제', pj.name || pj.code || pj.id],
       ['  월 중 계산', PARTIAL_MONTH[partialMonthOf(pj)]],
+      ['  표기 방식', pj.costMethod === 'finalRate' ? `최종 참여율${Object.keys(pj.finalRateAdjust ?? {}).length ? ' · 끝자리 조정 ' + Object.entries(pj.finalRateAdjust!).map(([y, a]) => `${y}차년도 목표 ${a.target.toLocaleString('ko-KR')}원 · ${d.persons.find((x) => x.id === a.personId)?.name ?? a.personId}`).join(', ') : ''}` : '구간별 분리'],
       ['  반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[rule.mode]} · ${ROUNDING_POSITION[rule.position]}${pj.roundingOverride ? '' : ' (프리셋)'}`],
     );
   }

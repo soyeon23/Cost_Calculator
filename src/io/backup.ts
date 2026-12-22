@@ -4,6 +4,7 @@
 import type { Dataset } from '../domain/types';
 import { datasetSchema } from '../domain/schema';
 import { migrateDataset } from '../domain/migrate';
+import { DEFAULT_PRESET } from '../rules';
 
 /** migratedFrom: 이전 버전 데이터를 자동 변환했으면 원래 버전 */
 export type ParseResult = { ok: true; data: Dataset; migratedFrom?: number; notes?: string[] } | { ok: false; errors: string[] };
@@ -43,6 +44,11 @@ function checkReferences(data: Dataset): string[] {
     if (!personIds.has(a.personId)) errors.push(`배정 ${a.id}: 존재하지 않는 인력 참조 (${a.personId})`);
     if (!projectIds.has(a.projectId)) errors.push(`배정 ${a.id}: 존재하지 않는 과제 참조 (${a.projectId})`);
   }
+  for (const p of data.projects) {
+    for (const [year, adj] of Object.entries(p.finalRateAdjust ?? {})) {
+      if (!personIds.has(adj.personId)) errors.push(`과제 ${p.id}: ${year}차년도 끝자리 조정 인원이 없음 (${adj.personId})`);
+    }
+  }
   for (const x of data.externalParticipations) {
     if (!personIds.has(x.personId)) errors.push(`외부 참여 과제 ${x.id}: 존재하지 않는 인력 참조 (${x.personId})`);
   }
@@ -76,7 +82,12 @@ export function parseBackupValue(json: unknown): ParseResult {
   const refErrors = checkReferences(result.data);
   if (refErrors.length > 0) return { ok: false, errors: ['백업 데이터 참조 오류', ...refErrors] };
 
-  return migratedFrom === undefined ? { ok: true, data: result.data } : { ok: true, data: result.data, migratedFrom, ...(notes ? { notes } : {}) };
+  // 프리셋의 선택 항목(최종 참여율 자릿수, D39)이 없으면 기본 프리셋 값으로 채움 (계산 결과는 같음)
+  const data: Dataset = {
+    ...result.data,
+    presets: result.data.presets.map((p) => (p.finalRateRounding ? p : { ...p, finalRateRounding: DEFAULT_PRESET.finalRateRounding! })),
+  };
+  return migratedFrom === undefined ? { ok: true, data } : { ok: true, data, migratedFrom, ...(notes ? { notes } : {}) };
 }
 
 export function serializeBackup(data: Dataset): string {

@@ -7,13 +7,15 @@
  *   셀마다 1회만 반올림한다.
  * - 구간 행별: 셀 안을 행(배정 × 연차 × 같은 급여가 이어지는 구간)으로 나눠 행마다 반올림하고, 셀 금액 = 행 금액의 합.
  * - 월별: 월 계상액마다 반올림하고, 셀 금액 = 월 금액의 합.
+ * - 최종 참여율 방식(D39) 과제는 위치와 관계없이 셀마다: 반영 연봉(Σ 연간 금액 × 그 달 비율 ÷ 12) × 최종 참여율을 1회 반올림.
+ *   최종 참여율 = Σ(참여율 × 그 달 비율) ÷ Σ 그 달 비율을 프리셋 자릿수로 처리. 끝자리 조정 인원은 목표 이하 최대가 되게 역산.
  * - 그보다 위의 모든 합계(인원 합계, 연차 합계, 과제 합계, 현금+현물 합계)는
  *   반올림된 셀 금액의 단순 합이다. 따라서 항상
  *   '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합 = 연차별 금액의 합'이 성립한다.
  */
 import type { Dataset, FundSource, FundType } from '../domain/types';
-import { resolvePreset } from '../rules';
-import { applyRounding, computeCostLines, effectiveRounding, FINE_SCALE, type CostLine, type RawAmount } from './cost';
+import { DEFAULT_PRESET, resolvePreset } from '../rules';
+import { applyRounding, computeCostLines, effectiveRounding, FINE_SCALE, RAW_DENOMINATOR, type CostLine, type RawAmount } from './cost';
 import { compareYm, ymToIndex } from '../domain/yearMonth';
 import type { RoundingRule, YearMonth } from '../domain/types';
 
@@ -98,6 +100,19 @@ export interface CostCell {
   raw: RawAmount;
   /** 반올림된 금액(원) */
   amount: number;
+  /** 최종 참여율 방식(D39) 과제의 셀: 참여율 정보 (bp, 1% = 100) */
+  finalRate?: FinalRateInfo;
+}
+
+export interface FinalRateInfo {
+  /** 계상 개월 (계상 비율의 합) */
+  months: number;
+  /** 구간 참여율의 기간 가중 평균 (최종 참여율과 같은 자릿수·처리) */
+  weightedBp: number;
+  /** 금액에 쓴 최종 참여율 */
+  finalBp: number;
+  /** 끝자리 조정으로 역산한 값인지 */
+  adjusted: boolean;
 }
 
 export interface CostSummary {
@@ -144,12 +159,79 @@ export function computeCells(
     const rowLines = lines.filter((l) => rules.get(l.projectId)!.position === 'row');
     for (const r of computeRows(data, rowLines)) rowSums.set(cellKey(r), (rowSums.get(cellKey(r)) ?? 0) + r.amount);
   }
-  return [...cells.entries()].map(([key, c]) => {
+  const out = [...cells.entries()].map(([key, c]) => {
     const rule = rules.get(c.projectId)!;
     if (rule.position === 'cell') return { ...c, amount: applyRounding(c.raw, rule) };
     if (rule.position === 'row') return { ...c, amount: rowSums.get(key) ?? 0 };
     return c;
   });
+  applyFinalRate(data, lines, out, rules, cellKey);
+  return out;
+}
+
+/** 최종 참여율 방식 과제의 셀 금액을 바꿔 씀 (D39) */
+function applyFinalRate(
+  data: Pick<Dataset, 'projects' | 'presets'>,
+  lines: readonly CostLine[],
+  cells: CostCell[],
+  rules: Map<string, Required<RoundingRule>>,
+  cellKey: (x: CostLine | CostCell) => string,
+): void {
+  const projects = new Map(data.projects.filter((p) => p.costMethod === 'finalRate').map((p) => [p.id, p]));
+  if (projects.size === 0) return;
+  const sums = new Map<string, { s: bigint; w: bigint; f: bigint }>();
+  for (const l of lines) {
+    if (!projects.has(l.projectId)) continue;
+    const k = cellKey(l);
+    const x = sums.get(k) ?? { s: 0n, w: 0n, f: 0n };
+    x.s += l.base * l.fraction;
+    x.w += BigInt(l.rateBp) * l.fraction;
+    x.f += l.fraction;
+    sums.set(k, x);
+  }
+  const div = (num: bigint, den: bigint, mode: RoundingRule['mode']) =>
+    mode === 'floor' ? num / den : mode === 'ceil' ? (num + den - 1n) / den : (2n * num + den) / (2n * den);
+  for (const c of cells) {
+    const p = projects.get(c.projectId);
+    const x = sums.get(cellKey(c));
+    if (!p || !x) continue;
+    const preset = resolvePreset(data.presets, p.rulePresetId);
+    const fr = preset.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
+    // 1 tick = 10^-decimals %. bp = tick × 10^(2 − decimals)
+    const tickToBp = 10n ** BigInt(2 - fr.decimals);
+    const ticks = x.f === 0n ? 0n : div(x.w, x.f * tickToBp, fr.mode);
+    c.raw = x.s * ticks * tickToBp;
+    c.amount = applyRounding(c.raw, rules.get(c.projectId)!);
+    const bp = Number(ticks * tickToBp);
+    c.finalRate = { months: Number(x.f) / Number(FINE_SCALE), weightedBp: bp, finalBp: bp, adjusted: false };
+  }
+  // 끝자리 조정: 과제 × 연차 합계가 목표 이하 최대가 되게 조정 인원의 최종 참여율을 역산
+  for (const p of projects.values()) {
+    for (const [yearKey, adj] of Object.entries(p.finalRateAdjust ?? {})) {
+      const year = Number(yearKey);
+      const inYear = cells.filter((c) => c.projectId === p.id && c.projectYear === year);
+      const mine = inYear.filter((c) => c.personId === adj.personId);
+      if (mine.length !== 1) continue; // 없거나 재원이 둘 이상: 검증에서 경고
+      const target = mine[0]!;
+      const x = sums.get(cellKey(target))!;
+      const others = inYear.reduce((s, c) => (c === target ? s : s + c.amount), 0);
+      const needed = adj.target - others;
+      if (needed < 0 || x.s === 0n) continue;
+      const rule = rules.get(p.id)!;
+      const preset = resolvePreset(data.presets, p.rulePresetId);
+      const fr = preset.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
+      const tickToBp = 10n ** BigInt(2 - fr.decimals);
+      const unit = BigInt(rule.unit);
+      // 절사 금액 ≤ needed ⇔ 정확값 < (needed를 단위로 내린 값 + 단위)
+      const limit = ((BigInt(needed) / unit) * unit + unit) * RAW_DENOMINATOR;
+      let ticks = (limit - 1n) / (x.s * tickToBp);
+      const maxTicks = (BigInt(preset.maxTotalRate) * 100n) / tickToBp;
+      if (ticks > maxTicks) ticks = maxTicks;
+      target.raw = x.s * ticks * tickToBp;
+      target.amount = applyRounding(target.raw, rule);
+      target.finalRate = { ...target.finalRate!, finalBp: Number(ticks * tickToBp), adjusted: true };
+    }
+  }
 }
 
 /** 반올림된 셀 금액의 단순 합 */

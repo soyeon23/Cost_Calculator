@@ -6,5 +6,6 @@
   "maxPIProjects": 3,
   "rounding": { "unit": 1000, "mode": "floor" },
   "salaryStaleMonths": 12,
-  "insuranceEmployerRate": 0.105
+  "insuranceEmployerRate": 0.105,
+  "finalRateRounding": { "decimals": 2, "mode": "round" }
 }

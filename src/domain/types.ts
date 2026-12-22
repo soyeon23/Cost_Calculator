@@ -111,7 +111,13 @@ export interface Project {
   partialMonth?: PartialMonthMode;
   /** 과제별 금액 반올림 (D38): 단위(1 = 원, 1000 = 천 원) × 위치, 방법은 절사. 없으면 프리셋 규칙 · 셀별 */
   roundingOverride?: { unit: number; position: RoundingPosition };
+  /** 계상 표기 방식 (D39): 구간별 분리(없음, 기본) / 최종 참여율(기간 가중 평균) */
+  costMethod?: CostMethod;
+  /** 최종 참여율 방식의 끝자리 조정 (키 = 연차): 목표 금액(원) 이하 최대가 되도록 조정 인원의 최종 참여율을 역산 */
+  finalRateAdjust?: Record<number, { target: number; personId: string }>;
 }
+
+export type CostMethod = 'segment' | 'finalRate';
 
 export type NewHireUntilMode = 'projectEnd' | 'year1End' | 'custom';
 
@@ -168,6 +174,8 @@ export interface RulePreset {
   salaryStaleMonths: number;
   /** 4대보험 기관부담 추정 요율(0~1). 빠른 추가 인력의 추정값에만 사용 */
   insuranceEmployerRate: number;
+  /** 최종 참여율 방식(D39)의 참여율 자릿수(%의 소수 자리, 0~2)·처리. 없으면 기본 프리셋 값 (임시: 둘째 자리 반올림) */
+  finalRateRounding?: { decimals: 0 | 1 | 2; mode: RoundingMode };
 }
 
 export type CompanySize = 'sme' | 'midsize' | 'large';
@@ -215,7 +223,9 @@ export type IssueCode =
   | 'UNASSIGNED_RECENT_HIRE'
   | 'LEAVE_PAY_MISSING'
   | 'RATE_OVERLAP_DAY'
-  | 'PARENTAL_LEAVE_INDIRECT';
+  | 'PARENTAL_LEAVE_INDIRECT'
+  | 'FINAL_RATE_MISMATCH'
+  | 'FINAL_RATE_ADJUST_FAILED';
 
 export interface Issue {
   level: IssueLevel;

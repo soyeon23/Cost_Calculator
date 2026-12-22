@@ -1,6 +1,6 @@
 /** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
 import { useState } from 'react';
-import type { NewHireUntilMode, PartialMonthMode, Project, ProjectPeriod, ProjectType, RoundingPosition } from '../../domain/types';
+import type { CostMethod, NewHireUntilMode, PartialMonthMode, Person, Project, ProjectPeriod, ProjectType, RoundingPosition } from '../../domain/types';
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
@@ -81,6 +81,7 @@ export function ProjectPanel({ projectId }: { projectId: string }) {
 function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => void }) {
   const presets = useApp((s) => s.dataset.presets);
   const assignments = useApp((s) => s.dataset.assignments);
+  const allPersons = useApp((s) => s.dataset.persons);
   const upsertProject = useApp((s) => s.upsertProject);
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const deleteProject = useApp((s) => s.deleteProject);
@@ -122,6 +123,8 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       countsTowardLimit: p.countsTowardLimit,
       ...(p.partialMonth ? { partialMonth: p.partialMonth } : {}),
       ...(p.roundingOverride ? { roundingOverride: p.roundingOverride } : {}),
+      ...(p.costMethod === 'finalRate' ? { costMethod: 'finalRate' as const } : {}),
+      ...(p.costMethod === 'finalRate' && p.finalRateAdjust && Object.keys(p.finalRateAdjust).length > 0 ? { finalRateAdjust: p.finalRateAdjust } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
@@ -267,6 +270,16 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         <PartialMonthField value={p.partialMonth ?? 'full'} onChange={(partialMonth) => set({ partialMonth })} />
       </Section>
 
+      <Section title="계상 표기 방식">
+        <CostMethodField
+          method={p.costMethod ?? 'segment'}
+          adjust={p.finalRateAdjust}
+          years={rows.map((r) => r.year)}
+          people={allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id))}
+          onChange={(costMethod, finalRateAdjust) => setP({ ...p, costMethod, finalRateAdjust })}
+        />
+      </Section>
+
       <Section title="금액 반올림">
         <RoundingField
           value={p.roundingOverride}
@@ -291,6 +304,78 @@ const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
   half: '그 달 계상 시작일 1~15일 + 종료일 16일~말일이면 1개월, 아니면 0.5개월 · 입사·퇴사일에도 적용 · 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인',
   full: '월 중 시작·종료도 그 달 전체 (입사월·퇴사월 전체 계상)',
 };
+
+/**
+ * 계상 표기 방식 (D39): ① 구간별 분리(기본) / ② 최종 참여율 + 연차별 끝자리 조정(목표 금액 · 조정 인원).
+ * 월 100%·과제 수 점검은 어느 방식이든 구간별 실제 참여율.
+ */
+function CostMethodField(props: {
+  method: CostMethod;
+  adjust: Project['finalRateAdjust'];
+  years: number[];
+  people: Person[];
+  onChange: (m: CostMethod | undefined, adj: Project['finalRateAdjust']) => void;
+}) {
+  const adj = props.adjust ?? {};
+  const setYear = (year: number, v: { target: number; personId: string } | undefined) => {
+    const next = { ...adj };
+    if (v) next[year] = v;
+    else delete next[year];
+    props.onChange('finalRate', next);
+  };
+  return (
+    <div className="space-y-2">
+      <select
+        aria-label="계상 표기 방식"
+        className={inputCls}
+        value={props.method}
+        onChange={(e) => (e.target.value === 'finalRate' ? props.onChange('finalRate', props.adjust) : props.onChange(undefined, props.adjust))}
+      >
+        <option value="segment">구간별 분리 (참여율이 바뀌면 구간마다 금액)</option>
+        <option value="finalRate">최종 참여율 (기간 가중 평균)</option>
+      </select>
+      {props.method === 'finalRate' && (
+        <div className="space-y-1">
+          <p className="text-[13px] text-slate-600">지급액 = 연봉 × 참여 개월 ÷ 12 × 최종 참여율, 사람·연차마다 1회 절사 (반올림 위치 설정과 관계없음)</p>
+          <p className="text-[13px] text-slate-600">끝자리 조정: 연차 합계가 목표 금액 이하 최대가 되도록 조정 인원의 최종 참여율을 역산</p>
+          {props.years.map((year) => {
+            const v = adj[year];
+            return (
+              <div key={year} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="w-16">{year}차년도</span>
+                <OptionalMoneyInput
+                  ariaLabel={`${year}차년도 목표 금액`}
+                  placeholder="목표 금액"
+                  value={v?.target}
+                  onChange={(target) => setYear(year, target === undefined ? undefined : { target, personId: v?.personId ?? props.people[0]?.id ?? '' })}
+                />
+                <select
+                  aria-label={`${year}차년도 조정 인원`}
+                  className={inputCls}
+                  disabled={!v}
+                  value={v?.personId ?? ''}
+                  onChange={(e) => v && setYear(year, { ...v, personId: e.target.value })}
+                >
+                  {props.people.length === 0 && <option value="">배정된 인원 없음</option>}
+                  {props.people.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+          <ul className="list-disc pl-4 text-xs text-slate-500">
+            <li>역산한 최종 참여율이 구간 가중 평균과 다르면 '최종 참여율 불일치' 경고</li>
+            <li>월 100%·과제 수 점검은 구간별 실제 참여율로 · 구간 참여율도 맞추려면 배정의 참여율을 직접 고치세요</li>
+            <li>최종 참여율 자릿수·처리는 프리셋 값 (설정에서 확인)</li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const POSITION_LABEL: Record<RoundingPosition, string> = { cell: '사람·연차 셀별 (기존)', row: '구간 행별', month: '월별' };
 

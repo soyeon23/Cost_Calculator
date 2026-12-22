@@ -206,6 +206,8 @@ export interface CostLine {
   fundType: FundType;
   fundSource: FundSource;
   rateBp: number;
+  /** 연간 금액(원): 급여 이력의 연간 총액, 출산전후휴가 달은 월 지급액 × 12. raw = base × rateBp × fraction */
+  base: bigint;
   /** 그 달 계상 비율 (분모 FINE_SCALE). 한 달 = FINE_SCALE */
   fraction: bigint;
   raw: RawAmount;
@@ -289,6 +291,7 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
           rateBp,
           fraction,
           // 정확값 = 연간 금액 × bp × 계상 비율. 휴가 달은 월 지급액 × 12를 연간 금액으로 본다 (월 지급액 × 참여율과 같음)
+          base: BigInt(paidLeave ? paidLeave.monthlyPay! * 12 : annualTotal(salary!.components)),
           raw: BigInt(paidLeave ? paidLeave.monthlyPay! * 12 : annualTotal(salary!.components)) * BigInt(rateBp) * fraction,
           ...(paidLeave ? { leavePay: true as const } : {}),
         },

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStore } from '../../src/store';
 import { navStore } from '../../src/ui/nav';
 import { NEW_PROJECT, ProjectPanel } from '../../src/ui/panels/ProjectPanel';
-import { dataset, project } from '../engine/fixtures';
+import { assignment, dataset, person, project } from '../engine/fixtures';
 
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -51,5 +51,23 @@ describe('금액 반올림 (D38)', () => {
     fireEvent.change(screen.getByLabelText('반올림 위치'), { target: { value: 'month' } });
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(appStore.getState().dataset.projects[0]!.roundingOverride).toEqual({ unit: 1, position: 'month' });
+  });
+});
+
+describe('계상 표기 방식 (D39)', () => {
+  it('기본은 구간별 분리(값 없음), 최종 참여율 + 1차년도 끝자리 조정을 저장', () => {
+    const d = appStore.getState().dataset;
+    appStore.getState().replaceDataset({
+      ...d,
+      persons: [person({ id: 'B', name: '가상B' })],
+      assignments: [assignment({ id: 'b1', personId: 'B', projectId: 'old', start: '2026-01', end: '2026-12', rate: 40 })],
+    });
+    render(<ProjectPanel projectId="old" />);
+    expect((screen.getByLabelText('계상 표기 방식') as HTMLSelectElement).value).toBe('segment');
+    fireEvent.change(screen.getByLabelText('계상 표기 방식'), { target: { value: 'finalRate' } });
+    fireEvent.change(screen.getByLabelText('1차년도 목표 금액'), { target: { value: '26,500,000' } });
+    expect((screen.getByLabelText('1차년도 조정 인원') as HTMLSelectElement).value).toBe('B');
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.projects[0]).toMatchObject({ costMethod: 'finalRate', finalRateAdjust: { 1: { target: 26_500_000, personId: 'B' } } });
   });
 });

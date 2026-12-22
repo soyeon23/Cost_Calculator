@@ -9,7 +9,7 @@ import { navStore, useNav } from '../nav';
 import { btn, cx, inputCls } from '../util';
 import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
 import type { CompanySize } from '../../domain/types';
-
+import { DEFAULT_PRESET } from '../../rules';
 const ROUNDING_MODE = { floor: '절사', round: '반올림', ceil: '올림' } as const;
 const section = 'space-y-1.5 rounded-2xl border border-sage-200 bg-white p-4 shadow-sm';
 
@@ -210,6 +210,14 @@ export function SettingsPage() {
             <dt className="text-slate-500">금액 처리</dt>
             <dd>
               {p.rounding.unit.toLocaleString('ko-KR')}원 미만 {ROUNDING_MODE[p.rounding.mode]}
+            </dd>
+            <dt className="text-slate-500">최종 참여율 자릿수</dt>
+            <dd>
+              {(() => {
+                const f = p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
+                return `소수 ${f.decimals}자리 ${ROUNDING_MODE[f.mode]}`;
+              })()}
+              <span className="ml-1 text-xs text-slate-500">(최종 참여율 방식 과제에만 사용 · 임시 기본값)</span>
             </dd>
             <dt className="text-slate-500">급여 갱신 알림 기준</dt>
             <dd>{p.salaryStaleMonths}개월</dd>

@@ -119,6 +119,8 @@ interface Project {
   newHireUntil?: string;     // custom일 때
   partialMonth?: 'daily' | 'half' | 'full'; // 월 중 시작·종료 달: 일할 / 반월 / 한 달. 없으면 한 달, 새 과제는 일할 (D37)
   roundingOverride?: { unit: 1 | 1000; position: 'month' | 'row' | 'cell' }; // 금액 반올림(절사). 없으면 프리셋 · 셀별 (D38)
+  costMethod?: 'segment' | 'finalRate'; // 계상 표기 방식. 없으면 구간별 분리 (D39)
+  finalRateAdjust?: Record<number, { target: number; personId: string }>; // 최종 참여율 끝자리 조정(키 = 연차)
 }
 
 interface CompanySettings { size: 'sme' | 'midsize' | 'large'; specialistRegistered: boolean; }
@@ -165,6 +167,7 @@ interface ExternalParticipation {
   - 계상 비율: 과제의 `partialMonth` — 일할(일수 ÷ 그 달 일수) / 반월(계상 시작일 1~15일이고 종료일 16일~말일이면 1, 아니면 0.5) / 한 달(1). 그 달의 계상 일 = 배정 ∩ 과제 연차 기간, 일할·반월이면 입사·퇴사일로도 좁힘. 월만 쓴 기간은 1일~말일이라 어느 방식이든 1.
 - 계산은 **월 단위**로 수행한 뒤 집계한다.
 - **반올림 위치** (D38): 기본은 '과제 × 인원 × 연차 × 재원' 셀 단위로 월 계상액을 합산한 뒤, 과제 프리셋의 `rules.rounding`(예: 천 원 미만 절사)을 셀마다 1회만 적용한다. 과제의 `roundingOverride`가 있으면 그 단위로 절사하되 위치가 구간 행별(배정 × 연차 × 같은 급여 구간마다, 셀 = 행의 합)이나 월별(월마다, 셀 = 월의 합)일 수 있다.
+  - 최종 참여율 방식(D39): 셀마다 반영 연봉(Σ 연간 금액 × 그 달 비율 ÷ 12) × 최종 참여율(Σ 참여율 × 비율 ÷ Σ 비율, 프리셋 `finalRateRounding`, 임시 기본 소수 둘째 자리 반올림)을 1회 절사. 끝자리 조정 인원은 연차 합계가 목표 이하 최대가 되게 역산. 월 100%·과제 수 점검은 구간별 실제 참여율.
   - 그보다 위의 모든 합계(인원 합계, 연차 합계, 과제 합계, 현금+현물 합계)는 반올림된 셀 금액의 **단순 합**. 상위 합계에서 다시 반올림하지 않는다.
   - 항상 성립해야 하는 식: '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합 = 연차별 금액의 합' (무작위 데이터 테스트로 확인).
 - 셀 안의 월 계상액은 반올림 전 정확값(1/(120000 × 377580)원 단위 정수, bigint. 377580 = 28·29·30·31의 최소공배수)으로 합산한다. 원 미만 누적 오차 없음, 원으로 바꿀 때만 Number.
@@ -196,6 +199,8 @@ interface ExternalParticipation {
 | NO_SALARY | 그 달에 적용할 급여 이력 없음 (배정당 1건, 계상 대상 달만 판정, 해당 달은 계상 제외) | error |
 | CAP_OVER | 연차별 인건비 합계 > `laborCostCapByYear[연차]` (기본, `projectYear` 포함) / 전체 기간 합계 > `laborCostCap` (선택) | warning |
 | CASH_RATIO | 과제 현금 비율(%) < `cashRatioMin` | warning |
+| FINAL_RATE_MISMATCH | 최종 참여율 방식에서 끝자리 조정한 최종 참여율 ≠ 구간 가중 평균 | warning |
+| FINAL_RATE_ADJUST_FAILED | 끝자리 조정 불가(조정 인원 계상액 없음·재원 둘 이상·목표 < 다른 인원 합계) | warning |
 | CAP_NOT_SET | 연차별 인건비 한도가 비어 있는 연차 (`projectYear` 포함) | info |
 | ZERO_RATE | 참여율 0% 배정·외부 과제 (과제 수 산정 제외 안내) | info |
 | ESTIMATED_INPUT | 입사일 기본값(`hireDateEstimated`) 또는 급여 이력의 추정 항목(`estimated`)이 남아 있음 (사람별 1건) | info |
@@ -214,6 +219,8 @@ interface ExternalParticipation {
   | PARENTAL_LEAVE_INDIRECT | 사람 × 육아휴직 1건 |
   | CAP_OVER | 과제 × 연차 1건 + 전체 기간 한도 1건 |
   | CASH_RATIO | 과제 1건 |
+  | FINAL_RATE_MISMATCH | 셀(사람 × 과제 × 연차 × 재원) 1건 |
+  | FINAL_RATE_ADJUST_FAILED | 과제 × 연차 1건 |
   | CAP_NOT_SET | 과제 × 연차 1건 |
   | ZERO_RATE | 0% 배정 1건 · 0% 외부 과제 1건 |
   | SALARY_STALE | 사람 × 급여 이력 1건 (`month`~`monthEnd`) |
@@ -243,7 +250,8 @@ interface ExternalParticipation {
   "maxPIProjects": 3,
   "rounding": { "unit": 1000, "mode": "floor" },
   "salaryStaleMonths": 12,
-  "insuranceEmployerRate": 0.105
+  "insuranceEmployerRate": 0.105,
+  "finalRateRounding": { "decimals": 2, "mode": "round" }
 }
 ```
 - 프리셋은 **기본 프리셋 1개**만 제공한다. 수치 변경은 `rules/presets/default.json`을 직접 수정한다 (프리셋 관리·복제 화면 없음).
@@ -312,6 +320,7 @@ interface ExternalParticipation {
 - 포함 체크 해제 항목이 단가에서 빠지는지
 - 반올림이 '인원 × 연차 × 현금/현물' 셀에서 1회만 적용되는지 (월별 반올림 누적 오차 없음). 과제별 단위 × 위치(월별·구간 행별·셀별), 부록 예시 1 행별 절사 (`tests/engine/rounding.test.ts`)
 - '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합'이 항상 성립하는지
+- 최종 참여율 방식: 부록 예시 2(끝자리 조정 40.69% → 8,951, 합계 26,499, 불일치 경고), 예시 1 가상A와 같은 금액, 셀 안 참여율이 하나면 구간별과 같음, 조정 실패 경고 (`tests/engine/finalRate.test.ts`)
 - 검증 오류가 있으면 `isComplete: false`와 오류 개수가 반환되는지
 - 연차별 인건비 한도 초과 판정
 - 손상된 JSON 가져오기 시 앱이 깨지지 않고 오류 메시지 표시, 기존 데이터 유지

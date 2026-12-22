@@ -614,5 +614,53 @@ export function validate(
   issues.push(...validateFundSources(data, persons, projects));
   issues.push(...validateUnassignedRecentHires(data, options.asOf));
   issues.push(...validateParentalLeaves(data));
+  issues.push(...validateFinalRates(data, persons, cells));
   return issues;
+}
+
+const pct = (bp: number) => `${(bp / 100).toFixed(2)}%`;
+
+/**
+ * 최종 참여율 방식 (D39)
+ * - FINAL_RATE_MISMATCH(warning, 셀 1건): 끝자리 조정으로 역산한 최종 참여율이 구간 가중 평균과 다름
+ * - FINAL_RATE_ADJUST_FAILED(warning, 과제 × 연차 1건): 조정 인원의 계상액이 없음 · 재원이 둘 이상 · 목표가 다른 인원 합계보다 작음
+ */
+function validateFinalRates(data: Dataset, persons: Map<string, Person>, cells: readonly CostCell[]): Issue[] {
+  const out: Issue[] = [];
+  for (const p of data.projects) {
+    if (p.costMethod !== 'finalRate') continue;
+    for (const c of cells) {
+      if (c.projectId !== p.id || !c.finalRate?.adjusted || c.finalRate.finalBp === c.finalRate.weightedBp) continue;
+      out.push({
+        level: 'warning',
+        code: 'FINAL_RATE_MISMATCH',
+        message: `${persons.get(c.personId)?.name ?? c.personId}: [${p.name}] ${c.projectYear}차년도 구간 참여율과 최종 참여율 불일치 (구간 가중 평균 ${pct(c.finalRate.weightedBp)} · 최종 ${pct(c.finalRate.finalBp)}, 끝자리 조정)`,
+        personId: c.personId,
+        projectId: p.id,
+        projectYear: c.projectYear,
+      });
+    }
+    for (const [yearKey, adj] of Object.entries(p.finalRateAdjust ?? {})) {
+      const year = Number(yearKey);
+      const mine = cells.filter((c) => c.projectId === p.id && c.projectYear === year && c.personId === adj.personId);
+      const reason =
+        mine.length === 0
+          ? '조정 인원의 이 연차 계상액이 없음'
+          : mine.length > 1
+            ? '조정 인원의 재원이 둘 이상 (한 재원만 조정 가능)'
+            : !mine[0]!.finalRate?.adjusted
+              ? `목표 금액 ${adj.target.toLocaleString('ko-KR')}원이 다른 인원 합계보다 작음`
+              : undefined;
+      if (!reason) continue;
+      out.push({
+        level: 'warning',
+        code: 'FINAL_RATE_ADJUST_FAILED',
+        message: `[${p.name}] ${year}차년도 끝자리 조정 안 됨: ${reason}`,
+        personId: adj.personId,
+        projectId: p.id,
+        projectYear: year,
+      });
+    }
+  }
+  return out;
 }
