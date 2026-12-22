@@ -4,6 +4,7 @@ import {
   applyRounding,
   computeCostLines,
   monthlyUnitPrice,
+  FINE_SCALE,
   RAW_DENOMINATOR,
   rawToWonExact,
   resolveFundType,
@@ -124,7 +125,7 @@ describe('반올림 — 집계 후 1회만 적용', () => {
     });
     const lines = computeCostLines(data);
     const raw = lines.reduce((s, l) => s + l.raw, 0n);
-    expect(raw).toBe(35_000_001n * 700n * 12n);
+    expect(raw).toBe(35_000_001n * 700n * 12n * FINE_SCALE); // 한 달 = 계상 비율 FINE_SCALE (D37)
     expect(applyRounding(raw, { unit: 1, mode: 'floor' })).toBe(2_450_000);
     expect(applyRounding(raw, { unit: 1, mode: 'ceil' })).toBe(2_450_001);
     expect(applyRounding(raw, { unit: 1000, mode: 'floor' })).toBe(2_450_000);

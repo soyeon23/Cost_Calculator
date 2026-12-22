@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { isYearMonth } from '../../domain/yearMonth';
+import { isYearMonth, isYmOrDate } from '../../domain/yearMonth';
 import { cx, fmtNum, inputCls } from '../util';
 
 export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: string; className?: string }) {
@@ -75,16 +75,17 @@ export function OptionalMoneyInput(props: {
 }
 
 /** YYYY-MM 텍스트 입력 (브라우저 달력 없음). 형식이 틀리면 빨간 테두리 */
-export function YmInput(props: { value: string; onChange: (v: string) => void; ariaLabel?: string; className?: string }) {
-  const bad = props.value !== '' && !isYearMonth(props.value);
+export function YmInput(props: { value: string; onChange: (v: string) => void; ariaLabel?: string; className?: string; allowDate?: boolean }) {
+  // allowDate: 과제·배정 기간은 YYYY-MM 또는 YYYY-MM-DD (D37)
+  const bad = props.value !== '' && !(props.allowDate ? isYmOrDate(props.value) : isYearMonth(props.value));
   return (
     <input
       aria-label={props.ariaLabel}
-      placeholder="YYYY-MM"
-      maxLength={7}
+      placeholder={props.allowDate ? 'YYYY-MM(-DD)' : 'YYYY-MM'}
+      maxLength={props.allowDate ? 10 : 7}
       inputMode="numeric"
-      title={bad ? 'YYYY-MM 형식 (예: 2027-03)' : undefined}
-      className={cx(inputCls, 'w-20 tabular-nums', bad && 'border-red-500', props.className)}
+      title={bad ? (props.allowDate ? 'YYYY-MM 또는 YYYY-MM-DD 형식 (예: 2027-03, 2027-03-16)' : 'YYYY-MM 형식 (예: 2027-03)') : undefined}
+      className={cx(inputCls, props.allowDate ? 'w-28' : 'w-20', 'tabular-nums', bad && 'border-red-500', props.className)}
       value={props.value}
       onChange={(e) => props.onChange(e.target.value.trim())}
     />

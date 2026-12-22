@@ -15,6 +15,7 @@ export function newId(prefix: string): string {
 
 export const ISSUE_LABEL: Record<IssueCode, string> = {
   RATE_OVER: '참여율 합계 초과',
+  RATE_OVERLAP_DAY: '같은 날 참여율 겹침',
   CONCURRENT_OVER: '동시수행 과제 수 초과',
   PI_OVER: '책임자 과제 수 초과',
   OUT_OF_PERIOD: '과제 기간 밖 배정',

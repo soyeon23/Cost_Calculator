@@ -8,6 +8,7 @@
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import type { Dataset } from '../../src/domain/types';
+import { FINE_SCALE, rawToWonExact } from '../../src/engine/cost';
 import { computeReport } from '../../src/engine/report';
 import { parseBackupValue } from '../../src/io/backup';
 import { buildExcelSheets, writeXlsx } from '../../src/io/excel';
@@ -73,15 +74,18 @@ describe('1. 예상계상표 ↔ 엔진 셀 (1원 단위)', () => {
     expect(diffMaps(expectedCells, appCells, won)).toEqual([]);
   });
 
-  it('반올림 전 금액(원 미만 포함)도 같음 (셀 정확값 = 1/120000원 단위 정수)', () => {
+  it('반올림 전 금액(원 미만 포함)도 같음 (셀 정확값 = 1/120000원 단위 정수 × 377,580, D37)', () => {
     const appRaw = new Map(r.cells.map((c) => [`${c.personId}|${c.projectId}|${c.projectYear}|${c.fundType}`, c.raw]));
     const diffs: string[] = [];
     for (const [k, e] of expectedRaw) {
       const a = appRaw.get(k);
       // 예상값은 엑셀 수식(부동소수점)이라 0.01원 이내면 같은 값으로 본다
-      if (a === undefined || Math.abs(Number(a) / 120000 - e) > 0.01) diffs.push(`${k} 예상 ${e} / 앱 ${a === undefined ? '-' : Number(a) / 120000}`);
+      if (a === undefined || Math.abs(rawToWonExact(a) - e) > 0.01) diffs.push(`${k} 예상 ${e} / 앱 ${a === undefined ? '-' : rawToWonExact(a)}`);
     }
     expect(diffs).toEqual([]);
+    // 월 중 계산 방식이 없는 과제(한 달)라 모든 셀이 기존 정확값 단위 그대로
+    expect(r.cells.every((c) => c.raw % FINE_SCALE === 0n)).toBe(true);
+    expect(d.projects.every((p) => p.partialMonth === undefined)).toBe(true);
   });
 });
 

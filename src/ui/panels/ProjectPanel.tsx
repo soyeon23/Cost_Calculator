@@ -1,9 +1,9 @@
 /** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
 import { useState } from 'react';
-import type { NewHireUntilMode, Project, ProjectPeriod, ProjectType } from '../../domain/types';
+import type { NewHireUntilMode, PartialMonthMode, Project, ProjectPeriod, ProjectType } from '../../domain/types';
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
-import { isYearMonth, ymToIndex } from '../../domain/yearMonth';
+import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
@@ -51,6 +51,7 @@ function newProject(presetId: string): Project {
     rulePresetId: presetId,
     projectType: 'rnd',
     countsTowardLimit: true,
+    partialMonth: 'daily', // 새 과제 기본값 (D37). 이전 데이터는 값이 없어 한 달
   };
 }
 
@@ -60,7 +61,7 @@ function periodErrors(rows: PeriodRow[]): string[] {
   if (rows.length === 0) errs.push('연차: 1개 이상 필요');
   rows.forEach((r, i) => {
     const prev = rows[i - 1];
-    if (prev && isYearMonth(r.start) && isYearMonth(prev.end) && ymToIndex(r.start) <= ymToIndex(prev.end)) {
+    if (prev && isYmOrDate(r.start) && isYmOrDate(prev.end) && startDateOf(r.start) <= endDateOf(prev.end)) {
       errs.push(`${r.year}차년도: 시작월이 ${prev.year}차년도 종료월(${prev.end})보다 뒤여야 함`);
     }
   });
@@ -119,6 +120,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       rulePresetId: p.rulePresetId,
       projectType: p.projectType,
       countsTowardLimit: p.countsTowardLimit,
+      ...(p.partialMonth ? { partialMonth: p.partialMonth } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
@@ -242,10 +244,10 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               <tr key={r.year}>
                 <td className="py-0.5 pr-2">{r.year}차</td>
                 <td className="py-0.5 pr-1">
-                  <YmInput ariaLabel={`${r.year}차년도 시작월`} value={r.start} onChange={(v) => setRow(i, { start: v })} />
+                  <YmInput allowDate ariaLabel={`${r.year}차년도 시작월`} value={r.start} onChange={(v) => setRow(i, { start: v })} />
                 </td>
                 <td className="py-0.5 pr-1">
-                  <YmInput ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
+                  <YmInput allowDate ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
                 </td>
                 <td className="py-0.5">
                   <OptionalMoneyInput ariaLabel={`${r.year}차년도 인건비 한도`} value={r.cap} onChange={(v) => setRow(i, { cap: v })} />
@@ -260,10 +262,44 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </ul>
       </Section>
 
+      <Section title="월 중 시작·종료 달 계산">
+        <PartialMonthField value={p.partialMonth ?? 'full'} onChange={(partialMonth) => set({ partialMonth })} />
+      </Section>
+
       <Section title="추가 설정 · 신규채용 인정 기간">
         <NewHireFields p={{ ...p, periods: rows.map(({ year, start, end }) => ({ year, start, end })) }} set={set} />
       </Section>
     </SidePanel>
+  );
+}
+
+const PARTIAL_LABEL: Record<PartialMonthMode, string> = { daily: '일할 (일수 ÷ 그 달 일수)', half: '반월 (0.5개월)', full: '한 달' };
+const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
+  daily: '7/16~7/31 = 16/31개월 · 입사·퇴사일에도 적용',
+  half: '그 달 계상 시작일 1~15일 + 종료일 16일~말일이면 1개월, 아니면 0.5개월 · 입사·퇴사일에도 적용 · 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인',
+  full: '월 중 시작·종료도 그 달 전체 (입사월·퇴사월 전체 계상)',
+};
+
+/** 월 중 계산 방식 (D37). 참여율 합계(월 100%)도 같은 비율로 금액 기준 판정 */
+function PartialMonthField(props: { value: PartialMonthMode; onChange: (v: PartialMonthMode) => void }) {
+  return (
+    <div className="space-y-1">
+      <select aria-label="월 중 계산 방식" className={inputCls} value={props.value} onChange={(e) => props.onChange(e.target.value as PartialMonthMode)}>
+        {(Object.keys(PARTIAL_LABEL) as PartialMonthMode[]).map((k) => (
+          <option key={k} value={k}>
+            {PARTIAL_LABEL[k]}
+          </option>
+        ))}
+      </select>
+      <p className="text-[13px] text-slate-600" data-testid="partial-note">
+        {PARTIAL_NOTE[props.value]}
+      </p>
+      <ul className="list-disc pl-4 text-xs text-slate-500">
+        <li>연차·배정 기간에 YYYY-MM-DD를 쓰면 월 중 시작·종료로 계산 (월만 쓰면 그 달 전체)</li>
+        <li>월 참여율 합계는 참여율 × 그 달 계상 비율로 판정 · 같은 날 겹쳐 상한을 넘으면 경고</li>
+        <li>전문기관 지침에 맞춰 과제마다 선택</li>
+      </ul>
+    </div>
   );
 }
 

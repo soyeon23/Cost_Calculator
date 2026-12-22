@@ -298,3 +298,31 @@ describe('휴직: 출산전후휴가 월지급액 (D36)', () => {
     expect(errorsOf(rows)).toEqual([{ sheet: '휴직', row: 3, col: '월지급액', reason: '월지급액은 출산전후휴가에만 입력 (유형: 병가)' }]);
   });
 });
+
+describe('기간: 일 단위(YYYY-MM-DD)와 월 중 계산 방식 (D37)', () => {
+  it('과제·배정 기간에 날짜 텍스트, 엑셀 날짜 칸(1일이 아니면 날짜, 1일이면 월), 월중계산', () => {
+    const rows = base();
+    rows['과제']![0] = ['RS-0000-00000101', '가상 과제 가', 'R&D', 'Y', 1, '2026-04-16', '2026-12', 200_000_000, '가상 전담기관', 10, null, '반월'];
+    rows['배정']![0] = ['가상하나', 'RS-0000-00000101', 33.33, '2026-04-16', '2027-12-31', '책임', '현물'];
+    const r = run(rows, (wb) => {
+      const as = wb.Sheets['배정']!;
+      as['D4'] = { t: 'n', v: 46209, z: 'yyyy-mm-dd' }; // 2026-07-06 → 날짜
+      as['E4'] = { t: 'n', v: 46447, z: 'yyyy-mm-dd' }; // 2027-03-01 → 1일이라 2027-03
+    });
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const p = r.dataset.projects[0]!;
+    expect(p).toMatchObject({ partialMonth: 'half', periods: [{ year: 1, start: '2026-04-16', end: '2026-12' }, { year: 2, start: '2027-01', end: '2027-12' }] });
+    expect(r.dataset.projects[1]).not.toHaveProperty('partialMonth'); // 비우면 한 달(값 없음)
+    expect(r.dataset.assignments[0]).toMatchObject({ start: '2026-04-16', end: '2027-12-31' });
+    expect(r.dataset.assignments[1]).toMatchObject({ start: '2026-07-06', end: '2027-03' });
+  });
+  it('같은 달 안에서 종료일이 시작일보다 앞서면 오류, 없는 날짜도 오류', () => {
+    const rows = base();
+    rows['배정']![0] = ['가상하나', 'RS-0000-00000101', 10, '2026-05-20', '2026-05-10', null, '현물'];
+    rows['배정']![1] = ['가상하나', 'RS-0000-00000102', 10, '2026-07', '2026-02-30', null, '현물'];
+    expect(errorsOf(rows)).toEqual([
+      { sheet: '배정', row: 3, col: '종료월', reason: '종료월(2026-05-10)이 시작월(2026-05-20)보다 앞섬' },
+      { sheet: '배정', row: 4, col: '종료월', reason: "없는 날짜 ('2026-02-30')" },
+    ]);
+  });
+});

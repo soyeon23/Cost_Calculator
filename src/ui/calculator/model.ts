@@ -13,7 +13,7 @@ import type {
   SalaryRecord,
   YearMonth,
 } from '../../domain/types';
-import { compareYm, indexToYm, isYearMonth, ymToIndex } from '../../domain/yearMonth';
+import { compareYm, endDateOf, indexToYm, isYearMonth, isYmOrDate, startDateOf, ymToIndex } from '../../domain/yearMonth';
 import { EMPTY_SUMMARY, type CostSummary } from '../../engine/aggregate';
 import { applyEstimates, estimatedRecord } from '../../engine/estimate';
 import type { CostReport } from '../../engine/report';
@@ -81,11 +81,12 @@ export function setLatestBaseSalary(p: Person, baseSalary: number, rate: number)
 
 /** 과제 전체 기간 (연차 기간의 처음~끝). 연차가 없으면 undefined */
 export function projectSpan(p: Project): { start: YearMonth; end: YearMonth } | undefined {
-  const ok = p.periods.filter((x) => isYearMonth(x.start) && isYearMonth(x.end));
+  // 연차 기간은 YYYY-MM 또는 YYYY-MM-DD (D37). 일 단위로 비교하고 입력값 그대로 돌려준다
+  const ok = p.periods.filter((x) => isYmOrDate(x.start) && isYmOrDate(x.end));
   if (ok.length === 0) return undefined;
   return {
-    start: ok.map((x) => x.start).sort(compareYm)[0]!,
-    end: ok.map((x) => x.end).sort(compareYm).at(-1)!,
+    start: ok.map((x) => x.start).sort((a, b) => (startDateOf(a) < startDateOf(b) ? -1 : startDateOf(a) > startDateOf(b) ? 1 : 0))[0]!,
+    end: ok.map((x) => x.end).sort((a, b) => (endDateOf(a) < endDateOf(b) ? -1 : endDateOf(a) > endDateOf(b) ? 1 : 0)).at(-1)!,
   };
 }
 

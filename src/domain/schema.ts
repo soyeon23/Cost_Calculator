@@ -12,7 +12,7 @@ import type {
   SalaryComponents,
   SalaryRecord,
 } from './types';
-import { DATE_RE, YEAR_MONTH_RE, compareYm, isYearMonth } from './yearMonth';
+import { DATE_RE, YEAR_MONTH_RE, compareYm, endDateOf, isYearMonth, isYmOrDate, startDateOf } from './yearMonth';
 
 /** 형식 오류는 regex가 보고하므로, 둘 다 올바른 연월일 때만 순서를 비교한다 (예외 방지) */
 const ordered = (start: string, end: string) =>
@@ -26,6 +26,10 @@ const won = z
 
 const yearMonth = z.string().regex(YEAR_MONTH_RE, 'YYYY-MM 형식이어야 합니다');
 const date = z.string().regex(DATE_RE, 'YYYY-MM-DD 형식이어야 합니다');
+/** 과제·배정 기간: YYYY-MM 또는 YYYY-MM-DD (D37) */
+const ymOrDate = z.string().refine(isYmOrDate, 'YYYY-MM 또는 YYYY-MM-DD 형식이어야 합니다');
+/** 일 단위 순서 비교 (YYYY-MM 시작 = 1일, 끝 = 말일). 형식이 틀리면 비교하지 않음 */
+const orderedDays = (start: string, end: string) => !isYmOrDate(start) || !isYmOrDate(end) || startDateOf(start) <= endDateOf(end);
 
 export const FUND_SOURCES = ['inKind', 'cashNewHire', 'cashSpecialist', 'cashMinistry'] as const;
 const id = z.string().min(1, '비어 있을 수 없습니다');
@@ -94,10 +98,10 @@ export const personSchema: z.ZodType<Person> = z
 export const projectPeriodSchema: z.ZodType<ProjectPeriod> = z
   .object({
     year: z.number().int().positive(),
-    start: yearMonth,
-    end: yearMonth,
+    start: ymOrDate,
+    end: ymOrDate,
   })
-  .refine((p) => ordered(p.start, p.end), { message: '연차 시작월이 종료월보다 늦습니다', path: ['end'] });
+  .refine((p) => orderedDays(p.start, p.end), { message: '연차 시작이 종료보다 늦습니다', path: ['end'] });
 
 export const projectSchema: z.ZodType<Project> = z.object({
   id,
@@ -115,6 +119,7 @@ export const projectSchema: z.ZodType<Project> = z.object({
   newHireFrom: date.optional(),
   newHireUntilMode: z.enum(['projectEnd', 'year1End', 'custom']).optional(),
   newHireUntil: date.optional(),
+  partialMonth: z.enum(['daily', 'half', 'full'], { error: '월 중 계산 방식은 일할·반월·한 달 중 하나' }).optional(),
 });
 
 export const assignmentSchema: z.ZodType<Assignment> = z
@@ -123,12 +128,12 @@ export const assignmentSchema: z.ZodType<Assignment> = z
     personId: id,
     projectId: id,
     role: z.enum(['PI', 'member']),
-    start: yearMonth,
-    end: yearMonth,
+    start: ymOrDate,
+    end: ymOrDate,
     rate: percent,
     fundSource: z.enum(FUND_SOURCES, { error: '재원은 현물·현금-신규채용·현금-전문연구사업자·현금-중앙행정기관 인정 중 하나' }),
   })
-  .refine((a) => ordered(a.start, a.end), { message: '배정 시작월이 종료월보다 늦습니다', path: ['end'] });
+  .refine((a) => orderedDays(a.start, a.end), { message: '배정 시작이 종료보다 늦습니다', path: ['end'] });
 
 export const externalParticipationSchema: z.ZodType<ExternalParticipation> = z
   .object({

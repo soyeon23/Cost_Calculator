@@ -15,6 +15,7 @@ import type {
   Project,
   SalaryRecord,
 } from '../domain/types';
+import { endDateOf, startDateOf } from '../domain/yearMonth';
 import { applyEstimates } from '../engine/estimate';
 import { DEFAULT_PRESET } from '../rules';
 import { parseBackupValue } from './backup';
@@ -47,7 +48,7 @@ export type ImportResult = { ok: true; dataset: Dataset; preview: ImportPreview 
 export interface ColumnSpec {
   key: string;
   header: string;
-  type: 'text' | 'ym' | 'hireDate' | 'resignDate' | 'won' | 'percent' | 'int' | 'yn' | 'enum';
+  type: 'text' | 'ym' | 'period' | 'hireDate' | 'resignDate' | 'won' | 'percent' | 'int' | 'yn' | 'enum';
   required?: boolean;
   /** 과제 시트: 같은 과제번호의 첫 행에서만 필수 (다음 행은 비우면 첫 행 값) */
   requiredOnFirst?: boolean;
@@ -96,6 +97,25 @@ function parseYm(X: XLSXModule, c: Cell): Parsed<string> {
   const mm = Number(m[2]);
   if (mm < 1 || mm > 12) return { ok: false, reason: `없는 달 ('${s}')` };
   return { ok: true, value: `${m[1]}-${pad2(mm)}` };
+}
+
+/**
+ * 과제·배정 기간 (D37): YYYY-MM 또는 YYYY-MM-DD.
+ * 엑셀 날짜 칸은 1일이면 월(YYYY-MM)로 본다 — '2026-12'를 쓰면 엑셀이 12월 1일 날짜로 바꾸기 때문. 1일이 아니면 그 날짜.
+ */
+function parsePeriod(X: XLSXModule, c: Cell): Parsed<string> {
+  const dt = excelDate(X, c);
+  if (dt) return { ok: true, value: dt.d === 1 ? `${dt.y}-${pad2(dt.m)}` : `${dt.y}-${pad2(dt.m)}-${pad2(dt.d)}` };
+  const s = text(c);
+  const full = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})\.?$/.exec(s);
+  if (full) {
+    const [y, m, d] = [Number(full[1]), Number(full[2]), Number(full[3])];
+    if (m < 1 || m > 12 || d < 1 || d > daysIn(y, m)) return { ok: false, reason: `없는 날짜 ('${s}')` };
+    return { ok: true, value: `${y}-${pad2(m)}-${pad2(d)}` };
+  }
+  const ym = parseYm(X, c);
+  if (ym.ok || !ym.reason.startsWith('연월 형식이 아님')) return ym; // '없는 달' 등은 그대로
+  return { ok: false, reason: `기간 형식이 아님 ('${s}', YYYY-MM 또는 YYYY-MM-DD로 입력)` };
 }
 
 /** 입사일(월만 → 1일) · 퇴사일(월만 → 말일) */
@@ -161,6 +181,8 @@ function parseCell(X: XLSXModule, col: ColumnSpec, c: Cell): Parsed<unknown> {
       return { ok: true, value: text(cell) };
     case 'ym':
       return parseYm(X, cell);
+    case 'period':
+      return parsePeriod(X, cell);
     case 'hireDate':
       return parseDay(X, cell, 'first');
     case 'resignDate':
@@ -368,6 +390,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         countsTowardLimit: v.countsTowardLimit as boolean,
         ...(v.cashRatioMin !== undefined ? { cashRatioMin: v.cashRatioMin as number } : {}),
         ...(v.capTotal !== undefined ? { laborCostCap: v.capTotal as number } : {}),
+        ...(v.partialMonth !== undefined ? { partialMonth: v.partialMonth as Project['partialMonth'] } : {}),
       };
       projects.push(p);
       projectByCode.set(code, p);
@@ -381,6 +404,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         ['agency', '전담기관', v.agency, p.agency],
         ['cashRatioMin', '현금 비율 최소(%)', v.cashRatioMin, p.cashRatioMin],
         ['capTotal', '전체 기간 한도', v.capTotal, p.laborCostCap],
+        ['partialMonth', '월중계산', v.partialMonth, p.partialMonth],
       ];
       for (const [key, col, a, b] of same) {
         if (!blank.has(key) && a !== b) errors.push({ sheet: '과제', row, col, reason: `같은 과제번호의 첫 행(${firstRow.get(code)}행)과 값이 다름` });
@@ -394,7 +418,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       continue;
     }
     yearRow.set(key, row);
-    if (str(v.end) < str(v.start)) errors.push({ sheet: '과제', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
+    if (endDateOf(str(v.end)) < startDateOf(str(v.start))) errors.push({ sheet: '과제', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
     p.periods.push({ year, start: str(v.start), end: str(v.end) });
     if (v.capByYear !== undefined) p.laborCostCapByYear = { ...p.laborCostCapByYear, [year]: v.capByYear as number };
   }
@@ -403,7 +427,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
     for (let i = 1; i < p.periods.length; i++) {
       const prev = p.periods[i - 1]!;
       const cur = p.periods[i]!;
-      if (cur.start <= prev.end) errors.push({ sheet: '과제', row: yearRow.get(`${p.code}|${cur.year}`), col: '시작월', reason: `${prev.year}차년도 기간(~${prev.end})과 겹침` });
+      if (startDateOf(cur.start) <= endDateOf(prev.end)) errors.push({ sheet: '과제', row: yearRow.get(`${p.code}|${cur.year}`), col: '시작월', reason: `${prev.year}차년도 기간(~${prev.end})과 겹침` });
     }
   }
 
@@ -417,7 +441,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
     if (v.start === undefined || v.end === undefined || v.fundSource === undefined) continue; // 필수 칸 오류는 이미 보고됨
     const start = str(v.start);
     const end = str(v.end);
-    if (end < start) {
+    if (endDateOf(end) < startDateOf(start)) {
       errors.push({ sheet: '배정', row, col: '종료월', reason: `종료월(${end})이 시작월(${start})보다 앞섬` });
       continue;
     }

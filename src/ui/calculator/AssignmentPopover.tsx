@@ -188,7 +188,7 @@ function PeriodPicker(props: { label: string; ariaLabel: string; value: string; 
       >
         직접 입력
       </button>
-      {showInput && <YmInput ariaLabel={props.ariaLabel} value={props.value} onChange={props.onChange} />}
+      {showInput && <YmInput allowDate ariaLabel={props.ariaLabel} value={props.value} onChange={props.onChange} />}
       {props.value === '' && <span className="text-orange-700">필수</span>}
     </div>
   );

@@ -72,6 +72,7 @@ function rowsFrom(d) {
         p.agency || null,
         v(p.cashRatioMin),
         v(p.laborCostCap),
+        label('과제', 'partialMonth', p.partialMonth),
       ]),
     ),
     배정: d.assignments.map((a) => [

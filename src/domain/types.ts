@@ -76,6 +76,7 @@ export interface Person {
 export interface ProjectPeriod {
   /** 연차 (1, 2, 3 ...) */
   year: number;
+  /** YYYY-MM 또는 YYYY-MM-DD (일 단위, D37) */
   start: YearMonth;
   end: YearMonth;
 }
@@ -106,15 +107,21 @@ export interface Project {
   newHireUntilMode?: NewHireUntilMode;
   /** newHireUntilMode = 'custom'일 때 YYYY-MM-DD */
   newHireUntil?: string;
+  /** 월 중 시작·종료 달 계산 방식 (D37). 없으면 'full'(한 달, 이전 데이터와 같은 결과). 새 과제는 'daily' */
+  partialMonth?: PartialMonthMode;
 }
 
 export type NewHireUntilMode = 'projectEnd' | 'year1End' | 'custom';
+
+/** 일할(일수 ÷ 그 달 일수) / 반월(0.5개월) / 한 달 */
+export type PartialMonthMode = 'daily' | 'half' | 'full';
 
 export interface Assignment {
   id: string;
   personId: string;
   projectId: string;
   role: Role;
+  /** 참여 시작·종료: YYYY-MM 또는 YYYY-MM-DD (일 단위, D37) */
   start: YearMonth;
   end: YearMonth;
   /** 참여율(%, 0~100, 소수점 둘째 자리까지 = basis point 정밀도) */
@@ -200,6 +207,7 @@ export type IssueCode =
   | 'SPECIALIST_NOT_REGISTERED'
   | 'UNASSIGNED_RECENT_HIRE'
   | 'LEAVE_PAY_MISSING'
+  | 'RATE_OVERLAP_DAY'
   | 'PARENTAL_LEAVE_INDIRECT';
 
 export interface Issue {

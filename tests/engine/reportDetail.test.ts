@@ -119,9 +119,9 @@ describe('인력·월별 참여율 합계 (personMonths)', () => {
 
   it('항목별 내역: 내부·외부 구분, 과제 수 산입 여부', () => {
     expect(at('2026-02').items).toEqual([
-      { kind: 'project', id: 'pj', assignmentId: 'a1', role: 'member', rateBp: 3333, counted: true },
-      { kind: 'project', id: 'free', assignmentId: 'a2', role: 'member', rateBp: 0, counted: false },
-      { kind: 'external', id: 'x1', role: 'member', rateBp: 6667, counted: true },
+      { kind: 'project', id: 'pj', assignmentId: 'a1', role: 'member', rateBp: 3333, fraction: 1, counted: true },
+      { kind: 'project', id: 'free', assignmentId: 'a2', role: 'member', rateBp: 0, fraction: 1, counted: false },
+      { kind: 'external', id: 'x1', role: 'member', rateBp: 6667, fraction: 1, counted: true },
     ]);
   });
 

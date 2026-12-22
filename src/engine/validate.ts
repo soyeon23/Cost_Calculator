@@ -8,11 +8,15 @@
  * - 상한은 그 달 참여한 내부 과제들의 프리셋 중 가장 엄격한 값(최솟값). 외부 과제는 기본 프리셋으로 본다.
  */
 import type { Assignment, Dataset, Issue, Person, Project, RulePreset, YearMonth } from '../domain/types';
-import { compareYm, dateToYm, monthRange, ymToIndex } from '../domain/yearMonth';
+import { compareYm, dateToYm, daysInMonth, monthRange, ymToIndex } from '../domain/yearMonth';
 import { resolvePreset } from '../rules';
 import {
   computeCostLines,
+  dayBounds,
   findPeriod,
+  FINE_SCALE,
+  partialMonthOf,
+  rateFraction,
   isAfterResign,
   isBeforeHire,
   leaveAt,
@@ -34,12 +38,19 @@ export interface RateItem {
   id: string;
   assignmentId?: string;
   role: Assignment['role'];
+  /** 배정 참여율 (bp) */
   rateBp: number;
+  /** 그 달 계상 비율 (0~1, 표시용). 일 단위 배정이 아니면 1 */
+  fraction: number;
   /** 동시수행·책임자 과제 수에 산입 (3책5공 산입 과제이고 0%가 아님) */
   counted: boolean;
 }
 
-/** 인력·월별 참여율 합계 (외부 과제 포함). RATE_OVER 판정과 같은 값 */
+/**
+ * 인력·월별 참여율 합계 (외부 과제 포함). RATE_OVER 판정과 같은 값.
+ * totalBp = Σ 참여율 × 그 달 계상 비율 (금액 기준, 고시 제65조①, D37). 소수가 생기면 1bp 단위로 올림
+ * (올림해도 상한 초과 여부는 정확값 판정과 같음). 일 단위 배정이 없으면 참여율의 단순 합.
+ */
 export interface PersonMonthRate {
   personId: string;
   month: YearMonth;
@@ -50,6 +61,25 @@ export interface PersonMonthRate {
 interface PersonMonthEntry {
   item: RateItem;
   preset: RulePreset;
+  /** 그 달 계상 비율 (분모 FINE_SCALE) */
+  fraction: bigint;
+  /** 그 달 안의 배정 일 (같은 날 겹침 판정용) */
+  startDay: number;
+  endDay: number;
+}
+
+/** Σ bp × 비율 (분모 FINE_SCALE) */
+const exactTotal = (entries: readonly PersonMonthEntry[]) => entries.reduce((s, e) => s + BigInt(e.item.rateBp) * e.fraction, 0n);
+const ceilBp = (exact: bigint) => Number((exact + FINE_SCALE - 1n) / FINE_SCALE);
+
+/** 같은 날 참여율 합계의 최댓값 (bp). 그 달 모든 날이 같으면 단순 합 */
+function maxDailyBp(entries: readonly PersonMonthEntry[], dim: number): number {
+  let max = 0;
+  for (let d = 1; d <= dim; d++) {
+    const sum = entries.reduce((s, e) => s + (e.startDay <= d && d <= e.endDay ? e.item.rateBp : 0), 0);
+    if (sum > max) max = sum;
+  }
+  return max;
 }
 
 /** personId → month → 항목. 존재하는 인력·과제만 */
@@ -58,10 +88,23 @@ function buildPersonMonthTable(data: Dataset): Map<string, Map<YearMonth, Person
   const projects = new Map(data.projects.map((p) => [p.id, p]));
   const defaultPreset = resolvePreset(data.presets, undefined);
   const table = new Map<string, Map<YearMonth, PersonMonthEntry[]>>();
-  const add = (personId: string, start: YearMonth, end: YearMonth, entry: PersonMonthEntry) => {
+  const add = (
+    personId: string,
+    start: string,
+    end: string,
+    base: Omit<PersonMonthEntry, 'fraction' | 'startDay' | 'endDay'>,
+    fractionOf: (month: YearMonth) => bigint,
+  ) => {
     let byMonth = table.get(personId);
     if (!byMonth) table.set(personId, (byMonth = new Map()));
     for (const month of monthRange(start, end)) {
+      const fraction = fractionOf(month);
+      const entry: PersonMonthEntry = {
+        ...base,
+        item: { ...base.item, fraction: Number(fraction) / Number(FINE_SCALE) },
+        fraction,
+        ...dayBounds(month, start, end),
+      };
       const entries = byMonth.get(month);
       if (entries) entries.push(entry);
       else byMonth.set(month, [entry]);
@@ -72,25 +115,36 @@ function buildPersonMonthTable(data: Dataset): Map<string, Map<YearMonth, Person
     const project = projects.get(a.projectId);
     if (!project || !persons.has(a.personId)) continue;
     const rateBp = rateToBp(a.rate);
-    add(a.personId, a.start, a.end, {
-      item: {
-        kind: 'project',
-        id: project.id,
-        assignmentId: a.id,
-        role: a.role,
-        rateBp,
-        counted: project.countsTowardLimit && rateBp > 0,
+    const mode = partialMonthOf(project);
+    add(
+      a.personId,
+      a.start,
+      a.end,
+      {
+        item: {
+          kind: 'project',
+          id: project.id,
+          assignmentId: a.id,
+          role: a.role,
+          rateBp,
+          fraction: 1,
+          counted: project.countsTowardLimit && rateBp > 0,
+        },
+        preset: resolvePreset(data.presets, project.rulePresetId),
       },
-      preset: resolvePreset(data.presets, project.rulePresetId),
-    });
+      (month) => rateFraction(mode, month, a),
+    );
   }
   for (const x of data.externalParticipations) {
     if (!persons.has(x.personId)) continue;
     const rateBp = rateToBp(x.rate);
-    add(x.personId, x.start, x.end, {
-      item: { kind: 'external', id: x.id, role: x.role, rateBp, counted: rateBp > 0 },
-      preset: defaultPreset,
-    });
+    add(
+      x.personId,
+      x.start,
+      x.end,
+      { item: { kind: 'external', id: x.id, role: x.role, rateBp, fraction: 1, counted: rateBp > 0 }, preset: defaultPreset },
+      () => FINE_SCALE,
+    );
   }
   return table;
 }
@@ -103,8 +157,8 @@ export function computePersonMonthRates(data: Dataset): PersonMonthRate[] {
     const byMonth = table.get(p.id);
     if (!byMonth) continue;
     for (const month of [...byMonth.keys()].sort(compareYm)) {
-      const items = byMonth.get(month)!.map((e) => e.item);
-      out.push({ personId: p.id, month, totalBp: items.reduce((s, i) => s + i.rateBp, 0), items });
+      const entries = byMonth.get(month)!;
+      out.push({ personId: p.id, month, totalBp: ceilBp(exactTotal(entries)), items: entries.map((e) => e.item) });
     }
   }
   return out;
@@ -126,8 +180,11 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issu
       const maxPI = Math.min(...presets.map((p) => p.maxPIProjects));
       const extNote = entries.some((e) => e.item.kind === 'external') ? ', 외부 과제 포함' : '';
 
-      const totalBp = entries.reduce((sum, e) => sum + e.item.rateBp, 0);
-      if (totalBp > rateToBp(maxRate)) {
+      // 금액 기준: Σ 참여율 × 그 달 계상 비율 (일 단위 배정이 없으면 단순 합과 같음)
+      const exact = exactTotal(entries);
+      const limit = BigInt(rateToBp(maxRate)) * FINE_SCALE;
+      const totalBp = ceilBp(exact);
+      if (exact > limit) {
         issues.push({
           level: 'error',
           code: 'RATE_OVER',
@@ -135,6 +192,18 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issu
           personId,
           month,
         });
+      } else {
+        // 금액 기준으로는 통과해도 같은 날 겹친 참여율이 상한을 넘으면 경고 (D37)
+        const dayMax = maxDailyBp(entries, daysInMonth(month));
+        if (dayMax > rateToBp(maxRate)) {
+          issues.push({
+            level: 'warning',
+            code: 'RATE_OVERLAP_DAY',
+            message: `${name}: ${month} 특정 기간 참여율 겹침 ${maxRate}% 초과 (같은 날 최대 ${fmtRate(dayMax)}, 상한 ${maxRate}%${extNote} · 금액 기준 ${fmtRate(totalBp)})`,
+            personId,
+            month,
+          });
+        }
       }
 
       const keyOf = (i: RateItem) => `${i.kind}:${i.id}`;

@@ -117,18 +117,19 @@ interface Project {
   newHireFrom?: string;      // 신규채용 인정 시작 (기본: 공고일 6개월 전)
   newHireUntilMode?: 'projectEnd' | 'year1End' | 'custom'; // 인정 끝 (기본 과제 종료일)
   newHireUntil?: string;     // custom일 때
+  partialMonth?: 'daily' | 'half' | 'full'; // 월 중 시작·종료 달: 일할 / 반월 / 한 달. 없으면 한 달, 새 과제는 일할 (D37)
 }
 
 interface CompanySettings { size: 'sme' | 'midsize' | 'large'; specialistRegistered: boolean; }
 
-interface ProjectPeriod { year: number; start: YearMonth; end: YearMonth; }
+interface ProjectPeriod { year: number; start: YearMonth; end: YearMonth; } // start·end는 YYYY-MM 또는 YYYY-MM-DD (D37)
 
 interface Assignment {
   id: string;
   personId: string;
   projectId: string;
   role: 'PI' | 'member';     // 연구책임자 / 참여연구원
-  start: YearMonth;
+  start: YearMonth;          // YYYY-MM 또는 YYYY-MM-DD (D37)
   end: YearMonth;
   rate: number;              // 참여율 (0~100, 소수 둘째 자리까지)
   fundSource: 'inKind' | 'cashNewHire' | 'cashSpecialist' | 'cashMinistry'; // 재원 (필수). 현금 3가지 = 현금 (제65조④)
@@ -159,12 +160,13 @@ interface ExternalParticipation {
 ## 6. 계산 규칙 (engine/cost.ts, aggregate.ts, report.ts)
 - 연간 총액 = 기본급 + (포함 체크된 항목들의 합)
 - 월 기준단가 = 연간 총액 ÷ 12. 각 월에는 **그 월 이전(같은 달 포함)에 시작된 가장 최근 급여 이력**을 적용한다 (연중 인상 시 인상월부터 전환). 다음 이력이 없으면 마지막 이력이 계속 적용된다.
-- 월 계상액 = 월 기준단가 × 참여율/100
+- 월 계상액 = 월 기준단가 × 참여율/100 × 그 달 계상 비율 (D37)
+  - 계상 비율: 과제의 `partialMonth` — 일할(일수 ÷ 그 달 일수) / 반월(계상 시작일 1~15일이고 종료일 16일~말일이면 1, 아니면 0.5) / 한 달(1). 그 달의 계상 일 = 배정 ∩ 과제 연차 기간, 일할·반월이면 입사·퇴사일로도 좁힘. 월만 쓴 기간은 1일~말일이라 어느 방식이든 1.
 - 계산은 **월 단위**로 수행한 뒤 집계한다.
 - **반올림 위치**: '과제 × 인원 × 연차 × 현금/현물' 셀 단위로 월 계상액을 합산한 뒤, 과제 프리셋의 `rules.rounding`(예: 천 원 미만 절사)을 셀마다 1회만 적용한다.
   - 그보다 위의 모든 합계(인원 합계, 연차 합계, 과제 합계, 현금+현물 합계)는 반올림된 셀 금액의 **단순 합**. 상위 합계에서 다시 반올림하지 않는다.
   - 항상 성립해야 하는 식: '합계 = 현금 + 현물', '과제 합계 = 인원별 금액의 합 = 연차별 금액의 합' (무작위 데이터 테스트로 확인).
-- 셀 안의 월 계상액은 반올림 전 정확값(1/120000원 단위 정수, bigint)으로 합산한다. 원 미만 누적 오차 없음.
+- 셀 안의 월 계상액은 반올림 전 정확값(1/(120000 × 377580)원 단위 정수, bigint. 377580 = 28·29·30·31의 최소공배수)으로 합산한다. 원 미만 누적 오차 없음, 원으로 바꿀 때만 Number.
 - 참여율은 소수 둘째 자리까지 받아 basis point(1% = 100bp) 정수로 변환해 계산·비교한다.
 - **계상 제외 달**: 다음 달은 금액에 넣지 않고 검증 오류로 보고한다.
   - 과제 기간 밖, 입사월 이전, 퇴사월 다음 달 이후, 휴직 기간(출산전후휴가는 월 지급액이 없을 때만), 적용할 급여 없음(첫 급여 이력 시작월 이전)
@@ -180,7 +182,8 @@ interface ExternalParticipation {
 결과는 `{ level: 'error' | 'warning' | 'info', code, message, personId?, projectId?, assignmentId?, externalId?, month?, monthEnd?, salaryFrom?, projectYear? }[]` 로 반환.
 | code | 내용 | 기본 수준 |
 |---|---|---|
-| RATE_OVER | 한 사람의 같은 달 참여율 합계 > `rules.maxTotalRate` (외부 과제·3책5공 미산입 과제·0% 포함) | error |
+| RATE_OVER | 한 사람의 같은 달 참여율 합계(금액 기준: Σ 참여율 × 그 달 비율, D37) > `rules.maxTotalRate` (외부 과제·3책5공 미산입 과제·0% 포함) | error |
+| RATE_OVERLAP_DAY | 금액 기준은 통과했지만 같은 날 걸친 참여율 합 > `rules.maxTotalRate` (일 단위 배정이 있을 때만) | warning |
 | CONCURRENT_OVER | 같은 달 동시수행 과제 수 > `rules.maxConcurrentProjects` (외부 과제 포함, 미산입 과제·0% 제외) | warning |
 | PI_OVER | 같은 달 책임자 과제 수 > `rules.maxPIProjects` (외부 과제 포함, 미산입 과제·0% 제외) | warning |
 | OUT_OF_PERIOD | 배정 기간이 과제 기간을 벗어남 (해당 달은 계상 제외) | error |
@@ -203,7 +206,7 @@ interface ExternalParticipation {
 - **건수 단위** (오류·경고·참고 N은 아래 단위로 센 건수. 연속된 달을 묶지 않는 코드와 묶는 코드가 섞여 있음):
   | 코드 | 1건의 단위 |
   |---|---|
-  | RATE_OVER · CONCURRENT_OVER · PI_OVER | 사람 × **월** (연속된 달도 달마다 1건. 예: 3개월 초과 = 3건) |
+  | RATE_OVER · RATE_OVERLAP_DAY · CONCURRENT_OVER · PI_OVER | 사람 × **월** (연속된 달도 달마다 1건. 예: 3개월 초과 = 3건) |
   | OUT_OF_PERIOD · AFTER_RESIGN · NO_SALARY | **배정** 1건 (해당 달이 떨어져 있어도 묶어 1건, 메시지에 개월 수·첫 달) |
   | BEFORE_HIRE | 배정 1건 (배정 시작월 기준) |
   | ON_LEAVE · LEAVE_PAY_MISSING | 배정 × 휴직 기간 1건 |
@@ -298,6 +301,7 @@ interface ExternalParticipation {
 - 연도 경계를 넘는 배정에서 연도별 단가 전환, 연중 급여 변경(예: 4월 인상) 시 변경월부터 단가 전환
 - 첫 급여 이력 이전 달은 NO_SALARY, 마지막 이력은 다음 이력 전까지 계속 적용
 - 퇴사월까지 계상, 다음 달부터 AFTER_RESIGN·계상 제외
+- 월 중 시작·종료(일할·반월·한 달), 부록 예시 1, 금액 기준 참여율과 같은 날 겹침, 월급 5,000만 원 × 일할 조합의 bigint 정확도, 일 단위 입력이 없으면 세 방식 결과가 같은지 (`tests/engine/partialMonth.test.ts`)
 - 휴직 기간 배정은 ON_LEAVE·계상 제외. 출산전후휴가는 월 지급액으로 계상, 없으면 LEAVE_PAY_MISSING·계상 제외. 육아휴직은 PARENTAL_LEAVE_INDIRECT(info) (`tests/engine/leave.test.ts`)
 - 외부 참여 과제가 참여율 합계·동시수행·책임자 과제 수에 포함되고 금액에는 영향 없음
 - 3책5공 미산입 과제와 0% 배정은 과제 수에서 제외되고 참여율 합계에는 포함, 0%는 ZERO_RATE(info)

@@ -40,14 +40,15 @@
         { "key": "projectType", "header": "유형", "type": "enum", "values": { "R&D": "rnd", "바우처": "voucher", "기타": "other" }, "default": "R&D", "note": "R&D / 바우처 / 기타. 비우면 R&D" },
         { "key": "countsTowardLimit", "header": "3책5공 산입", "type": "yn", "default": "Y", "note": "동시수행·책임자 과제 수에 산입 Y/N. 비우면 Y" },
         { "key": "year", "header": "연차", "type": "int", "required": true, "note": "필수. 1, 2, 3 … (정수)" },
-        { "key": "start", "header": "시작월", "type": "ym", "required": true, "note": "필수. 이 연차의 시작월 YYYY-MM" },
-        { "key": "end", "header": "종료월", "type": "ym", "required": true, "note": "필수. 이 연차의 종료월 YYYY-MM" },
+        { "key": "start", "header": "시작월", "type": "period", "required": true, "note": "필수. 이 연차의 시작 YYYY-MM 또는 YYYY-MM-DD(월 중 시작)" },
+        { "key": "end", "header": "종료월", "type": "period", "required": true, "note": "필수. 이 연차의 종료 YYYY-MM 또는 YYYY-MM-DD" },
         { "key": "capByYear", "header": "연차별 한도", "type": "won", "note": "선택. 이 연차의 인건비 한도(원). 비우면 '한도 미입력' 참고 알림" },
         { "key": "agency", "header": "전담기관", "type": "text", "note": "선택. 같은 과제번호의 행은 같은 값" },
         { "key": "cashRatioMin", "header": "현금 비율 최소(%)", "type": "percent", "note": "선택. 0~100, 소수 둘째 자리까지. 과제 전체 기간 기준" },
-        { "key": "capTotal", "header": "전체 기간 한도", "type": "won", "note": "선택. 과제 전체 기간 인건비 한도(원)" }
+        { "key": "capTotal", "header": "전체 기간 한도", "type": "won", "note": "선택. 과제 전체 기간 인건비 한도(원)" },
+        { "key": "partialMonth", "header": "월중계산", "type": "enum", "values": { "일할": "daily", "반월": "half", "한 달": "full" }, "note": "선택. 월 중 시작·종료 달: 일할(일수÷그 달 일수) / 반월(0.5개월, 기관 관행 — 전문기관 지침 확인) / 한 달. 비우면 한 달" }
       ],
-      "example": ["RS-0000-00000001", "가상 과제", "R&D", "Y", "1", "2026-04", "2026-12", "300,000,000", "가상 전담기관", "10", ""]
+      "example": ["RS-0000-00000001", "가상 과제", "R&D", "Y", "1", "2026-04", "2026-12", "300,000,000", "가상 전담기관", "10", "", "일할"]
     },
     {
       "name": "배정",
@@ -56,8 +57,8 @@
         { "key": "name", "header": "이름", "type": "text", "required": true, "note": "필수. 인력 시트의 이름" },
         { "key": "code", "header": "과제번호", "type": "text", "required": true, "note": "필수. 과제 시트의 과제번호" },
         { "key": "rate", "header": "참여율", "type": "percent", "required": true, "note": "필수. % 숫자 0~100, 소수 둘째 자리까지 (예: 33.33). 30%처럼 백분율 서식도 가능" },
-        { "key": "start", "header": "시작월", "type": "ym", "required": true, "note": "필수. YYYY-MM. 참여 시작월 (과제 기간으로 짐작하지 않음)" },
-        { "key": "end", "header": "종료월", "type": "ym", "required": true, "note": "필수. YYYY-MM. 참여 종료월" },
+        { "key": "start", "header": "시작월", "type": "period", "required": true, "note": "필수. YYYY-MM 또는 YYYY-MM-DD. 참여 시작 (과제 기간으로 짐작하지 않음)" },
+        { "key": "end", "header": "종료월", "type": "period", "required": true, "note": "필수. YYYY-MM 또는 YYYY-MM-DD. 참여 종료" },
         { "key": "role", "header": "역할", "type": "enum", "values": { "참여": "member", "책임": "PI" }, "default": "참여", "note": "참여 / 책임. 비우면 참여" },
         { "key": "fundSource", "header": "재원", "type": "enum", "required": true, "values": { "현물": "inKind", "현금-신규채용": "cashNewHire", "현금-전문연구사업자": "cashSpecialist", "현금-중앙행정기관 인정": "cashMinistry" }, "note": "필수. 현물 / 현금-신규채용(제65조④제1호) / 현금-전문연구사업자(제2호) / 현금-중앙행정기관 인정(제3~6호). 공고문의 신규채용 기준을 확인하세요" }
       ],

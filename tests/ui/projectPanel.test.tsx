@@ -1,0 +1,41 @@
+// @vitest-environment jsdom
+/** 과제 패널: 월 중 계산 방식 · 일 단위 연차 기간 (A3, D37) */
+import 'fake-indexeddb/auto';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appStore } from '../../src/store';
+import { navStore } from '../../src/ui/nav';
+import { NEW_PROJECT, ProjectPanel } from '../../src/ui/panels/ProjectPanel';
+import { dataset, project } from '../engine/fixtures';
+
+beforeEach(() => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, tab: 'calc' });
+  appStore.getState().replaceDataset(dataset({ projects: [project({ id: 'old', name: '이전 과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })] }));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('월 중 계산 방식', () => {
+  it('이전 과제(값 없음)는 한 달로 표시, 건드리지 않고 저장하면 값 없음 그대로', () => {
+    render(<ProjectPanel projectId="old" />);
+    expect((screen.getByLabelText('월 중 계산 방식') as HTMLSelectElement).value).toBe('full');
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.projects[0]).not.toHaveProperty('partialMonth');
+  });
+
+  it('새 과제 기본값은 일할, 반월을 고르면 기관 관행 안내, 연차 기간에 날짜 입력', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    expect((screen.getByLabelText('월 중 계산 방식') as HTMLSelectElement).value).toBe('daily');
+    fireEvent.change(screen.getByLabelText('월 중 계산 방식'), { target: { value: 'half' } });
+    expect(screen.getByTestId('partial-note').textContent).toContain('고시 기준이 아닌 기관 관행 — 전문기관 지침 확인');
+    fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 새 과제' } });
+    fireEvent.change(screen.getByLabelText('1차년도 시작월'), { target: { value: '2026-07-16' } });
+    fireEvent.change(screen.getByLabelText('1차년도 종료월'), { target: { value: '2026-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 새 과제')!;
+    expect(saved).toMatchObject({ partialMonth: 'half', periods: [{ year: 1, start: '2026-07-16', end: '2026-12-31' }] });
+  });
+});
