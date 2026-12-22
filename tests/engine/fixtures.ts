@@ -88,7 +88,7 @@ export function external(
 
 export function dataset(parts: Partial<Omit<Dataset, 'version'>>): Dataset {
   return {
-    version: 6,
+    version: 7,
     company: { size: 'sme', specialistRegistered: false },
     persons: [],
     projects: [],

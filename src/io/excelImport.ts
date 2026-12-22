@@ -44,7 +44,8 @@ export interface ImportPreview {
   /** 4대보험·퇴직충당금을 추정한 인원 */
   estimatedPersons: number;
 }
-export type ImportResult = { ok: true; dataset: Dataset; preview: ImportPreview } | { ok: false; errors: ImportError[] };
+/** companyProvided: 파일의 '회사' 시트에 행이 있었는지 (없으면 화면은 지금 회사 설정을 유지) */
+export type ImportResult = { ok: true; dataset: Dataset; companyProvided: boolean; preview: ImportPreview } | { ok: false; errors: ImportError[] };
 
 export interface ColumnSpec {
   key: string;
@@ -512,7 +513,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
 
   if (errors.length) return { ok: false, errors: cap(errors) };
 
-  const dataset: Dataset = { version: 6, company, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
+  const dataset: Dataset = { version: 7, company, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
   // 마지막으로 백업 불러오기와 같은 검증(Zod + 참조)을 한 번 더
   const checked = parseBackupValue(dataset);
   if (!checked.ok) return { ok: false, errors: checked.errors.map((reason) => ({ sheet: '(전체)', reason })) };
@@ -520,6 +521,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   return {
     ok: true,
     dataset: checked.data,
+    companyProvided: companyRows.length > 0,
     preview: {
       persons: persons.length,
       projects: projects.length,

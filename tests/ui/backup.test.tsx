@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
 import { serializeBackup } from '../../src/io/backup';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
@@ -64,8 +65,8 @@ describe('JSON 백업/불러오기', () => {
     choose(JSON.stringify(v1), 'old.json');
     await waitFor(() => expect(appStore.getState().dataset.persons.map((p) => p.name)).toEqual(['가상일', '가상이']));
     expect(vi.mocked(window.confirm).mock.calls[0]![0]).toMatch(/^현재 데이터를 덮어씁니다\./);
-    expect(appStore.getState().dataset.version).toBe(6);
-    expect(screen.getByRole('status').textContent).toContain('이전 형식(version 1)을 최신 형식(version 6)으로 변환');
+    expect(appStore.getState().dataset.version).toBe(CURRENT_DATASET_VERSION);
+    expect(screen.getByRole('status').textContent).toContain(`이전 형식(version 1)을 최신 형식(version ${CURRENT_DATASET_VERSION})으로 변환`);
   });
 
   it('확인창에서 취소하면 그대로', async () => {

@@ -1,6 +1,9 @@
 /** 협약 기간 → 연차 자동 분할 (C11) */
 import { describe, expect, it } from 'vitest';
-import { splitAgreement } from '../../src/ui/panels/agreement';
+import { splitAgreement } from '../../src/engine/periods';
+import { splitAgreement as fromPanel } from '../../src/ui/panels/agreement';
+
+it('과제 패널 쪽 이름은 엔진 함수와 같은 것 (엔진으로 옮김, D44)', () => expect(fromPanel).toBe(splitAgreement));
 
 const p = (start: string, end: string) => splitAgreement(start, end)?.map((x) => [x.year, x.start, x.end]);
 

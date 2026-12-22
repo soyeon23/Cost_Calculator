@@ -38,6 +38,7 @@ src/
     agreement.ts   # 협약 기준 스냅샷·연차별 비교·사전 승인 경고 (D41)
     goalSeek.ts    # 목표 금액 역산 도우미 (D42)
     split.ts       # 기간 나누기 (화면 '기간 나누기'와 도우미가 함께 씀)
+    periods.ts     # 협약 기간 → 연차 자동 분할 (과제 패널·추가 과제 여력이 함께 씀)
   rules/presets/   # 규정 프리셋 JSON
   store/           # Zustand + IndexedDB 영속화
   sample/          # 예시 데이터 (가상 인력·과제)
@@ -62,13 +63,14 @@ tests/ui/          # 화면용 순수 함수, 계산기 화면 (jsdom)
 type YearMonth = string; // "2027-03"
 
 interface Dataset {
-  version: 6;                // 1~5는 불러올 때 자동 변환 (domain/migrate.ts)
+  version: 7;                // 1~6은 불러올 때 자동 변환 (domain/migrate.ts)
   company: CompanySettings;  // 회사 설정 (D35)
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
   externalParticipations: ExternalParticipation[];
   presets: RulePreset[];
+  capacityScenarios?: CapacityScenario[]; // 추가 과제 여력의 가상 과제 (D44). 입력만 저장, 실제 계산·검증에 안 들어감
 }
 
 interface Person {
@@ -161,6 +163,7 @@ interface ExternalParticipation {
 - version 3의 프리셋에 `insuranceEmployerRate`가 없으면 기본 프리셋 값(0.105)으로 채워 version 4로 변환한다.
 - version 4 → 5 (D35): 사람별 고용 구분을 배정 재원으로 옮긴다. 미지정: 기존 → 현물, 신규 → 현금-신규채용. 현물 지정 → 현물. 현금 지정: 신규 → 현금-신규채용, 기존 → 현금-중앙행정기관 인정 + 변환 안내 '재원 확인 필요'. 회사 설정 기본값(중소기업, 전문연구사업자 신고 안 함).
 - version 5 → 6 (D41): 선택 항목(사업명·단계·협약 기준·회사명) 추가만이라 버전 번호만 올린다. 이전 앱이 새 백업의 협약 기준을 조용히 버리지 않고 '지원하지 않는 버전'으로 거절하게 하려는 것.
+- version 6 → 7 (D44): 선택 항목(추가 과제 여력의 가상 과제 `capacityScenarios`) 추가만이라 버전 번호만 올린다. 이유는 5 → 6과 같음.
 - 재원 제안(`engine/suggest.ts`, 제안만): 중소·중견 + 입사일이 신규채용 인정 기간 안 → 현금-신규채용(근거 표시). 대기업·공고일 미입력 → 현물. 전문연구사업자는 신고했을 때만 선택 가능.
 - 빠른 추가 추정값(`engine/estimate.ts`, 원 미만 절사):
   - 4대보험 기관부담분 = (기본급 + 수당 + 상여) × `rules.insuranceEmployerRate`

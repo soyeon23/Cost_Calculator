@@ -51,7 +51,7 @@ export interface AppState {
 }
 
 export function emptyDataset(): Dataset {
-  return { version: 6, company: { size: 'sme', specialistRegistered: false }, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
+  return { version: 7, company: { size: 'sme', specialistRegistered: false }, persons: [], projects: [], assignments: [], externalParticipations: [], presets: [DEFAULT_PRESET] };
 }
 
 export function hasUserData(d: Dataset): boolean {

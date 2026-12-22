@@ -3,6 +3,7 @@ import type {
   AgreementRow,
   AgreementSnapshot,
   Assignment,
+  CapacityScenario,
   CompanySettings,
   Dataset,
   ExternalParticipation,
@@ -234,12 +235,54 @@ export const companySchema: z.ZodType<CompanySettings> = z.object({
   name: z.string().optional(),
 });
 
+/** 추가 과제 여력의 가상 과제 (D44). 사람 id는 참조 검사하지 않음 (계산할 때 없는 id는 무시) */
+export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
+  .object({
+    id,
+    name: z.string().min(1, '가상 과제명이 비어 있습니다'),
+    start: ymOrDate,
+    end: ymOrDate,
+    countsTowardLimit: z.boolean(),
+    rulePresetId: id,
+    announceDate: date.optional(),
+    partialMonth: z.enum(['daily', 'half', 'full'], { error: '월 중 계산 방식은 일할·반월·한 달 중 하나' }).optional(),
+    roundingOverride: z
+      .object({
+        unit: z.union([z.literal(1), z.literal(1000)], { error: '반올림 단위는 원(1)·천 원(1000) 중 하나' }),
+        position: z.enum(['month', 'row', 'cell'], { error: '반올림 위치는 월별·구간 행별·셀별 중 하나' }),
+      })
+      .optional(),
+    personIds: z.array(id).optional(),
+    piPersonId: id.optional(),
+    maxRates: z.record(z.string(), percent).optional(),
+    minRate: percent.optional(),
+    targetCash: won.optional(),
+    targetInKind: won.optional(),
+    newHire: z
+      .object({
+        monthlyPay: won,
+        hireDate: ymOrDate,
+        count: z.number().int('인원 수는 정수여야 합니다').min(1, '인원 수는 1 이상이어야 합니다').max(100, '인원 수는 100 이하여야 합니다'),
+      })
+      .optional(),
+    raise: z
+      .object({
+        rate: percent,
+        target: z.enum(['activeAtStart', 'all', 'selected'], { error: '인상 대상은 시작일 기준 재직자·전체·고른 사람 중 하나' }),
+        personIds: z.array(id).optional(),
+      })
+      .optional(),
+    savedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '저장 시각 형식이 올바르지 않습니다'),
+  })
+  .refine((x) => orderedDays(x.start, x.end), { message: '가상 과제 시작일이 종료일보다 늦습니다', path: ['end'] });
+
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(6, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(7, { error: '지원하지 않는 데이터 버전입니다' }),
   company: companySchema,
   persons: z.array(personSchema),
   projects: z.array(projectSchema),
   assignments: z.array(assignmentSchema),
   externalParticipations: z.array(externalParticipationSchema),
   presets: z.array(rulePresetSchema),
+  capacityScenarios: z.array(capacityScenarioSchema).optional(),
 });

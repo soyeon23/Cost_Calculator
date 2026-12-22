@@ -13,7 +13,7 @@ type State =
   | { kind: 'idle' }
   | { kind: 'reading'; name: string }
   | { kind: 'errors'; name: string; errors: ImportError[] }
-  | { kind: 'preview'; name: string; dataset: Dataset; preview: ImportPreview }
+  | { kind: 'preview'; name: string; dataset: Dataset; companyProvided: boolean; preview: ImportPreview }
   | { kind: 'done'; text: string };
 
 const counts = (d: Pick<Dataset, 'persons' | 'projects' | 'assignments' | 'externalParticipations'>) =>
@@ -27,7 +27,7 @@ export function ExcelImport() {
     setState({ kind: 'reading', name: file.name });
     try {
       const r = await readExcelImport(file);
-      setState(r.ok ? { kind: 'preview', name: file.name, dataset: r.dataset, preview: r.preview } : { kind: 'errors', name: file.name, errors: r.errors });
+      setState(r.ok ? { kind: 'preview', name: file.name, dataset: r.dataset, companyProvided: r.companyProvided, preview: r.preview } : { kind: 'errors', name: file.name, errors: r.errors });
     } catch {
       setState({ kind: 'errors', name: file.name, errors: [{ sheet: '(파일)', reason: '파일을 읽지 못함' }] });
     }
@@ -36,15 +36,17 @@ export function ExcelImport() {
   const apply = () => {
     if (state.kind !== 'preview') return;
     const cur = appStore.getState().dataset;
-    // 엑셀 양식에는 협약 기준이 없어서 덮어쓰면 사라짐 (D41)
+    // 엑셀 양식에는 협약 기준(D41)·가상 과제(D44)가 없어서 덮어쓰면 사라짐
     const snaps = cur.projects.reduce((n, p) => n + (p.agreements?.length ?? 0), 0);
-    const snapLine = snaps > 0 ? `\n- 협약 기준 ${snaps}건도 지워집니다 (엑셀 양식에 없음). JSON 백업을 먼저 받으세요.` : '';
+    const scenarios = cur.capacityScenarios?.length ?? 0;
+    const lost = [snaps > 0 ? `협약 기준 ${snaps}건` : '', scenarios > 0 ? `추가 과제 여력의 가상 과제 ${scenarios}건` : ''].filter(Boolean).join(' · ');
+    const snapLine = lost ? `\n- ${lost}도 지워집니다 (엑셀 양식에 없음). JSON 백업을 먼저 받으세요.` : '';
     const ok = window.confirm(
       `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}${snapLine}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
     );
     if (!ok) return;
-    // 회사 설정(기업 유형·전문연구사업자)은 엑셀에 없으므로 지금 설정을 유지
-    appStore.getState().replaceDataset({ ...state.dataset, company: cur.company });
+    // 파일의 '회사' 시트에 행이 있으면 그 값, 없으면(이전 양식·빈 시트) 지금 회사 설정을 유지
+    appStore.getState().replaceDataset(state.companyProvided ? state.dataset : { ...state.dataset, company: cur.company });
     setState({ kind: 'done', text: `불러옴: ${state.name} (${counts(state.dataset)})` });
   };
 

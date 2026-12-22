@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CURRENT_DATASET_VERSION, migrateDataset } from '../../src/domain/migrate';
-import { parseBackupJson, parseBackupValue } from '../../src/io/backup';
+import { parseBackupJson, parseBackupValue, serializeBackup } from '../../src/io/backup';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { salary } from '../engine/fixtures';
+import type { CapacityScenario } from '../../src/domain/types';
 
 /** M2 시점(version 1) 백업 형식 */
 const v1 = {
@@ -297,8 +298,56 @@ describe('version 5 → 6 자동 변환 (D41: 사업명·단계·협약 기준·
     expect(!bad2.ok && bad2.errors.join(' ')).toContain("단계 '1단계'에 없는 연차 (9차년도)");
   });
 
-  it('지원하지 않는 버전(7)은 거절 (이전 앱이 새 데이터를 조용히 버리지 않게 하는 것과 같은 원리)', () => {
-    const r = parseBackupValue({ ...createSampleDataset(), version: 7 });
+  it('지원하지 않는 버전(최신 + 1)은 거절 (이전 앱이 새 데이터를 조용히 버리지 않게 하는 것과 같은 원리)', () => {
+    const r = parseBackupValue({ ...createSampleDataset(), version: CURRENT_DATASET_VERSION + 1 });
     expect(!r.ok && r.errors.join(' ')).toContain('지원하지 않는 데이터 버전');
+  });
+});
+
+describe('version 6 → 7 자동 변환 (D44: 추가 과제 여력의 가상 과제)', () => {
+  const v6 = () => ({ ...JSON.parse(JSON.stringify(createSampleDataset())), version: 6 });
+  const scenario: CapacityScenario = {
+    id: 'cs1',
+    name: '가상 신규 과제(검토)',
+    start: '2027-01-01',
+    end: '2027-06-30',
+    countsTowardLimit: true,
+    rulePresetId: 'default',
+    announceDate: '2026-12-01',
+    partialMonth: 'full',
+    roundingOverride: { unit: 1, position: 'month' },
+    personIds: ['gone-person'],
+    piPersonId: 'gone-person',
+    maxRates: { 'gone-person': 20 },
+    minRate: 5,
+    targetCash: 15_000_000,
+    targetInKind: 12_000_000,
+    newHire: { monthlyPay: 3_500_000, hireDate: '2027-01-01', count: 1 },
+    raise: { rate: 5, target: 'activeAtStart' },
+    savedAt: '2026-12-22T10:00',
+  };
+
+  it('버전 번호만 바뀌고 나머지는 그대로', () => {
+    const r = parseBackupValue(v6());
+    expect(r.ok && [r.migratedFrom, r.data.version]).toEqual([6, CURRENT_DATASET_VERSION]);
+    expect(r.ok && { ...r.data, version: 6 }).toEqual(v6());
+  });
+
+  it('가상 과제를 읽고 다시 백업해도 그대로 (사람 id는 참조 검사 안 함)', () => {
+    const d = { ...createSampleDataset(), capacityScenarios: [scenario] };
+    const r = parseBackupValue(d);
+    expect(r.ok && r.data.capacityScenarios).toEqual([scenario]);
+    const again = parseBackupJson(serializeBackup(r.ok ? r.data : d));
+    expect(again.ok && again.data.capacityScenarios).toEqual([scenario]);
+  });
+
+  it('가상 과제의 잘못된 값은 오류', () => {
+    const bad = (patch: object) => parseBackupValue({ ...createSampleDataset(), capacityScenarios: [{ ...scenario, ...patch }] });
+    const msg = (r: ReturnType<typeof parseBackupValue>) => (!r.ok ? r.errors.join(' ') : '');
+    expect(msg(bad({ start: '2027-07-01' }))).toContain('가상 과제 시작일이 종료일보다 늦습니다');
+    expect(msg(bad({ name: '' }))).toContain('가상 과제명이 비어 있습니다');
+    expect(msg(bad({ raise: { rate: 5, target: 'nobody' } }))).toContain('인상 대상');
+    expect(msg(bad({ newHire: { monthlyPay: 3_500_000, hireDate: '2027-01', count: 0 } }))).toContain('인원 수는 1 이상');
+    expect(msg(bad({ maxRates: { p: 120 } }))).toContain('100 이하');
   });
 });

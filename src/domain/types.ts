@@ -240,15 +240,60 @@ export interface CompanySettings {
   name?: string;
 }
 
+/** 연봉 인상 가정 대상 (D44): 가상 과제 시작일 기준 재직자(기본) / 전체 / 고른 사람 */
+export type RaiseTarget = 'activeAtStart' | 'all' | 'selected';
+
+/**
+ * 추가 과제 여력의 가상 과제 (fix-batch-2, D44). 입력만 저장하고 결과는 열 때마다 지금 데이터로 다시 계산한다.
+ * 실제 과제(projects)와 따로 두어 계산기 목록·검증·과제별 표·3책5공 개수에 들어가지 않는다.
+ * 사람 id는 참조 검사하지 않는다(인력을 지운 뒤에도 백업을 불러올 수 있게, 계산할 때 없는 id는 무시).
+ */
+export interface CapacityScenario {
+  id: string;
+  /** 가상 과제명 (예: '2027 신규 제조AI 과제(검토)') */
+  name: string;
+  /** 과제 기간 YYYY-MM 또는 YYYY-MM-DD. 연차는 engine/periods.ts 규칙으로 자동 분할 */
+  start: string;
+  end: string;
+  /** 3책5공 산입 (기본 true) */
+  countsTowardLimit: boolean;
+  rulePresetId: string;
+  /** 공고일 YYYY-MM-DD: 넣으면 신규채용 현금 판정(제65조④제1호) */
+  announceDate?: string;
+  /** 없으면 새 과제 기본값(일할) */
+  partialMonth?: PartialMonthMode;
+  /** 없으면 새 과제 기본값(천 원 · 구간 행별) */
+  roundingOverride?: Project['roundingOverride'];
+  /** 대상 인력. 없으면 기간 중 재직하는 전체 */
+  personIds?: string[];
+  /** 연구책임자 (책임 과제 상한 적용) */
+  piPersonId?: string;
+  /** 사람별 최대 참여율(%) — 없으면 100 */
+  maxRates?: Record<string, number>;
+  /** 최소 참여율(%): 여유가 이보다 적은 달은 그 사람 제외 */
+  minRate?: number;
+  /** 목표 인건비(원) */
+  targetCash?: number;
+  targetInKind?: number;
+  /** 가정: 신규 채용 (월급여 원, 입사일 YYYY-MM-DD 또는 YYYY-MM, 인원 수) */
+  newHire?: { monthlyPay: number; hireDate: string; count: number };
+  /** 가정: 연봉 인상 (율 %, 대상) */
+  raise?: { rate: number; target: RaiseTarget; personIds?: string[] };
+  /** 저장 시각 YYYY-MM-DDTHH:mm */
+  savedAt: string;
+}
+
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 6;
+  version: 7;
   company: CompanySettings;
   persons: Person[];
   projects: Project[];
   assignments: Assignment[];
   externalParticipations: ExternalParticipation[];
   presets: RulePreset[];
+  /** 추가 과제 여력의 가상 과제 (D44, 선택) */
+  capacityScenarios?: CapacityScenario[];
 }
 
 /** info: 위반은 아니지만 입력 누락 등을 알림. isComplete·경고 수에 영향 없음 */
