@@ -527,4 +527,5 @@
   - 공개 전 정리: 가상컴퍼니 비참여 인원 E28의 이름이 실존 인물과 같아 '유도경'으로 바꿨다(원본 JSON·예상값 엑셀·변환본·가져오기 엑셀, 셀 내용만). 금액·검증 결과는 그대로(테스트). 과거 커밋 이력의 옛 이름도 바꾼다(사용자 결정, 원격 push는 `master`만).
   - 커밋 작성자 이메일은 그대로 둔다(사용자 결정).
   - LICENSE: MIT.
+  - 워크플로의 actions는 Node 24로 동작하는 최신 메이저 버전을 쓴다(checkout v7, setup-node v7, configure-pages v6, upload-pages-artifact v5, deploy-pages v5, 2026-12-22). 첫 배포에서 나온 'Node.js 20 is deprecated' 경고 때문.
 - **대안**: `base: './'`(상대 경로) → 어느 경로에서나 동작하지만, 사용자가 저장소 이름에 맞춘 고정 경로를 선택.
