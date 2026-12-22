@@ -397,8 +397,8 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
             </div>
             <div className="flex items-center gap-1.5">
               <select aria-label="외부 과제 역할" className={inputCls} value={x.role} onChange={(e) => setExt(i, { role: e.target.value as ExternalParticipation['role'] })}>
-                <option value="member">참여</option>
-                <option value="PI">책임</option>
+                <option value="member">참여연구원</option>
+                <option value="PI">연구책임자</option>
               </select>
               <YmInput ariaLabel="외부 과제 시작월" value={x.start} onChange={(v) => setExt(i, { start: v })} />
               <span>~</span>
