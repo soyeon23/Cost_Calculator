@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { createAppStore, emptyDataset, hasUserData } from '../../src/store/appStore';
+import { addPeople } from '../../src/engine/yearRates';
+import { createAppStore,emptyDataset, hasUserData } from '../../src/store/appStore';
 import { createIdbStorage, type AppStorage } from '../../src/store/storage';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
@@ -18,6 +19,28 @@ function setup(dbName = `test-db-${++n}`) {
   };
   return { storage, store, reopen, dbName };
 }
+
+describe('연차별 참여율 배정 (D53)', () => {
+  it('입사일·과제 연차를 저장하면 자동 기간이 따라가고, 다른 편집은 배정을 그대로 둠', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().replaceDataset(createSampleDataset());
+    const before = s().dataset.assignments;
+    s().upsertPerson({ ...s().dataset.persons[0]!, name: '바뀐이름' });
+    expect(s().dataset.assignments).toBe(before);
+
+    const person = { id: 'np', name: '가상', position: '', salaryHistory: [], leaves: [] };
+    const project = { ...s().dataset.projects[0]!, id: 'nj', periods: [{ year: 1, start: '2027-01', end: '2027-12' }], laborCostCapByYear: undefined, laborCostAgreedByYear: undefined };
+    s().upsertPerson(person);
+    s().upsertProject(project);
+    s().setAssignments((d) => addPeople(d, 'nj', ['np'], () => 'na'));
+    const mine = () => s().dataset.assignments.filter((a) => a.personId === 'np').map((a) => `${a.autoYear}: ${a.start}~${a.end}`);
+    s().upsertPerson({ ...person, hireDate: '2027-03-15' });
+    expect(mine()).toEqual(['1: 2027-03-15~2027-12']);
+    s().upsertProject({ ...project, periods: [...project.periods, { year: 2, start: '2028-01', end: '2028-06' }] });
+    expect(mine()).toEqual(['1: 2027-03-15~2027-12', '2: 2028-01~2028-06']);
+  });
+});
 
 describe('저장·불러오기', () => {
   it('처음 열면 빈 데이터, 자동저장 켜짐', async () => {

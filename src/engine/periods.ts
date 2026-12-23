@@ -10,8 +10,10 @@ import { daysInMonth, endDateOf, isYmOrDate, startDateOf, ymOf } from '../domain
 import { dayAfter } from './split';
 
 const MAX_YEARS = 20;
-const asStart = (date: string) => (date.endsWith('-01') ? ymOf(date) : date);
-const asEnd = (date: string) => (Number(date.slice(8)) === daysInMonth(ymOf(date)) ? ymOf(date) : date);
+/** 1일이면 YYYY-MM, 아니면 그대로 */
+export const asStart = (date: string) => (date.endsWith('-01') ? ymOf(date) : date);
+/** 말일이면 YYYY-MM, 아니면 그대로 */
+export const asEnd = (date: string) => (Number(date.slice(8)) === daysInMonth(ymOf(date)) ? ymOf(date) : date);
 const readable = (v: string) => isYmOrDate(v) && readDate(v).ok; // 없는 날짜(2025-02-30)도 제외
 
 /** from(YYYY-MM-DD)부터 그해 12월 31일까지, 협약 종료일(end)에서 자름 */

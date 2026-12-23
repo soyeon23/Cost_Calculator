@@ -8,6 +8,7 @@
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { Assignment, CapacityScenario, CompanySettings, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
+import { refitAuto } from '../engine/yearRates';
 import { parseBackupValue } from '../io/backup';
 import { DEFAULT_PRESET } from '../rules';
 import { DEFAULT_SETTINGS, parseSettings, type AppStorage, type Settings } from './storage';
@@ -37,6 +38,8 @@ export interface AppState {
   deleteProject(id: string): void;
   upsertAssignment(assignment: Assignment): void;
   deleteAssignment(id: string): void;
+  /** 배정 목록을 한 번에 바꿈 (연차별 참여율 칸·인원 불러오기, D53) */
+  setAssignments(fn: (d: Dataset) => Assignment[]): void;
   upsertExternal(external: ExternalParticipation): void;
   /** 회사 설정 (기업 유형·전문연구사업자 신고) */
   setCompany(company: CompanySettings): void;
@@ -69,6 +72,11 @@ const upsert = <T extends { id: string }>(list: readonly T[], item: T): T[] => {
   const next = [...list];
   next[i] = item;
   return next;
+};
+
+const refit = (d: Dataset, before?: Project): Dataset => {
+  const assignments = refitAuto(d, before, () => `asg-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`);
+  return assignments === d.assignments ? d : { ...d, assignments };
 };
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -107,7 +115,8 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
         }
       },
 
-      upsertPerson: (person) => editDataset((d) => ({ ...d, persons: upsert(d.persons, person) })),
+      // 입사일·퇴사일·과제 연차가 바뀌면 연차별 참여율 칸에서 만든 배정의 기간을 다시 맞춘다 (D53)
+      upsertPerson: (person) => editDataset((d) => refit({ ...d, persons: upsert(d.persons, person) })),
       deletePerson: (id) =>
         editDataset((d) => ({
           ...d,
@@ -115,7 +124,8 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           assignments: d.assignments.filter((a) => a.personId !== id),
           externalParticipations: d.externalParticipations.filter((x) => x.personId !== id),
         })),
-      upsertProject: (project) => editDataset((d) => ({ ...d, projects: upsert(d.projects, project) })),
+      upsertProject: (project) =>
+        editDataset((d) => refit({ ...d, projects: upsert(d.projects, project) }, d.projects.find((p) => p.id === project.id))),
       deleteProject: (id) =>
         editDataset((d) => ({
           ...d,
@@ -126,6 +136,11 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
         editDataset((d) => ({ ...d, assignments: upsert(d.assignments, assignment) })),
       deleteAssignment: (id) =>
         editDataset((d) => ({ ...d, assignments: d.assignments.filter((a) => a.id !== id) })),
+      setAssignments: (fn) =>
+        editDataset((d) => {
+          const assignments = fn(d);
+          return assignments === d.assignments ? d : { ...d, assignments };
+        }),
       upsertExternal: (external) =>
         editDataset((d) => ({ ...d, externalParticipations: upsert(d.externalParticipations, external) })),
       deleteExternal: (id) =>

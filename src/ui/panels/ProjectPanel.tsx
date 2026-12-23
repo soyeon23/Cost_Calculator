@@ -8,6 +8,7 @@ import { resolvePreset } from '../../rules';
 import { projectTags, type Tag } from '../calculator/tags';
 import { readDate } from '../../domain/dateInput';
 import { nextPeriod, planResplit, resplitMessage, samePeriod, samePeriods, splitAgreement } from '../../engine/periods';
+import { yearRatesLost } from '../../engine/yearRates';
 import { AgreementSection } from './AgreementSection';
 import { compareLaborCost } from '../../engine/laborCost';
 import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../cards/projectTable';
@@ -236,12 +237,15 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
     if (errs.length > 0) return setErrors([...new Set(errs)]);
     const saved = result.data!;
+    const lost = yearRatesLost({ assignments }, saved.id, saved.periods.map((x) => x.year));
+    if (lost.length > 0 && !window.confirm(`없어지는 연차에 넣은 참여율도 지워집니다.\n${lost.map((x) => `- ${x}`).join('\n')}\n\n저장할까요?`)) return;
     upsertProject(saved);
     // 기본값 배정(과제 전체 기간)은 바뀐 과제 기간을 따라간다
     const span = projectSpan(saved);
     if (!props.isNew && span) {
       for (const a of assignments) {
-        if (a.projectId === saved.id && isDefaultAssignment(a, props.initial) && (a.start !== span.start || a.end !== span.end)) {
+        // 연차 칸에서 만든 배정(autoYear)은 저장할 때 연차마다 다시 맞춘다 (D53)
+        if (a.projectId === saved.id && a.autoYear === undefined && isDefaultAssignment(a, props.initial) && (a.start !== span.start || a.end !== span.end)) {
           upsertAssignment({ ...a, start: span.start, end: span.end });
         }
       }
