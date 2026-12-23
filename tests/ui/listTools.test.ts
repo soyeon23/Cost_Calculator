@@ -1,7 +1,8 @@
 /** 계산기 목록 도구: 통합 검색 · 상태별 인원 수 · 정렬 (C6~C9) */
 import { describe, expect, it } from 'vitest';
 import { computeReport } from '../../src/engine/report';
-import { employmentStatus, personStatus, rateSummary } from '../../src/ui/cards/model';
+import { employmentOf } from '../../src/ui/cards/employment';
+import { personStatus, rateSummary } from '../../src/ui/cards/model';
 import { employmentCounts, inProject, matchesQuery, sortItems } from '../../src/ui/cards/listTools';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
@@ -26,7 +27,7 @@ const r = computeReport(d);
 const items = d.persons.map((p, index) => {
   const rate = rateSummary(d, r, p.id);
   const status = personStatus(d, r, p, rate);
-  return { person: p, rate, status, idle: !d.assignments.some((a) => a.personId === p.id), reasonRank: 0, index, emp: employmentStatus(d, p, '2026-06') };
+  return { person: p, rate, status, idle: !d.assignments.some((a) => a.personId === p.id), reasonRank: 0, index, emp: employmentOf(d, p, { start: '2026-06', end: '2026-06' }).status };
 });
 const find = (q: string) => items.filter((x) => matchesQuery(d, x.person, x.status, x.emp, q)).map((x) => x.person.id);
 

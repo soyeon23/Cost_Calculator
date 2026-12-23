@@ -11,7 +11,8 @@ import { assignmentTags, fullRange, personTags } from '../calculator/tags';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
-import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, hasNoSalary, unitPriceText, type PersonStatus, type RateSummary } from './model';
+import { UNDECIDED_RATE_TAG, type Employment } from './employment';
+import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(130px,180px)_minmax(110px,1fr)_56px_136px_144px_minmax(180px,270px)] items-center gap-x-4';
@@ -43,6 +44,8 @@ export function PersonRow(props: {
   row: GridRow;
   rate: RateSummary;
   status: PersonStatus;
+  /** 화면 '기준' 기간의 재직·참여 상태 */
+  employment: Employment;
   /** 과제 기간이 하나도 없으면 없음 */
   view: PeriodView | undefined;
   expanded: boolean;
@@ -54,7 +57,8 @@ export function PersonRow(props: {
   const p = row.person;
   const tone = status.level ?? 'none';
   const bar = barGeometry(s.maxBp, s.limitBp);
-  const employment = employmentStatus(props.dataset, p, thisMonth());
+  // '참여 중'은 이름표 없음. 참여율이 미정이면 [참여율 미정]
+  const employmentTag = props.employment.status !== '참여 중' ? props.employment.status : props.employment.undecided ? UNDECIDED_RATE_TAG : undefined;
   const amount = props.view?.amounts.byPerson.get(p.id)?.total ?? 0;
 
   return (
@@ -80,9 +84,9 @@ export function PersonRow(props: {
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="truncate font-semibold">{p.name || '(이름 없음)'}</span>
           <span className="truncate text-[13px] text-slate-500">{p.position}</span>
-          {employment !== '참여 중' && (
-            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[13px] text-slate-600" data-testid={`employment-${p.id}`} title="이번 달 기준 재직·참여 상태">
-              {employment}
+          {employmentTag && (
+            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[13px] text-slate-600" data-testid={`employment-${p.id}`}>
+              {employmentTag}
             </span>
           )}
         </span>

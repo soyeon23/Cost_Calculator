@@ -295,27 +295,6 @@ export const isIdle = (d: Dataset, personId: string) =>
   !d.assignments.some((a) => a.personId === personId) && !d.externalParticipations.some((x) => x.personId === personId);
 
 /**
- * 재직·참여 상태 (기준월 하나에 1개, 겹치지 않음, D35). 앞의 것이 우선.
- * - 퇴사: 퇴사월이 기준월보다 앞섬
- * - 휴직: 기준월이 휴직 기간 안
- * - 참여 중: 기준월에 내부 배정 또는 외부 참여 과제가 있음
- * - 대기: 배정(외부 포함)은 있으나 기준월에는 없음
- * - 미배정: 재직 중이고 배정이 0건
- */
-export type EmploymentStatus = '참여 중' | '대기' | '미배정' | '휴직' | '퇴사';
-export function employmentStatus(d: Dataset, p: Person, ym: YearMonth): EmploymentStatus {
-  const resign = p.resignDate ? dateToYm(p.resignDate) : undefined;
-  if (resign && compareYm(resign, ym) < 0) return '퇴사';
-  if (p.leaves.some((l) => compareYm(l.start, ym) <= 0 && compareYm(ym, l.end) <= 0)) return '휴직';
-  const spans = [
-    ...d.assignments.filter((a) => a.personId === p.id),
-    ...d.externalParticipations.filter((x) => x.personId === p.id),
-  ];
-  if (spans.some((s) => compareYm(s.start.slice(0, 7), ym) <= 0 && compareYm(ym, s.end.slice(0, 7)) <= 0)) return '참여 중';
-  return spans.length > 0 ? '대기' : '미배정';
-}
-
-/**
  * 펼친 행의 월 단가 내역 (A1, D51): '월 단가 4,000,000 = 연봉 48,000,000 ÷ 12'. 기준월에 적용되는 급여(없으면 가장 가까운 다음 이력).
  * 연봉 = 기본급 + 포함 항목. 급여가 없으면 undefined
  */

@@ -8,7 +8,7 @@ import { scopeAmounts, scopeOptions } from '../../src/engine/yearView';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
-import { employmentStatus } from '../../src/ui/cards/model';
+import { employmentOf, statusScope } from '../../src/ui/cards/employment';
 import { thisMonth } from '../../src/ui/calculator/model';
 import { projectTable } from '../../src/ui/cards/projectTable';
 import { navStore } from '../../src/ui/nav';
@@ -173,13 +173,15 @@ describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
     // 상태별 인원
     const counts = screen.getByTestId('status-counts');
     expect(within(counts).getByRole('button', { name: `전체 ${d.persons.length}명` })).toBeTruthy();
+    const opts = scopeOptions(d, undefined, todayDate());
+    const basis = statusScope(opts.options.find((o) => o.key === opts.defaultKey), thisMonth());
     // 상태는 오늘 기준이라 날짜에 따라 다름: 사람이 있는 상태를 하나 골라 확인
     const btn = within(counts)
       .getAllByRole('button')
       .find((b) => !/^전체/.test(b.textContent!) && !(b as HTMLButtonElement).disabled)!;
     const label = btn.textContent!.replace(/ \d+$/, '');
     fireEvent.click(btn);
-    expect(new Set(rowIds())).toEqual(new Set(d.persons.filter((p) => employmentStatus(d, p, thisMonth()) === label).map((p) => p.id)));
+    expect(new Set(rowIds())).toEqual(new Set(d.persons.filter((p) => employmentOf(d, p, basis).status === label).map((p) => p.id)));
     expect(btn.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(within(counts).getByRole('button', { name: /^전체/ }));
     // 이름순: 배정 없음은 맨 아래, 정상도 모두 보임
@@ -301,6 +303,20 @@ describe('연도·연차 기준 인건비와 잔여 (A5·A6, D55)', () => {
     expect(cell('person-total')).toBe('0');
     expect(cell('remaining')).toBe('100%48,000,000미정 포함');
     expect(screen.getByTestId('scope-note').textContent).toContain('지난 기간 전체 · 참고용 (2026-01~2026-12)');
+  });
+
+  it("상태 이름표와 인원 수도 '기준' 기간을 따름, 미정은 참여 중 [참여율 미정] (D59)", () => {
+    const counts = () => within(screen.getByTestId('status-counts')).getAllByRole('button').map((b) => b.textContent);
+    expect(screen.getByTestId('status-basis').textContent).toContain('이번 달 기준');
+    expect(counts().slice(0, 3)).toEqual(['전체 2명', '참여 중 2', '대기 0']);
+    expect(screen.queryByTestId('employment-a')).toBeNull();
+    pick('y2026');
+    expect(screen.getByTestId('status-basis').textContent).toContain('2026년 기준 (2026-01~2026-12 중 한 달이라도 해당)');
+    expect(counts().slice(0, 3)).toEqual(['전체 2명', '참여 중 1', '대기 1']);
+    expect(cell('employment')).toBe('참여율 미정');
+    fireEvent.click(within(screen.getByTestId('status-counts')).getByRole('button', { name: '대기 1' }));
+    expect(rowIds()).toEqual(['n']);
+    expect(cell('employment', 'n')).toBe('대기');
   });
 
   it('연봉 미입력이면 잔여율만', () => {

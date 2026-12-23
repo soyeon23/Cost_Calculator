@@ -3,14 +3,15 @@
  */
 import type { Dataset, Person } from '../../domain/types';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
-import type { EmploymentStatus, PersonStatus, RateSummary } from './model';
+import type { EmploymentStatus } from './employment';
+import type { PersonStatus, RateSummary } from './model';
 
 export const EMPLOYMENT_ORDER: EmploymentStatus[] = ['참여 중', '대기', '미배정', '휴직', '퇴사'];
 
 export type SortKey = 'problem' | 'name' | 'cost' | 'rate';
 export const SORT_LABEL: Record<SortKey, string> = { problem: '문제 우선', name: '이름순', cost: '인건비순', rate: '참여율순' };
 
-/** 상태별 인원 수 (이번 달 기준, 겹치지 않음) */
+/** 상태별 인원 수 (화면 '기준' 기간, 겹치지 않음) */
 export function employmentCounts(statuses: readonly EmploymentStatus[]): { total: number } & Record<EmploymentStatus, number> {
   const out = { total: statuses.length, '참여 중': 0, 대기: 0, 미배정: 0, 휴직: 0, 퇴사: 0 };
   for (const s of statuses) out[s]++;
@@ -21,7 +22,7 @@ export function employmentCounts(statuses: readonly EmploymentStatus[]): { total
  * 한 검색창: 이름 · 직급 · 과제명 · 과제번호 · 역할(연구책임자·참여연구원) · 재원 · 상태(재직·참여 상태, 오류·경고 문구).
  * 띄어 쓴 낱말은 모두 맞아야 함(AND). 대소문자 무시.
  */
-export function matchesQuery(d: Dataset, p: Person, status: PersonStatus, employment: EmploymentStatus, query: string): boolean {
+export function matchesQuery(d: Dataset, p: Person, status: PersonStatus, employment: string, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const mine = d.assignments.filter((a) => a.personId === p.id);

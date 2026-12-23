@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Assignment, Dataset } from '../../src/domain/types';
 import { computeReport } from '../../src/engine/report';
 import { createSampleDataset } from '../../src/sample/sampleData';
-import { barGeometry, employmentStatus, eunNeun, euroRo, fmtRange, monthRanges, personStatus, rateSummary, summarize } from '../../src/ui/cards/model';
+import { employmentOf } from '../../src/ui/cards/employment';
+import { barGeometry, eunNeun, euroRo, fmtRange, monthRanges, personStatus, rateSummary, summarize } from '../../src/ui/cards/model';
 import { dataset, person, project, salary } from '../engine/fixtures';
 
 const statusOf = (d: Dataset, personId: string) => {
@@ -164,7 +165,7 @@ describe('재직·참여 상태 (겹치지 않음: 퇴사 > 휴직 > 참여 중 
     ],
     externalParticipations: [{ id: 'x', personId: 'ext', title: '외부', organization: '', role: 'member', start: '2026-07', end: '2026-07', rate: 10 }],
   });
-  const st = (id: string, ym = '2026-07') => employmentStatus(d, d.persons.find((p) => p.id === id)!, ym);
+  const st = (id: string, ym = '2026-07') => employmentOf(d, d.persons.find((p) => p.id === id)!, { start: ym, end: ym }).status;
   it('기준월 2026-07', () => {
     expect(['on', 'wait', 'none', 'ext', 'leave', 'left'].map((id) => st(id))).toEqual(['참여 중', '대기', '미배정', '참여 중', '휴직', '퇴사']);
   });

@@ -15,7 +15,8 @@ import { SummaryCards } from './SummaryCards';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
 import { computeRemaining, remainingScope, scopeAmounts, scopeOptions } from '../../engine/yearView';
-import { employmentStatus, fmtRange, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
+import { employmentOf, employmentText, statusScope, type Employment, type EmploymentStatus } from './employment';
+import { fmtRange, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize } from './model';
 import { COLS, PersonRow, type PopoverRequest } from './PersonRow';
 
 type Mode = 'all' | 'check';
@@ -24,7 +25,7 @@ const NO_SALARY_FILTER = '연봉 미입력';
 const BASIS_TEXT = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '기간 전체 기준' } as const;
 interface Item extends SortableItem {
   row: GridRow;
-  employment: EmploymentStatus;
+  employment: Employment;
 }
 
 export function CalcPage() {
@@ -62,9 +63,12 @@ export function CalcPage() {
   }, [highlight]);
 
   const grid = useMemo(() => (result.ok ? buildGrid(dataset, result.report) : undefined), [dataset, result]);
+  // 기준 기간 (A5·A6, D55): 과제를 고르면 그 과제의 연차, 아니면 연도. 인건비·잔여·재직 상태가 모두 이 기준
+  const scopes = useMemo(() => scopeOptions(dataset, projectFilter || undefined, todayDate()), [dataset, projectFilter]);
+  const scope = scopes.options.find((o) => o.key === scopeKey) ?? scopes.options.find((o) => o.key === scopes.defaultKey);
+  const stScope = useMemo(() => statusScope(scope, thisMonth()), [scope]);
   const items = useMemo<Item[]>(() => {
     if (!result.ok || !grid) return [];
-    const ym = thisMonth();
     return grid.rows.map((row, index) => {
       const rate = rateSummary(dataset, result.report, row.person.id);
       const status = personStatus(dataset, result.report, row.person, rate);
@@ -74,15 +78,12 @@ export function CalcPage() {
         rate,
         status,
         idle: isIdle(dataset, row.person.id),
-        employment: employmentStatus(dataset, row.person, ym),
+        employment: employmentOf(dataset, row.person, stScope),
         reasonRank: status.reasons[0] ? reasonRank(status.reasons[0].code) : 0,
         index,
       };
     });
-  }, [dataset, result, grid]);
-  // 인건비·잔여의 기준 기간 (A5·A6, D55): 과제를 고르면 그 과제의 연차, 아니면 연도
-  const scopes = useMemo(() => scopeOptions(dataset, projectFilter || undefined, todayDate()), [dataset, projectFilter]);
-  const scope = scopes.options.find((o) => o.key === scopeKey) ?? scopes.options.find((o) => o.key === scopes.defaultKey);
+  }, [dataset, result, grid, stScope]);
   const view = useMemo(() => {
     if (!result.ok || !scope) return undefined;
     const rest = remainingScope(scope, thisMonth());
@@ -99,8 +100,8 @@ export function CalcPage() {
   // 검색·상태·과제로 거르는 중에는 배정 없음·정상도 모두 보여준다
   const filtering = q !== '' || statusFilter !== undefined || projectFilter !== '';
   const pool = items
-    .filter((x) => matchesQuery(dataset, x.person, x.status, x.employment, q))
-    .filter((x) => !statusFilter || (statusFilter === NO_SALARY_FILTER ? hasNoSalary(x.person) : x.employment === statusFilter))
+    .filter((x) => matchesQuery(dataset, x.person, x.status, employmentText(x.employment), q))
+    .filter((x) => !statusFilter || (statusFilter === NO_SALARY_FILTER ? hasNoSalary(x.person) : x.employment.status === statusFilter))
     .filter((x) => !projectFilter || inProject(dataset, x.person.id, projectFilter))
     .filter((x) => filtering || showIdle || !x.idle || pinned.has(x.row.person.id) || participants.length === 0)
     .filter((x) => mode === 'all' || x.status.level);
@@ -108,7 +109,7 @@ export function CalcPage() {
   const sorted = sortItems(pool, sortKey, (id) => view?.amounts.byPerson.get(id)?.total ?? 0);
   const normals = sorted.filter((x) => !x.status.level && !x.idle);
   const collapseNormals = !filtering && sortKey === 'problem' && !showAllNormal && normals.length > 1;
-  const counts = employmentCounts(items.map((x) => x.employment));
+  const counts = employmentCounts(items.map((x) => x.employment.status));
   const noSalaryCount = items.filter((x) => hasNoSalary(x.person)).length;
   const visibleNormal = new Set(normals.filter((x, i) => i === 0 || pinned.has(x.row.person.id)).map((x) => x.row.person.id));
   const shown = sorted.filter((x) => x.status.level || x.idle || !collapseNormals || visibleNormal.has(x.row.person.id));
@@ -248,7 +249,7 @@ export function CalcPage() {
               {sortKey === 'problem' ? '문제가 있는 사람이 맨 위' : `${SORT_LABEL[sortKey]} · 배정 없음은 맨 아래`}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-1 text-[13px] text-slate-600" role="group" aria-label="상태별 인원 (이번 달 기준)" data-testid="status-counts">
+          <div className="flex flex-wrap items-center gap-x-1 text-[13px] text-slate-600" role="group" aria-label={`상태별 인원 (${stScope.label} 기준)`} data-testid="status-counts">
             <button
               type="button"
               aria-pressed={statusFilter === undefined}
@@ -289,7 +290,9 @@ export function CalcPage() {
                 </button>
               </span>
             )}
-            <span className="ml-2 text-slate-500">이번 달 기준 · 누르면 그 상태만</span>
+            <span className="ml-2 text-slate-500" data-testid="status-basis">
+              {stScope.label} 기준{!stScope.thisMonth && ` (${fmtRange(stScope)} 중 한 달이라도 해당)`} · 누르면 그 상태만
+            </span>
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-sage-200 bg-white">
@@ -316,6 +319,7 @@ export function CalcPage() {
                 row={x.row}
                 rate={x.rate}
                 status={x.status}
+                employment={x.employment}
                 view={view}
                 expanded={isExpanded(x.row.person.id)}
                 onToggle={() => toggle(x.row.person.id)}
