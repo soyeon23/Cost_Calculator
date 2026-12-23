@@ -17,6 +17,8 @@ import type {
 } from '../domain/types';
 import { readDate, readMonth, type ReadDate } from '../domain/dateInput';
 import { endDateOf, startDateOf } from '../domain/yearMonth';
+import { openSalaryRecord } from '../engine/estimate';
+import { addPeople, setYearRate } from '../engine/yearRates';
 import { DEFAULT_PRESET } from '../rules';
 import { parseBackupValue } from './backup';
 import spec from './importTemplate.json';
@@ -53,6 +55,8 @@ export interface ColumnSpec {
   required?: boolean;
   /** 과제 시트: 같은 과제번호의 첫 행에서만 필수 (다음 행은 비우면 첫 행 값) */
   requiredOnFirst?: boolean;
+  /** 칸은 비워도 되지만 머리글은 있어야 함 (머리글이 바뀐 것을 빈칸으로 잘못 읽지 않도록) */
+  headerRequired?: boolean;
   note: string;
   default?: string;
   values?: Record<string, string>;
@@ -212,9 +216,22 @@ interface RowData {
 
 const normHeader = (s: string) => s.replace(/\*/g, '').replace(/\s+/g, '').trim();
 
+const YEAR_RATE_RE = /^(\d+)차참여율$/;
+
+/** 배정 시트: 양식보다 많은 '6차 참여율' 같은 열. 참여율인데 읽을 수 없는 머리글은 오류(빈칸 = 미정으로 잘못 읽지 않도록) */
+function moreYearColumns(spec: SheetSpec, headers: string[], errors: ImportError[]): (ColumnSpec & { example: string })[] {
+  const known = new Set(spec.columns.map((c) => normHeader(c.header)));
+  return headers
+    .filter((h) => !known.has(h) && h.includes('참여율'))
+    .flatMap((h) => {
+      const year = Number(YEAR_RATE_RE.exec(h)?.[1] ?? 0);
+      if (year >= 1) return [{ key: `rate${year}`, header: h, type: 'percent' as const, note: '', example: '' }];
+      errors.push({ sheet: spec.name, row: 1, col: h, reason: "읽을 수 없는 참여율 열 ('1차 참여율'처럼 쓰세요)" });
+      return [];
+    });
+}
+
 function readSheet(X: XLSXModule, ws: WorkSheet, spec: SheetSpec, errors: ImportError[]): RowData[] {
-  const legacy = spec.legacyColumns ?? [];
-  const sheet = { ...spec, columns: [...spec.columns, ...legacy], example: [...spec.example, ...legacy.map((c) => c.example)] };
   const ref = ws['!ref'];
   if (!ref) return [];
   const range = X.utils.decode_range(ref);
@@ -226,10 +243,13 @@ function readSheet(X: XLSXModule, ws: WorkSheet, spec: SheetSpec, errors: Import
     const h = normHeader(text(at(0, c)));
     if (h) colIndex.set(h, c);
   }
+  const extra = [...(spec.legacyColumns ?? []), ...(spec.name === '배정' ? moreYearColumns(spec, [...colIndex.keys()], errors) : [])];
+  const sheet = { ...spec, columns: [...spec.columns, ...extra], example: [...spec.example, ...extra.map((c) => c.example)] };
   const indexOf = (col: ColumnSpec) => [col.header, ...(col.aliases ?? [])].map((h) => colIndex.get(normHeader(h))).find((c) => c !== undefined);
   const missing = sheet.columns.filter((col) => indexOf(col) === undefined);
-  for (const col of missing.filter((x) => x.required)) errors.push({ sheet: sheet.name, row: 1, col: col.header, reason: '머리글에 이 열이 없음 (양식의 머리글을 바꾸지 마세요)' });
-  if (missing.some((x) => x.required)) return [];
+  const needed = missing.filter((x) => x.required || x.headerRequired);
+  for (const col of needed) errors.push({ sheet: sheet.name, row: 1, col: col.header, reason: '머리글에 이 열이 없음 (양식의 머리글을 바꾸지 마세요)' });
+  if (needed.length > 0) return [];
   const cellOf = (r: number, col: ColumnSpec): Cell => {
     const c = indexOf(col);
     return c === undefined ? undefined : at(r, c);
@@ -329,9 +349,10 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       id: `p${persons.length + 1}`,
       name,
       position: str(v.position),
-      hireDate,
+      ...(hireDate ? { hireDate } : {}),
       ...(resignDate ? { resignDate } : {}),
-      salaryHistory: [],
+      // 연봉만 아는 사람: 적용 시작을 정하지 않은 이력 1건 (조직 인원 표와 같음, D50·D54)
+      salaryHistory: v.annual === undefined ? [] : [openSalaryRecord(v.annual as number, hireDate ? hireDate.slice(0, 7) : undefined)],
       leaves: [],
     });
   }
@@ -348,6 +369,10 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   for (const { row, values: v } of get('급여')) {
     const p = findPerson('급여', row, v.name);
     if (!p || v.effectiveFrom === undefined || v.baseSalary === undefined) continue;
+    if (p.salaryHistory.some((r) => r.openStart)) {
+      errors.push({ sheet: '급여', row, col: '이름', reason: `인력 시트(${personRows.get(p.name)}행)에도 연봉이 있음 · 한쪽에만 입력 (인상·수당·상여가 있으면 급여 시트)` });
+      continue;
+    }
     const from = str(v.effectiveFrom);
     const seen = salaryRowsOf.get(p.id) ?? new Map<string, number>();
     if (seen.has(from)) {
@@ -454,13 +479,48 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   }
 
   // 배정
+  // - 연차별 참여율: 참여할 수 있는 연차마다 한 줄, 빈칸 = 미정 (과제 패널의 인원 불러오기 + 참여율 칸과 같은 함수, D53)
+  // - 참여율 + 시작월 + 종료월: 기간을 직접 정한 배정 한 줄 (이전 양식과 같음)
   const assignments: Assignment[] = [];
-  for (const { row, values: v } of get('배정')) {
+  const newId = () => `a${++assignmentSeq}`;
+  let assignmentSeq = 0;
+  /** 사람 × 과제 → 첫 행과 입력 방식 */
+  const pairs = new Map<string, { row: number; byYear: boolean }>();
+  for (const { row, values: v, blank } of get('배정')) {
     const person = findPerson('배정', row, v.name);
     const project = projectByCode.get(str(v.code));
     if (str(v.code) && !project) errors.push({ sheet: '배정', row, col: '과제번호', reason: `과제 시트에 없는 과제번호 ('${str(v.code)}')` });
-    if (!person || !project || v.rate === undefined) continue;
-    if (v.start === undefined || v.end === undefined || v.fundSource === undefined) continue; // 필수 칸 오류는 이미 보고됨
+    if (!person || !project) continue;
+    const typedYears = Object.keys(v).flatMap((k) => {
+      const m = /^rate(\d+)$/.exec(k);
+      return m && !blank.has(k) ? [Number(m[1])] : [];
+    });
+    const direct = ['rate', 'start', 'end'].some((k) => !blank.has(k));
+    if (typedYears.length > 0 && direct) {
+      errors.push({ sheet: '배정', row, col: '참여율', reason: '연차별 참여율과 참여율·시작월·종료월은 한 행에 함께 쓸 수 없음 (한쪽만 입력)' });
+      continue;
+    }
+    const pair = `${person.id}|${project.id}`;
+    const first = pairs.get(pair);
+    if (first && (first.byYear || !direct)) {
+      errors.push({ sheet: '배정', row, col: '이름', reason: `같은 사람·과제의 행이 이미 있음 (${first.row}행) · 연차별 참여율은 사람·과제마다 한 행` });
+      continue;
+    }
+    if (!first) pairs.set(pair, { row, byYear: !direct });
+    if (!direct) {
+      const unknown = typedYears.filter((y) => !project.periods.some((x) => x.year === y));
+      for (const y of unknown) errors.push({ sheet: '배정', row, col: `${y}차 참여율`, reason: `과제에 없는 연차 (${project.code}: ${project.periods.map((x) => `${x.year}차`).join('·') || '연차 없음'})` });
+      if (unknown.length > 0 || v.fundSource === undefined) continue; // 재원 빈칸은 이미 보고됨
+      let own = addPeople({ persons, projects, company, assignments: [] }, project.id, [person.id], newId);
+      for (const year of typedYears)
+        own = setYearRate({ persons, projects, company, assignments: own }, { personId: person.id, projectId: project.id, year, rate: v[`rate${year}`] as number, newId }) ?? own;
+      if (own.length === 0) errors.push({ sheet: '배정', row, col: '이름', reason: '재직 기간이 과제 기간과 겹치지 않음 (입사일·퇴사일 확인)' });
+      assignments.push(...own.map((a) => ({ ...a, role: v.role as Assignment['role'], fundSource: v.fundSource as Assignment['fundSource'] })));
+      continue;
+    }
+    for (const [key, col] of [['start', '시작월'], ['end', '종료월']] as const)
+      if (blank.has(key)) errors.push({ sheet: '배정', row, col, reason: '참여율·기간을 직접 정하는 행에는 시작월과 종료월이 모두 필요함' });
+    if (v.start === undefined || v.end === undefined || v.fundSource === undefined) continue; // 읽지 못한 칸은 이미 보고됨
     const start = str(v.start);
     const end = str(v.end);
     if (endDateOf(end) < startDateOf(start)) {
@@ -468,13 +528,13 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       continue;
     }
     assignments.push({
-      id: `a${assignments.length + 1}`,
+      id: newId(),
       personId: person.id,
       projectId: project.id,
       role: v.role as Assignment['role'],
       start,
       end,
-      rate: v.rate as number,
+      rate: (v.rate as number | undefined) ?? null, // 빈칸 = 미정
       fundSource: v.fundSource as Assignment['fundSource'],
     });
   }

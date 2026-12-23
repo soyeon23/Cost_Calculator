@@ -34,6 +34,14 @@ function fundSourceOf(a, p) {
   return isNew ? 'cashNewHire' : 'inKind';
 }
 
+/** 연봉만 있는 사람(적용 시작을 정하지 않은 이력 1건, 기본급만)이면 그 연봉 → 인력 시트의 연봉 열 */
+function annualOnly(p) {
+  const [s, ...more] = p.salaryHistory;
+  if (!s?.openStart || more.length > 0) return undefined;
+  const c = s.components;
+  return c.allowances + c.bonus + c.insuranceEmployer + c.severanceReserve === 0 ? c.baseSalary : undefined;
+}
+
 /** Dataset → 시트별 데이터 행 */
 function rowsFrom(d) {
   const person = new Map(d.persons.map((p) => [p.id, p]));
@@ -41,8 +49,8 @@ function rowsFrom(d) {
   const company = d.company ?? { size: 'sme', specialistRegistered: false };
   return {
     회사: d.company ? [[company.name ?? null, label('회사', 'size', company.size), yn(company.specialistRegistered)]] : [],
-    인력: d.persons.map((p) => [p.name, p.position, p.hireDate, v(p.resignDate)]),
-    급여: d.persons.flatMap((p) =>
+    인력: d.persons.map((p) => [p.name, p.position, v(p.hireDate), annualOnly(p) ?? null, v(p.resignDate)]),
+    급여: d.persons.filter((p) => annualOnly(p) === undefined).flatMap((p) =>
       p.salaryHistory.map((s) => {
         const c = s.components;
         const est = new Set(s.estimated ?? []);
@@ -84,11 +92,12 @@ function rowsFrom(d) {
     배정: d.assignments.map((a) => [
       person.get(a.personId).name,
       project.get(a.projectId).code,
+      ...[1, 2, 3, 4, 5].map(() => null), // 기간이 정해진 배정이라 연차별 칸 대신 참여율·시작월·종료월로
+      label('배정', 'role', a.role),
+      label('배정', 'fundSource', fundSourceOf(a, person.get(a.personId))),
       a.rate,
       a.start,
       a.end,
-      label('배정', 'role', a.role),
-      label('배정', 'fundSource', fundSourceOf(a, person.get(a.personId))),
     ]),
     휴직: d.persons.flatMap((p) => p.leaves.map((l) => [p.name, l.start, l.end, l.type, v(l.monthlyPay)])),
     외부참여: d.externalParticipations.map((x) => [person.get(x.personId).name, x.title, x.organization || null, label('외부참여', 'role', x.role), x.start, x.end, x.rate]),
@@ -105,16 +114,20 @@ const guide = [
   ['· 파일은 브라우저 안에서만 읽히며 서버로 전송되지 않습니다. 사용 후 설정 › 모든 데이터 삭제를 권장합니다.'],
   [`· ${spec.guide}`],
   ['· 시트 사이는 이름(인력)과 과제번호(과제)로 연결합니다. 같은 이름이 둘 이상이면 오류입니다.'],
-  ['· 급여 시트는 비워도 됩니다. 급여가 없는 인원은 \'연봉 미입력\'으로 표시되고 금액 없이 참여율만 점검합니다.'],
+  ['· 순서: 인력(전체 직원) → 과제(연차마다 한 행) → 배정(사람 × 과제마다 한 행, 연차별 참여율).'],
+  ['· 연봉은 인력 시트에 넣습니다. 비우면 \'연봉 미입력\'으로 표시되고 금액 없이 참여율만 점검합니다.'],
+  ['· 연봉이 중간에 바뀌거나 수당·상여를 나눠 넣을 사람만 급여 시트에 씁니다(인력 시트의 연봉은 비움).'],
+  ['· 배정의 연차별 참여율: 빈칸 = 참여율 미정(금액 제외), 0 = 불참. 참여 기간은 연차와 입사일·퇴사일에 맞춰 정해집니다.'],
+  ['· 연차 중간에 참여율이 바뀌면 연차별 칸은 비우고 참여율·시작월·종료월에 기간마다 한 행씩 씁니다.'],
   ['· 4대보험·퇴직충당금을 비우면 0원으로 계산합니다(추정하지 않음).'],
   ['· 머리글 칸에 마우스를 올리면 입력 형식이 보입니다.'],
   [],
   ['시트', '내용'],
   ['회사', '회사명, 기업 유형, 전문연구사업자 신고 (한 행, 선택)'],
-  ['인력', '이름, 직급, 입사일, 퇴사일'],
-  ['급여', '이름별 급여 이력 (적용 시작월마다 한 행, 비워도 됨)'],
+  ['인력', '전체 직원: 이름, 직급, 입사일, 연봉, 퇴사일 (이름만 필수)'],
+  ['급여', '연봉이 바뀌거나 항목을 나눠 넣을 사람의 급여 이력 (선택)'],
   ['과제', '과제번호별 연차마다 한 행'],
-  ['배정', '이름 × 과제번호 참여율'],
+  ['배정', '이름 × 과제번호마다 연차별 참여율'],
   ['휴직', '휴직 기간 (선택)'],
   ['외부참여', '다른 기관 과제 참여 (선택)'],
 ];

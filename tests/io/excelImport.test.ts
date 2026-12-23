@@ -3,17 +3,19 @@
  */
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
+import { openSalaryRecord } from '../../src/engine/estimate';
 import { computeReport } from '../../src/engine/report';
 import { IMPORT_TEMPLATE, importExcel, type ImportError } from '../../src/io/excelImport';
+import { fromV3 } from './v3Rows';
 import templateB64 from '../../public/templates/import-template.xlsx?inline';
 
 const templateBytes = () => Uint8Array.from(atob(templateB64.slice(templateB64.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 type Rows = Partial<Record<string, unknown[][]>>;
 
-/** 양식을 열어 시트마다 3행부터 행을 붙이고, 파일 바이트로 다시 쓴다 */
+/** 양식을 열어 시트마다 3행부터 행을 붙이고, 파일 바이트로 다시 쓴다 (행은 v3 열 순서) */
 function fill(rows: Rows, edit?: (wb: XLSX.WorkBook) => void): Uint8Array {
   const wb = XLSX.read(templateBytes(), { type: 'array', cellNF: true });
-  for (const [name, data] of Object.entries(rows)) XLSX.utils.sheet_add_aoa(wb.Sheets[name]!, data!, { origin: -1, cellDates: false });
+  for (const [name, data] of Object.entries(rows)) XLSX.utils.sheet_add_aoa(wb.Sheets[name]!, fromV3(name, data!), { origin: -1, cellDates: false });
   edit?.(wb);
   return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
 }
@@ -138,9 +140,9 @@ describe('정상 가져오기', () => {
     rows['배정']![3]![4] = null;
     rows['배정']![3]![6] = null;
     expect(errorsOf(rows)).toEqual([
-      { sheet: '배정', row: 6, col: '시작월', reason: '필수 칸이 비어 있음' },
-      { sheet: '배정', row: 6, col: '종료월', reason: '필수 칸이 비어 있음' },
       { sheet: '배정', row: 6, col: '재원', reason: '필수 칸이 비어 있음' },
+      { sheet: '배정', row: 6, col: '시작월', reason: '참여율·기간을 직접 정하는 행에는 시작월과 종료월이 모두 필요함' },
+      { sheet: '배정', row: 6, col: '종료월', reason: '참여율·기간을 직접 정하는 행에는 시작월과 종료월이 모두 필요함' },
     ]);
   });
 
@@ -171,7 +173,7 @@ describe('정상 가져오기', () => {
       const pj = wb.Sheets['과제']!;
       pj['F3'] = { t: 'n', v: 46113, z: 'mmm-yy' }; // 2026-04-01 → 2026-04
       const as = wb.Sheets['배정']!;
-      as['C3'] = { t: 'n', v: 0.3333, z: '0.00%' };
+      as['J3'] = { t: 'n', v: 0.3333, z: '0.00%' };
     });
     if (!r2.ok) throw new Error(JSON.stringify(r2.errors));
     expect(r2.dataset.persons[0]!.hireDate).toBe('2019-03-02');
@@ -183,7 +185,7 @@ describe('정상 가져오기', () => {
     const r2 = run({}, (wb) => {
       for (const s of IMPORT_TEMPLATE.sheets) {
         const header = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[s.name]!, { header: 1 })[0]!;
-        wb.Sheets[s.name] = XLSX.utils.aoa_to_sheet([header, ...(base()[s.name] ?? [])]);
+        wb.Sheets[s.name] = XLSX.utils.aoa_to_sheet([header, ...fromV3(s.name, base()[s.name] ?? [])]);
       }
     });
     expect(r2.ok && r2.preview.persons).toBe(3);
@@ -194,9 +196,9 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
   it('빈 필수 칸', () => {
     const rows = base();
     rows['배정']![0]![1] = null;
-    rows['인력']![2]![2] = null;
+    rows['급여']![2]![2] = null;
     expect(errorsOf(rows)).toEqual([
-      { sheet: '인력', row: 5, col: '입사일', reason: '필수 칸이 비어 있음' },
+      { sheet: '급여', row: 5, col: '기본급', reason: '필수 칸이 비어 있음' },
       { sheet: '배정', row: 3, col: '과제번호', reason: '필수 칸이 비어 있음' },
     ]);
   });
@@ -262,7 +264,7 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
   it('머리글을 바꾸거나 시트를 지운 경우', () => {
     expect(
       errorsOf(base(), (wb) => {
-        wb.Sheets['배정']!['C1'] = { t: 's', v: '비율' };
+        wb.Sheets['배정']!['J1'] = { t: 's', v: '비율' };
         delete wb.Sheets['과제'];
         wb.SheetNames = wb.SheetNames.filter((n) => n !== '과제');
       }),
@@ -276,6 +278,91 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
     expect(importExcel(XLSX, new TextEncoder().encode('{"version":4}'))).toMatchObject({ ok: false });
     const r = importExcel(XLSX, new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3]));
     expect(r).toEqual({ ok: false, errors: [{ sheet: '(파일)', reason: '엑셀 파일(.xlsx)로 읽을 수 없음. 파일이 손상되었거나 다른 형식' }] });
+  });
+});
+
+describe('새 흐름: 조직 인원(연봉) · 연차별 참여율 (D57)', () => {
+  const code = 'RS-0000-00000301';
+  /** 새 양식의 열 순서 그대로 */
+  const next = (people: unknown[][], assigns: unknown[][], salaryRows: unknown[][] = []) =>
+    importExcel(
+      XLSX,
+      fill({ 급여: salaryRows, 과제: [2025, 2026, 2027].map((y, i) => [code, '가상 과제', null, null, i + 1, y === 2025 ? '2025-04' : `${y}-01`, `${y}-12`]) }, (wb) => {
+        XLSX.utils.sheet_add_aoa(wb.Sheets['인력']!, people, { origin: -1 });
+        XLSX.utils.sheet_add_aoa(wb.Sheets['배정']!, assigns, { origin: -1 });
+      }),
+    );
+  const ok = (r: ReturnType<typeof next>) => {
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r;
+  };
+  const bad = (r: ReturnType<typeof next>) => (r.ok ? [] : r.errors);
+
+  it('이름만 필수. 연봉 48,000,000 · 3차 51% → 2027년 24,480,000, 1·2차는 미정. 0 = 불참', () => {
+    const r = ok(next([['가상A', null, null, '48,000,000', null], ['가상B']], [['가상A', code, null, null, 51, null, null, '책임', '현물'], ['가상B', code, 0, 30, null, null, null, null, '현금-신규채용']]));
+    expect(r.dataset.persons[0]).not.toHaveProperty('hireDate');
+    expect(r.dataset.persons[0]!.salaryHistory).toEqual([openSalaryRecord(48_000_000)]);
+    expect(r.preview).toMatchObject({ persons: 2, assignments: 6, noSalaryPersons: 1, noInsurancePersons: 0 });
+    expect(r.dataset.assignments.map((a) => [a.id, a.personId, a.autoYear, a.start, a.end, a.rate, a.role, a.fundSource])).toEqual([
+      ['a1', 'p1', 1, '2025-04', '2025-12', null, 'PI', 'inKind'],
+      ['a2', 'p1', 2, '2026-01', '2026-12', null, 'PI', 'inKind'],
+      ['a3', 'p1', 3, '2027-01', '2027-12', 51, 'PI', 'inKind'],
+      ['a4', 'p2', 1, '2025-04', '2025-12', 0, 'member', 'cashNewHire'],
+      ['a5', 'p2', 2, '2026-01', '2026-12', 30, 'member', 'cashNewHire'],
+      ['a6', 'p2', 3, '2027-01', '2027-12', null, 'member', 'cashNewHire'],
+    ]);
+    const rep = computeReport(r.dataset);
+    expect(rep.persons.find((p) => p.personId === 'p1')!.total.total).toBe(24_480_000);
+    expect(rep.undecided.filter((u) => u.personId === 'p1').length).toBe(21);
+  });
+
+  it('참여 기간은 입사일·퇴사일에 맞춤, 참여율을 모두 비워도 됨', () => {
+    const r = ok(next([['가상A', null, '2026-03-16', null, '2027-06']], [['가상A', code, null, null, null, null, null, null, '현물']]));
+    expect(r.dataset.assignments.map((a) => [a.autoYear, a.start, a.end, a.rate])).toEqual([[2, '2026-03-16', '2026-12', null], [3, '2027-01', '2027-06', null]]);
+  });
+
+  it('연차 중간 변경은 참여율·시작월·종료월로 여러 행, 참여율 빈칸 = 미정', () => {
+    const row = (rate: number | null, start: string, end: string) => ['가상A', code, null, null, null, null, null, null, '현물', rate, start, end];
+    const r = ok(next([['가상A']], [row(30, '2026-01', '2026-06'), row(null, '2026-07', '2026-12')]));
+    expect(r.dataset.assignments.map((a) => [a.start, a.end, a.rate, a.autoYear])).toEqual([['2026-01', '2026-06', 30, undefined], ['2026-07', '2026-12', null, undefined]]);
+  });
+
+  it('오류: 두 방식을 섞음, 같은 사람·과제가 두 행, 과제에 없는 연차, 재직 기간이 겹치지 않음', () => {
+    const fund = '현물';
+    const people = [['가상A'], ['가상B'], ['가상C', null, '2028-01']];
+    const r = next(people, [
+      ['가상A', code, 50, null, null, null, null, null, fund, 30, '2026-01', '2026-06'],
+      ['가상B', code, 50, null, null, null, null, null, fund],
+      ['가상B', code, null, 20, null, null, null, null, fund],
+      ['가상B', code, null, null, null, null, null, null, fund, 10, '2026-01', '2026-02'],
+      ['가상A', code, null, null, null, 40, null, null, fund],
+      ['가상C', code, null, null, null, null, null, null, fund],
+    ]);
+    expect(bad(r).map((e) => [e.row, e.col, e.reason])).toEqual([
+      [3, '참여율', '연차별 참여율과 참여율·시작월·종료월은 한 행에 함께 쓸 수 없음 (한쪽만 입력)'],
+      [5, '이름', '같은 사람·과제의 행이 이미 있음 (4행) · 연차별 참여율은 사람·과제마다 한 행'],
+      [6, '이름', '같은 사람·과제의 행이 이미 있음 (4행) · 연차별 참여율은 사람·과제마다 한 행'],
+      [7, '4차 참여율', `과제에 없는 연차 (${code}: 1차·2차·3차)`],
+      [8, '이름', '재직 기간이 과제 기간과 겹치지 않음 (입사일·퇴사일 확인)'],
+    ]);
+  });
+
+  it('오류: 연봉을 인력과 급여 시트에 모두 넣음', () => {
+    const r = next([['가상A', null, null, 48_000_000]], [], [['가상A', '2026-01', 50_000_000]]);
+    expect(bad(r)).toEqual([{ sheet: '급여', row: 3, col: '이름', reason: '인력 시트(3행)에도 연봉이 있음 · 한쪽에만 입력 (인상·수당·상여가 있으면 급여 시트)' }]);
+  });
+
+  it("'6차 참여율' 열을 더하면 읽고, 알 수 없는 참여율 열은 오류", () => {
+    const six = (header: string) =>
+      run({ 인력: [['가상A']], 과제: [[code, '가상 과제', null, null, 6, '2031-01', '2031-12']] }, (wb) => {
+        wb.Sheets['배정'] = XLSX.utils.aoa_to_sheet([
+          ['이름*', '과제번호*', '재원*', '참여율', '시작월', '종료월', header],
+          ['가상A', code, '현물', null, null, null, 25],
+        ]);
+      });
+    const r = ok(six('6차 참여율'));
+    expect(r.dataset.assignments.map((a) => [a.autoYear, a.rate, a.start])).toEqual([[6, 25, '2031-01']]);
+    expect(bad(six('육차 참여율'))[0]).toEqual({ sheet: '배정', row: 1, col: '육차참여율', reason: "읽을 수 없는 참여율 열 ('1차 참여율'처럼 쓰세요)" });
   });
 });
 
@@ -307,8 +394,8 @@ describe('기간: 일 단위(YYYY-MM-DD)와 월 중 계산 방식 (D37)', () => 
     rows['배정']![0] = ['가상하나', 'RS-0000-00000101', 33.33, '2026-04-16', '2027-12-31', '책임', '현물'];
     const r = run(rows, (wb) => {
       const as = wb.Sheets['배정']!;
-      as['D4'] = { t: 'n', v: 46209, z: 'yyyy-mm-dd' }; // 2026-07-06 → 날짜
-      as['E4'] = { t: 'n', v: 46447, z: 'yyyy-mm-dd' }; // 2027-03-01 → 1일이라 2027-03
+      as['K4'] = { t: 'n', v: 46209, z: 'yyyy-mm-dd' }; // 2026-07-06 → 날짜
+      as['L4'] = { t: 'n', v: 46447, z: 'yyyy-mm-dd' }; // 2027-03-01 → 1일이라 2027-03
     });
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     const p = r.dataset.projects[0]!;

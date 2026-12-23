@@ -9,12 +9,13 @@ import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
 import { IMPORT_TEMPLATE_URL } from '../../src/ui/fileActions';
 import { SettingsPage } from '../../src/ui/pages/SettingsPage';
+import { fromV3 } from '../io/v3Rows';
 import templateB64 from '../../public/templates/import-template.xlsx?inline';
 
 const templateBytes = () => Uint8Array.from(atob(templateB64.slice(templateB64.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 function xlsxFile(rows: Record<string, unknown[][]>, name = '가상.xlsx'): File {
   const wb = XLSX.read(templateBytes(), { type: 'array' });
-  for (const [sheet, data] of Object.entries(rows)) XLSX.utils.sheet_add_aoa(wb.Sheets[sheet]!, data, { origin: -1 });
+  for (const [sheet, data] of Object.entries(rows)) XLSX.utils.sheet_add_aoa(wb.Sheets[sheet]!, fromV3(sheet, data), { origin: -1 });
   return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer], name);
 }
 /** 가상 데이터: 급여는 가상하나만, 가상두리는 급여 미입력 */
@@ -108,6 +109,15 @@ describe('설정 › 엑셀 불러오기', () => {
     fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile({ ...rows(), 회사: [['가상 상사', '중견기업', 'Y']] }, '회사있음.xlsx')] } });
     fireEvent.click(within(await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 })).getByRole('button', { name: '불러오기' }));
     expect(appStore.getState().dataset.company).toEqual({ size: 'midsize', specialistRegistered: true, name: '가상 상사' });
+  });
+
+  it('미리보기에 참여율 미정 건수 (D57)', async () => {
+    render(<SettingsPage />);
+    const r = rows();
+    r.배정[0]![2] = null as unknown as number;
+    fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile(r)] } });
+    const preview = await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 });
+    expect(within(preview).getByTestId('preview-assignments').textContent).toBe('3건 · 참여율 미정 1건 (금액 제외)');
   });
 
   it('확인창에서 취소하면 그대로', async () => {

@@ -22,6 +22,7 @@ const counts = (d: Pick<Dataset, 'persons' | 'projects' | 'assignments' | 'exter
 export function ExcelImport() {
   const [state, setState] = useState<State>({ kind: 'idle' });
   const fileRef = useRef<HTMLInputElement>(null);
+  const undecided = state.kind === 'preview' ? state.dataset.assignments.filter((a) => a.rate === null).length : 0;
 
   const read = async (file: File) => {
     setState({ kind: 'reading', name: file.name });
@@ -119,7 +120,9 @@ export function ExcelImport() {
             <dt className="text-slate-600">과제</dt>
             <dd data-testid="preview-projects">{state.preview.projects}개</dd>
             <dt className="text-slate-600">배정</dt>
-            <dd data-testid="preview-assignments">{state.preview.assignments}건</dd>
+            <dd data-testid="preview-assignments">
+              {state.preview.assignments}건{undecided > 0 && ` · 참여율 미정 ${undecided}건 (금액 제외)`}
+            </dd>
             <dt className="text-slate-600">연봉 미입력 인원</dt>
             <dd data-testid="preview-nosalary" className={cx(state.preview.noSalaryPersons > 0 && 'font-medium text-orange-800')}>
               {state.preview.noSalaryPersons}명{state.preview.noSalaryPersons > 0 && ' (금액 계산 안 함, 참여율은 점검)'}
