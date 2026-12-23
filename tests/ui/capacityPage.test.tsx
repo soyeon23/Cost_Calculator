@@ -135,7 +135,12 @@ describe('추가 과제 여력 화면', () => {
     fillAppendix();
     fireEvent.click(screen.getByRole('button', { name: '이 결과로 과제 만들기' }));
     const rows = () => within(screen.getByRole('table', { name: '만들 배정 미리보기' })).getAllByRole('row').slice(1).map((r) => r.textContent);
-    // 기본: 사용 가능 참여율이 있는 사람(가상B·D·E)만 고름, 참여율 0%
+    // 기본: 아무도 고르지 않음 (F6)
+    expect(text('picked-count')).toBe('선택 0명 / 전체 5명');
+    expect(rows()).toEqual(['배정 없음 (과제만 만듦)']);
+    // 버튼: 사용 가능 참여율이 있는 사람(가상B·D·E)만 고름, 참여율 0%
+    fireEvent.click(screen.getByRole('button', { name: '여유 있는 사람 모두 선택' }));
+    expect(text('picked-count')).toBe('선택 3명 / 전체 5명');
     expect(rows()).toEqual(['가상B2027-01-01~2027-06-300%참여연구원현물', '가상D2027-01-01~2027-06-300%참여연구원현물', '가상E2027-04~2027-06-300%참여연구원현금-신규채용']);
     expect(appStore.getState().dataset).toBe(before); // 미리보기는 저장 안 함
     fireEvent.click(screen.getByRole('button', { name: '사용 가능 참여율로 채우기' }));
@@ -158,6 +163,20 @@ describe('추가 과제 여력 화면', () => {
     expect(issues.filter((i) => ['RATE_OVER', 'RATE_OVERLAP_DAY', 'CONCURRENT_OVER', 'PI_OVER'].includes(i.code) && (i.personId === 'B' || i.personId === 'D'))).toEqual([]);
     expect(computeReport(d).cells.filter((c) => c.projectId === made.id).reduce((s, c) => s + c.amount, 0)).toBe(8_400_000 + 4_320_000);
     expect(screen.getByRole('status').textContent).toBe('과제를 만들었습니다: 2027 신규 가상 과제(검토) · 배정 3건');
+  });
+
+  it('아무도 고르지 않고 만들면 과제만 생기고 배정은 0건 (채우기를 켜도 같음)', () => {
+    const before = appStore.getState().dataset;
+    render(<CapacityPage />);
+    fillAppendix();
+    fireEvent.click(screen.getByRole('button', { name: '이 결과로 과제 만들기' }));
+    fireEvent.click(screen.getByRole('button', { name: '사용 가능 참여율로 채우기' }));
+    fireEvent.click(screen.getByRole('button', { name: '과제 만들기' }));
+    expect(vi.mocked(window.confirm).mock.calls.at(-1)![0]).toContain('배정: 0건 (과제만 만듦)');
+    const d = appStore.getState().dataset;
+    expect(d.projects).toHaveLength(before.projects.length + 1);
+    expect(d.assignments).toEqual(before.assignments);
+    expect(screen.getByRole('status').textContent).toBe('과제를 만들었습니다: 2027 신규 가상 과제(검토) · 배정 0건');
   });
 
   it('과제 만들기 확인창에서 취소하면 그대로', () => {

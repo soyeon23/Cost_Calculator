@@ -388,12 +388,14 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
 }
 
 /**
- * 실제 과제로 등록 (F6): 미리보기 → 확인창 → 반영. 고른 사람만, 기본 참여율 0%.
+ * 실제 과제로 등록 (F6): 미리보기 → 확인창 → 반영. 고른 사람만(처음에는 아무도 고르지 않음), 기본 참여율 0%.
  * '사용 가능 참여율로 채우기'는 따로 눌렀을 때만. 반영 뒤에는 일반 과제처럼 검증되고 과제 패널이 열린다.
  */
 function CreateProject({ draft, result }: { draft: CapacityScenario; result: CapacityResult }) {
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(result.persons.filter((p) => p.months.some((m) => m.usableBp > 0)).map((p) => p.personId)));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const available = result.persons.filter((p) => p.months.some((m) => m.usableBp > 0)).map((p) => p.personId);
+  const pickedCount = result.persons.filter((p) => picked.has(p.personId)).length;
   const [fill, setFill] = useState(false);
   const [done, setDone] = useState<string>();
   const nameError = draft.name.trim() === '' ? '가상 과제명을 입력하세요 (과제명으로 씀)' : undefined;
@@ -407,7 +409,7 @@ function CreateProject({ draft, result }: { draft: CapacityScenario; result: Cap
     if (nameError) return;
     if (
       !window.confirm(
-        `실제 과제를 만듭니다.\n\n- 과제: ${draft.name.trim()} (${draft.start}~${draft.end}, 연차 ${result.project.periods.length}개)\n- 배정: ${preview.assignments.length}건 · ${fill ? '사용 가능 참여율로 채움' : '참여율 0%'}\n- 만든 뒤에는 일반 과제처럼 검증됩니다. 과제번호·연차 한도는 과제 패널에서 입력하세요.\n\n계속할까요?`,
+        `실제 과제를 만듭니다.\n\n- 과제: ${draft.name.trim()} (${draft.start}~${draft.end}, 연차 ${result.project.periods.length}개)\n- 배정: ${preview.assignments.length === 0 ? '0건 (과제만 만듦)' : `${preview.assignments.length}건 · ${fill ? '사용 가능 참여율로 채움' : '참여율 0%'}`}\n- 만든 뒤에는 일반 과제처럼 검증됩니다. 과제번호·연차 한도는 과제 패널에서 입력하세요.\n\n계속할까요?`,
       )
     )
       return;
@@ -437,6 +439,14 @@ function CreateProject({ draft, result }: { draft: CapacityScenario; result: Cap
   return (
     <Card title="이 결과로 과제 만들기 (미리보기)">
       <p className="text-[13px] text-slate-600">고른 사람만 배정 · 기본 참여율 0% · 참여율은 실제 업무 비중으로 정하세요(고시 제65조②)</p>
+      <div className="mt-2 flex items-center gap-2">
+        <button type="button" className={cx(btn.base, btn.secondary)} disabled={available.length === 0} onClick={() => setPicked((cur) => new Set([...cur, ...available]))}>
+          여유 있는 사람 모두 선택
+        </button>
+        <span className="text-[13px] tabular-nums text-slate-600" data-testid="picked-count">
+          선택 {pickedCount}명 / 전체 {result.persons.length}명
+        </span>
+      </div>
       <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1" aria-label="배정할 사람">
         {result.persons.map((p) => (
           <li key={p.personId}>
