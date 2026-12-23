@@ -15,10 +15,12 @@ import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
 import { SummaryCards } from './SummaryCards';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
-import { employmentStatus, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
+import { employmentStatus, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
 import { COLS, PersonRow, type PopoverRequest } from './PersonRow';
 
 type Mode = 'all' | 'check';
+/** 상태 거르기에 더하는 '연봉 미입력' (재직·참여 상태와 겹칠 수 있음, A4) */
+const NO_SALARY_FILTER = '연봉 미입력';
 interface Item extends SortableItem {
   row: GridRow;
   employment: EmploymentStatus;
@@ -29,7 +31,7 @@ export function CalcPage() {
   const result = getReport(dataset);
   const highlight = useNav((s) => s.highlight);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<EmploymentStatus | undefined>();
+  const [statusFilter, setStatusFilter] = useState<EmploymentStatus | typeof NO_SALARY_FILTER | undefined>();
   const [projectFilter, setProjectFilter] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('problem');
   const [mode, setMode] = useState<Mode>('all');
@@ -83,7 +85,7 @@ export function CalcPage() {
   const filtering = q !== '' || statusFilter !== undefined || projectFilter !== '';
   const pool = items
     .filter((x) => matchesQuery(dataset, x.person, x.status, x.employment, q))
-    .filter((x) => !statusFilter || x.employment === statusFilter)
+    .filter((x) => !statusFilter || (statusFilter === NO_SALARY_FILTER ? hasNoSalary(x.person) : x.employment === statusFilter))
     .filter((x) => !projectFilter || inProject(dataset, x.person.id, projectFilter))
     .filter((x) => filtering || showIdle || !x.idle || pinned.has(x.row.person.id) || participants.length === 0)
     .filter((x) => mode === 'all' || x.status.level);
@@ -92,6 +94,7 @@ export function CalcPage() {
   const normals = sorted.filter((x) => !x.status.level && !x.idle);
   const collapseNormals = !filtering && sortKey === 'problem' && !showAllNormal && normals.length > 1;
   const counts = employmentCounts(items.map((x) => x.employment));
+  const noSalaryCount = items.filter((x) => hasNoSalary(x.person)).length;
   const visibleNormal = new Set(normals.filter((x, i) => i === 0 || pinned.has(x.row.person.id)).map((x) => x.row.person.id));
   const shown = sorted.filter((x) => x.status.level || x.idle || !collapseNormals || visibleNormal.has(x.row.person.id));
   const hiddenNormals = normals.length - normals.filter((x) => visibleNormal.has(x.row.person.id)).length;
@@ -139,12 +142,6 @@ export function CalcPage() {
           listRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
         }}
       />
-      {sum.rateOnlyPersons > 0 && (
-        <p role="note" data-testid="rate-only-note" className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-[13px] text-orange-900">
-          <span className="font-semibold">급여 미입력: 참여율 점검 전용</span> · {sum.rateOnlyPersons}명은 급여가 없어 인건비 0원 · 참여율·과제 수 규정 점검은 그대로 · 이
-          인원의 '급여 없음' 오류는 목록에서 제외 (상세 결과·엑셀에는 오류로 남음) · 급여는 인력 상세에서 입력
-        </p>
-      )}
 
       {dataset.projects.length === 0 ? (
         <Empty
@@ -265,6 +262,22 @@ export function CalcPage() {
                 </button>
               </span>
             ))}
+            {noSalaryCount > 0 && (
+              <span className="flex items-center">
+                <span aria-hidden className="text-slate-300">
+                  |
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={statusFilter === NO_SALARY_FILTER}
+                  title="연봉이 비어 있어 금액을 계산하지 않는 인원 (다른 상태와 겹침)"
+                  className={cx('rounded px-1.5 py-0.5', statusFilter === NO_SALARY_FILTER ? 'bg-brand-100 font-semibold text-brand-800' : 'text-orange-700 hover:bg-sage-100')}
+                  onClick={() => setStatusFilter(statusFilter === NO_SALARY_FILTER ? undefined : NO_SALARY_FILTER)}
+                >
+                  연봉 미입력 {noSalaryCount}
+                </button>
+              </span>
+            )}
             <span className="ml-2 text-slate-500">이번 달 기준 · 누르면 그 상태만</span>
           </div>
 

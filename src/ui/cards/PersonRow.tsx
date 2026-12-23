@@ -10,7 +10,7 @@ import { assignmentTags, fullRange, personTags } from '../calculator/tags';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
-import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, personProjectTotal, unitPriceText, type PersonStatus, type RateSummary } from './model';
+import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, hasNoSalary, personProjectTotal, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(140px,190px)_minmax(140px,1fr)_64px_128px_minmax(200px,300px)] items-center gap-x-5';
@@ -88,7 +88,7 @@ export function PersonRow(props: {
           {bpToPct(s.maxBp)}
         </span>
         <span className="num text-right font-semibold" data-testid={`person-total-${p.id}`}>
-          {fmtNum(row.total.total)}
+          {hasNoSalary(p) && row.total.total === 0 ? <NoAmount /> : fmtNum(row.total.total)}
         </span>
         <span className={cx('flex min-w-0 items-center gap-2 text-[13px]', TEXT[tone])} title={status.title} data-testid={`status-${p.id}`}>
           <span className={cx('h-2 w-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
@@ -99,6 +99,13 @@ export function PersonRow(props: {
     </div>
   );
 }
+
+/** 연봉이 없어 금액을 계산하지 않음 (0원과 구분) */
+const NoAmount = () => (
+  <span className="text-[13px] font-normal text-orange-700" title="연봉이 비어 있어 금액을 계산하지 않음">
+    연봉 미입력
+  </span>
+);
 
 function Expanded(props: Parameters<typeof PersonRow>[0]) {
   const { dataset: d, report: r, row, status } = props;
@@ -125,7 +132,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
       <div className="col-span-4 col-start-2 space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[13px]">
           <p className={first ? (first.level === 'error' ? 'text-red-700' : 'text-orange-700') : 'text-slate-500'} data-testid={`hint-${p.id}`}>
-            {first ? first.hint : (status.note ?? '오류·경고 없음')}
+            {first ? first.hint : '오류·경고 없음'}
           </p>
           <span className="flex shrink-0 gap-3">
             {unassigned.length > 0 && (
@@ -301,7 +308,7 @@ function ProjectLine(props: {
             </span>
             <RateControl person={p} project={pj} assignment={a} isDefault={!custom} onNew={(rate) => open(rate)} />
             <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined}>
-              {k === 0 ? fmtNum(amount.total) : ''}
+              {k > 0 ? '' : hasNoSalary(p) && amount.total === 0 ? <NoAmount /> : fmtNum(amount.total)}
             </span>
           </div>
         );

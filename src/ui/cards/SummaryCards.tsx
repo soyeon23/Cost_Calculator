@@ -3,7 +3,7 @@
  * 총액은 표 아래 작은 한 줄 '등록 과제 전체 기간 합계 · 현금 · 현물 · 상태'.
  */
 import type { Dataset } from '../../domain/types';
-import type { CostReport } from '../../engine/report';
+import { missingText, type CostReport } from '../../engine/report';
 import { projectTags } from '../calculator/tags';
 import { TagList } from '../components/Tag';
 import { navStore } from '../nav';
@@ -35,6 +35,7 @@ export function SummaryCards(props: {
 }) {
   const { d, r, sum } = props;
   const check = sum.errorPersons + sum.warningPersons;
+  const missing = missingText(sum.missing);
   const rows = projectTable(d, r, props.today);
   const rates = [...new Set(d.projects.map((p) => allowanceRateOf(d, p)))];
   const ratePct = rates.length === 1 ? `${Math.round(rates[0]! * 1000) / 10}%` : '프리셋 비율';
@@ -100,6 +101,11 @@ export function SummaryCards(props: {
                       <td className={cx('py-1.5 pr-3 text-[13px] tabular-nums', row.state === 'current' ? 'text-slate-700' : 'text-slate-500')}>{yearLabel(row)}</td>
                       <td className="num py-1.5 pr-3 text-right" data-testid={`project-year-amount-${row.projectId}`}>
                         {y ? fmtNum(y.amount) : '-'}
+                        {y?.missing && (
+                          <span className="block text-[13px] text-orange-700" data-testid={`project-missing-${row.projectId}`}>
+                            {y.missing}
+                          </span>
+                        )}
                       </td>
                       <td className="num py-1.5 pr-3 text-right text-slate-600" title={y && agreedDetail(y)} data-testid={`project-agreed-${row.projectId}`}>{(y && agreedText(y)) ?? <span className="text-[13px] text-slate-400">미입력</span>}</td>
                       <td className={cx('num py-1.5 pr-3 text-right', y?.overCap ? 'font-semibold text-red-700' : 'text-slate-600')} data-testid={`project-cap-pct-${row.projectId}`}>
@@ -124,6 +130,12 @@ export function SummaryCards(props: {
           </span>
           {' · '}
           <Completeness r={r} sum={sum} hasAssignments={props.hasAssignments} />
+          {missing && (
+            <span className="text-orange-700" data-testid="total-missing">
+              {' · '}
+              {missing}
+            </span>
+          )}
         </p>
         <p className="mt-1 text-[13px] text-slate-500">
           연구수당 한도 = 연차 인건비(현금 + 현물) × {ratePct} · 고시 제26조①: 수정인건비의 20% 이내(미지급 인건비가 있으면 제외)
@@ -167,17 +179,16 @@ export function SummaryCards(props: {
 
 function Completeness(props: { r: CostReport; sum: ReturnType<typeof summarize>; hasAssignments: boolean }) {
   const { r, sum } = props;
-  if (!r.isComplete && sum.errorPersons === 0 && sum.rateOnlyPersons > 0 && sum.projectErrors === 0)
-    // 엔진 오류가 모두 급여 미입력 인원의 '급여 없음'뿐: 확정이 아니라 참여율 점검 전용
-    return (
-      <span className="font-medium text-orange-700" data-testid="completeness">
-        참여율 점검 전용
-      </span>
-    );
   if (!r.isComplete)
     return (
       <span className="font-medium text-red-700" data-testid="completeness">
         미완성 · 오류 {sum.errorPersons > 0 ? `${sum.errorPersons}명` : `${r.errorCount}건`}
+      </span>
+    );
+  if (sum.missing.undecidedAssignments > 0)
+    return (
+      <span className="font-medium text-orange-700" data-testid="completeness">
+        참여율 입력 중
       </span>
     );
   return props.hasAssignments ? (

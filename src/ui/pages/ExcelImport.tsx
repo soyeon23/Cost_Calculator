@@ -77,7 +77,7 @@ export function ExcelImport() {
       </p>
       <ul className="list-disc pl-5 text-xs text-slate-500">
         <li>양식: 인력 · 급여 · 과제 · 배정 · 휴직 · 외부참여 시트, 이름과 과제번호로 연결 (머리글에 마우스를 올리면 형식)</li>
-        <li>급여 시트는 비워도 됨: 급여가 없는 인원은 인건비 0원, 참여율 점검 전용</li>
+        <li>급여 시트는 비워도 됨: 연봉 미입력 인원은 금액 없이 참여율만 점검</li>
       </ul>
 
       {state.kind === 'errors' && (
@@ -120,9 +120,9 @@ export function ExcelImport() {
             <dd data-testid="preview-projects">{state.preview.projects}개</dd>
             <dt className="text-slate-600">배정</dt>
             <dd data-testid="preview-assignments">{state.preview.assignments}건</dd>
-            <dt className="text-slate-600">급여 미입력 인원</dt>
+            <dt className="text-slate-600">연봉 미입력 인원</dt>
             <dd data-testid="preview-nosalary" className={cx(state.preview.noSalaryPersons > 0 && 'font-medium text-orange-800')}>
-              {state.preview.noSalaryPersons}명{state.preview.noSalaryPersons > 0 && ' (참여율 점검 전용, 인건비 0원)'}
+              {state.preview.noSalaryPersons}명{state.preview.noSalaryPersons > 0 && ' (금액 계산 안 함, 참여율은 점검)'}
             </dd>
             <dt className="text-slate-600">휴직 · 외부 과제</dt>
             <dd>

@@ -24,7 +24,7 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   PI_OVER: '책임자 과제 수 초과',
   OUT_OF_PERIOD: '과제 기간 밖 배정',
   BEFORE_HIRE: '입사 전 배정',
-  NO_SALARY: '급여 미입력',
+  NO_SALARY: '연봉 미입력',
   CAP_OVER: '협약 인건비 초과',
   CASH_RATIO: '현금 비율 미달',
   CAP_NOT_SET: '협약 인건비 미입력',
@@ -50,7 +50,7 @@ export const EXCLUDE_LABEL: Record<ExcludeReason, string> = {
   ON_LEAVE: '휴직',
   LEAVE_PAY_MISSING: '출산휴가 지급액 없음',
   OUT_OF_PERIOD: '과제 기간 밖',
-  NO_SALARY: '급여 없음',
+  NO_SALARY: '연봉 미입력',
 };
 
 export type ReportResult = { ok: true; report: CostReport } | { ok: false; message: string };

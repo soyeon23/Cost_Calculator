@@ -6,7 +6,7 @@
 import type { Dataset, Project, ProjectPeriod } from '../../domain/types';
 import { endDateOf, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { compareLaborCost } from '../../engine/laborCost';
-import type { CostReport } from '../../engine/report';
+import { missingInputs, missingText, type CostReport } from '../../engine/report';
 import { DEFAULT_PRESET, resolvePreset } from '../../rules';
 
 export type YearState = 'current' | 'before' | 'after' | 'noPeriod';
@@ -32,6 +32,8 @@ export interface ProjectYearRow {
   overText?: string;
   /** 연구수당 계상 한도 */
   allowance: number;
+  /** 그 연차 금액에서 빠진 미입력: '연봉 미입력 1명 제외 · 참여율 미정 2건 제외' */
+  missing?: string;
 }
 
 export interface ProjectTableRow {
@@ -67,7 +69,7 @@ export function agreedDetail(y: ProjectYearRow): string | undefined {
 }
 
 /** 과제의 모든 연차 값 (과제 패널) */
-export function projectYears(d: Pick<Dataset, 'presets'>, r: CostReport, p: Project): ProjectYearRow[] {
+export function projectYears(d: Pick<Dataset, 'presets' | 'assignments'>, r: CostReport, p: Project): ProjectYearRow[] {
   const rate = allowanceRateOf(d, p);
   return [...p.periods]
     .filter((x: ProjectPeriod) => isYmOrDate(x.start) && isYmOrDate(x.end))
@@ -77,6 +79,7 @@ export function projectYears(d: Pick<Dataset, 'presets'>, r: CostReport, p: Proj
       const cash = cells.filter((c) => c.fundType === 'cash').reduce((s, c) => s + c.amount, 0);
       const inKind = cells.filter((c) => c.fundType === 'inKind').reduce((s, c) => s + c.amount, 0);
       const amount = cash + inKind;
+      const missing = missingText(missingInputs(d, r, { projectId: p.id, projectYear: x.year }));
       const c = compareLaborCost(p, x.year, { cash, inKind });
       const cap = c.total;
       const overFunds = [c.over.cash && '현금', c.over.inKind && '현물'].filter(Boolean).join('·');
@@ -93,6 +96,7 @@ export function projectYears(d: Pick<Dataset, 'presets'>, r: CostReport, p: Proj
         overCap: c.over.cash || c.over.inKind || c.over.total,
         ...(overFunds ? { overText: `${overFunds} 초과` } : {}),
         allowance: Math.floor(amount * rate),
+        ...(missing ? { missing } : {}),
       };
     });
 }

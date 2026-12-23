@@ -115,6 +115,26 @@ describe('4대보험·퇴직급여충당금 (D51)', () => {
   });
 });
 
+describe('연봉 미입력 (D52)', () => {
+  it("급여 이력이 없어도 저장, 금액을 넣지 않은 새 이력은 저장하지 않음, 넣으면 '처음부터 적용'", () => {
+    appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryHistory: [] })] }));
+    const history = () => appStore.getState().dataset.persons[0]!.salaryHistory;
+    render(<PersonPanel personId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    expect(screen.getByText('연봉 미입력 · 금액은 계산하지 않고 참여율만 점검')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '+ 연봉 입력' }));
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(history()).toEqual([]);
+    cleanup();
+    render(<PersonPanel personId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ 연봉 입력' }));
+    fireEvent.change(screen.getByLabelText(/기본급$/), { target: { value: '36,000,000' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(history()).toMatchObject([{ openStart: true, components: { baseSalary: 36_000_000, insuranceEmployer: 0 } }]);
+  });
+});
+
 describe('급여 입력 안내 (C13)', () => {
   it("'상여' 칸에 연구수당·연구개발능률성과급 제외 안내", () => {
     appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryByYear: { 2026: salary(40_000_000) } })] }));

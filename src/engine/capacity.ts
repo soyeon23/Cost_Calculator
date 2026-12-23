@@ -8,7 +8,7 @@
  * 2. 여유 = 월 상한 − 그 달 다른 과제의 월 계상률(금액 기준, 외부 과제 포함). 검증(RATE_OVER)과 같은 값을 쓴다.
  * 3. 사용 가능 참여율 = min(여유, 사람별 최대 참여율), 0.01% 단위 내림
  * 4. 금액: 가상 과제와 사람별 가상 배정만 담은 임시 데이터를 기존 엔진(computeCostLines·computeCells)으로 계산.
- *    급여 이력·월 중 계산·반올림·출산전후휴가 지급액이 실제 계상과 같다. 급여 이력이 없는 달은 [급여 없음] 0원.
+ *    급여 이력·월 중 계산·반올림·출산전후휴가 지급액이 실제 계상과 같다. 급여 이력이 없는 달은 [연봉 미입력] 0원.
  * 5. 재원: engine/suggest.ts의 제안(공고일·신규채용 인정 기간·기업 유형)
  *
  * 같은 규칙을 새로 만들지 않는다: 월 판정(cost.ts), 3책5공 개수·상한(validate.ts), 연차 분할(periods.ts)을 그대로 쓴다.
@@ -38,7 +38,7 @@ export const CAPACITY_REASON_LABEL: Record<CapacityReason, string> = {
   limit: '3책5공',
   noHeadroom: '여유 0%',
   lowHeadroom: '여유 부족',
-  noSalary: '급여 없음',
+  noSalary: '연봉 미입력',
 };
 
 export const CAPACITY_REASONS: readonly CapacityReason[] = ['beforeHire', 'afterResign', 'leave', 'limit', 'noHeadroom', 'lowHeadroom', 'noSalary'];

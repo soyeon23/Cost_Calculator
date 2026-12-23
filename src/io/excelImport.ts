@@ -38,7 +38,7 @@ export interface ImportPreview {
   leaves: number;
   externals: number;
   salaryRecords: number;
-  /** 급여 이력이 하나도 없는 인원 (참여율 점검 전용) */
+  /** 급여 이력이 하나도 없는 인원 (연봉 미입력: 금액 없이 참여율만 점검) */
   noSalaryPersons: number;
   /** 급여 행에서 4대보험 또는 퇴직충당금을 비운 인원 (추정하지 않고 빼고 계산, D51) */
   noInsurancePersons: number;

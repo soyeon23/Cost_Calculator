@@ -66,7 +66,7 @@ describe('설정 › 엑셀 불러오기', () => {
     expect(within(preview).getByTestId('preview-persons').textContent).toBe('2명');
     expect(within(preview).getByTestId('preview-projects').textContent).toBe('2개');
     expect(within(preview).getByTestId('preview-assignments').textContent).toBe('3건');
-    expect(within(preview).getByTestId('preview-nosalary').textContent).toBe('1명 (참여율 점검 전용, 인건비 0원)');
+    expect(within(preview).getByTestId('preview-nosalary').textContent).toBe('1명 (금액 계산 안 함, 참여율은 점검)');
     expect(appStore.getState().dataset).toBe(before); // 아직 반영 안 됨
     fireEvent.click(within(preview).getByRole('button', { name: '불러오기' }));
     const msg = vi.mocked(window.confirm).mock.calls[0]![0];
@@ -148,7 +148,7 @@ describe('설정 › 엑셀 불러오기', () => {
   });
 });
 
-describe('계산기: 급여 미입력 = 참여율 점검 전용', () => {
+describe('계산기: 연봉 미입력 (A4, D52)', () => {
   const load = async () => {
     const { importExcel } = await import('../../src/io/excelImport');
     const r = importExcel(XLSX, new Uint8Array(await xlsxFile(rows()).arrayBuffer()));
@@ -157,33 +157,33 @@ describe('계산기: 급여 미입력 = 참여율 점검 전용', () => {
     return r.dataset;
   };
 
-  it('안내 줄, 급여 없음 오류는 사유에서 빠지고 참여율 초과는 그대로', async () => {
+  it('금액 대신 연봉 미입력, 합계에 제외 인원, 참여율 초과 점검은 그대로', async () => {
     const d = await load();
     render(<CalcPage />);
     const two = d.persons.find((p) => p.name === '가상두리')!.id;
     const one = d.persons.find((p) => p.name === '가상하나')!.id;
-    expect(screen.getByTestId('rate-only-note').textContent).toContain('급여 미입력: 참여율 점검 전용 · 1명은 급여가 없어 인건비 0원');
-    // 가상두리: 60 + 50 = 110% (2026-03~2026-05) → 참여율 초과 오류는 그대로, 급여 없음은 사유에 없음
-    expect(screen.getByTestId(`status-${two}`).textContent).toBe('참여율 초과 · 2026-03~2026-05');
-    expect(screen.getByTestId(`status-${two}`).getAttribute('title')).toBe('오류 · 참여율 초과 · 2026-03~2026-05\n급여 미입력 · 참여율 점검 전용');
-    expect(screen.getByTestId(`person-total-${two}`).textContent).toBe('0');
+    // 가상두리: 60 + 50 = 110% (2026-03~2026-05) → 참여율 초과 오류는 그대로, 연봉 미입력도 사유 (D52)
+    expect(screen.getByTestId(`status-${two}`).textContent).toBe('참여율 초과 · 2026-03~2026-05 외 1건');
+    expect(screen.getByTestId(`status-${two}`).getAttribute('title')).toBe('오류 · 참여율 초과 · 2026-03~2026-05\n오류 · 연봉 미입력 · 금액 계산 안 함');
+    expect(screen.getByTestId(`person-total-${two}`).textContent).toBe('연봉 미입력');
+    expect(screen.getByTestId('total-missing').textContent).toBe(' · 연봉 미입력 1명 제외');
     expect(screen.getByTestId(`max-rate-${two}`).textContent).toBe('110%');
-    // 엔진은 그대로: 급여 없음 오류가 있음
+    // 엔진의 연봉 미입력 오류와 같음
     expect(computeReport(d).issues.some((i) => i.code === 'NO_SALARY' && i.personId === two)).toBe(true);
     expect(screen.getByTestId('completeness').textContent).toBe('미완성 · 오류 1명');
     expect(screen.getByTestId(`status-${one}`).textContent).toBe('정상');
   });
 
-  it('참여율 문제가 없으면 상태는 회색 안내, 총액 칸은 확정이 아니라 참여율 점검 전용', async () => {
+  it('참여율 문제가 없어도 연봉 미입력은 확인 필요, 상태로 거르기, 총액은 미완성', async () => {
     const d = await load();
     const two = d.persons.find((p) => p.name === '가상두리')!.id;
     act(() => appStore.getState().deleteAssignment(d.assignments[2]!.id));
     render(<CalcPage />);
-    fireEvent.click(screen.getByRole('button', { name: /^정상 \d+명 더 보기$/ }));
-    expect(screen.getByTestId(`status-${two}`).textContent).toBe('급여 미입력 · 참여율 점검 전용');
-    expect(screen.getByTestId('completeness').textContent).toBe('참여율 점검 전용');
-    expect(screen.getByTestId('check-count').textContent).toBe('0명');
-    fireEvent.click(screen.getByLabelText('가상두리 펼치기'));
-    expect(screen.getByTestId(`hint-${two}`).textContent).toBe('급여가 없어 인건비는 0원이에요. 참여율 규정만 점검했어요. 금액을 보려면 인력 상세에서 급여를 입력하세요.');
+    expect(screen.getByTestId(`status-${two}`).textContent).toBe('연봉 미입력 · 금액 계산 안 함');
+    expect(screen.getByTestId('completeness').textContent).toBe('미완성 · 오류 1명');
+    expect(screen.getByTestId('check-count').textContent).toBe('1명');
+    expect(screen.getByTestId(`hint-${two}`).textContent).toBe('연봉이 비어 있어 인건비를 계산하지 않았어요. 인력 상세에서 연봉을 입력하세요.');
+    fireEvent.click(screen.getByRole('button', { name: '연봉 미입력 1' }));
+    expect(screen.getAllByTestId(/^row-/).map((x) => x.getAttribute('data-testid'))).toEqual([`row-${two}`]);
   });
 });

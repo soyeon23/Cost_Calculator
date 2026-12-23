@@ -12,7 +12,7 @@ import type {
 import { externalParticipationSchema, personSchema } from '../../domain/schema';
 import { isYearMonth } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
-import { ESTIMATED_FIELD_LABEL, estimateNotice } from '../../engine/estimate';
+import { ESTIMATED_FIELD_LABEL, estimateNotice, openSalaryRecord } from '../../engine/estimate';
 import { useApp } from '../../store';
 import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
 import { addMonths, hireYmOf, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
@@ -103,21 +103,9 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
   const addRecord = () => {
     const latest = sortedHistory(p.salaryHistory).filter((r) => isYearMonth(r.effectiveFrom)).at(-1);
     // 적용 시작을 정하지 않은 연봉(openStart) 다음 이력은 이번 달부터를 기본값으로
-    const effectiveFrom = latest ? (latest.openStart && latest.effectiveFrom < thisMonth() ? thisMonth() : addMonths(latest.effectiveFrom, 1)) : (hireYmOf(p) ?? thisMonth());
+    const effectiveFrom = latest ? (latest.openStart && latest.effectiveFrom < thisMonth() ? thisMonth() : addMonths(latest.effectiveFrom, 1)) : '';
     const { openStart: _open, ...latestCopy } = latest ? structuredClone(latest) : ({} as SalaryRecord);
-    const copy: SalaryRecord = latest
-      ? { ...latestCopy, effectiveFrom }
-      : {
-          effectiveFrom,
-          components: {
-            baseSalary: 0,
-            allowances: 0,
-            bonus: 0,
-            insuranceEmployer: 0,
-            severanceReserve: 0,
-            include: { allowances: true, bonus: true, insuranceEmployer: true, severanceReserve: true },
-          },
-        };
+    const copy: SalaryRecord = latest ? { ...latestCopy, effectiveFrom } : openSalaryRecord(0, hireYmOf(p));
     setP({ ...p, salaryHistory: [...p.salaryHistory, copy] });
   };
 
@@ -132,7 +120,6 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
   const save = () => {
     const errs: string[] = [];
     if (p.name.trim() === '') errs.push('이름: 입력 필요');
-    if (p.salaryHistory.length === 0) errs.push('급여 이력: 1건 이상 필요 (없으면 모든 배정이 급여 미입력 오류)');
     errs.push(...unreadableDates([['입사일', p.hireDate], ['퇴사일', p.resignDate]]));
     const { hireDate, resignDate, hireDateEstimated, ...rest } = p;
     const hire = hireDate?.trim() ? normalizeDateInput(hireDate, 'start') : '';
@@ -144,9 +131,10 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
       ...(hire ? { hireDate: hire } : {}),
       ...(hire && hireDateEstimated ? { hireDateEstimated: true } : {}),
       ...(resign ? { resignDate: resign } : {}),
-      salaryHistory: sortedHistory(p.salaryHistory).map(({ estimated, ...r }) =>
-        estimated && estimated.length > 0 ? { ...r, estimated } : r,
-      ),
+      // 추가만 하고 금액을 넣지 않은 '처음부터 적용' 이력은 저장하지 않음 (연봉 0원이 아니라 연봉 미입력)
+      salaryHistory: sortedHistory(p.salaryHistory)
+        .filter((r) => !(r.openStart && annualTotal(r.components) === 0))
+        .map(({ estimated, ...r }) => (estimated && estimated.length > 0 ? { ...r, estimated } : r)),
     };
     const result = personSchema.safeParse(candidate);
     if (!result.success) errs.push(...zodMessages(result.error, FIELD_LABELS));
@@ -280,7 +268,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
               {showAmounts ? '금액 숨기기' : '금액 표시'}
             </button>
             <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={addRecord}>
-              + 급여 변경
+              {p.salaryHistory.length === 0 ? '+ 연봉 입력' : '+ 급여 변경'}
             </button>
           </div>
         }
@@ -294,7 +282,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
             {notice.replace(' — 인력 상세에서 확인', '')} · 아래 '추가 설정'에서 값을 확인하세요 (기본급을 고쳐도 다시 추정하지 않음)
           </p>
         )}
-        {p.salaryHistory.length === 0 && <p className="text-sm text-red-700">급여 이력 없음</p>}
+        {p.salaryHistory.length === 0 && <p className="text-sm text-red-700">연봉 미입력 · 금액은 계산하지 않고 참여율만 점검</p>}
         {p.salaryHistory.map((r, i) => {
           const s = r.components;
           return (

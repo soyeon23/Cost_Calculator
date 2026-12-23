@@ -1,7 +1,7 @@
 /** 과제별 표 (C10) + 연구수당 계상 한도 (B3) */
 import { describe, expect, it } from 'vitest';
 import { datasetSchema } from '../../src/domain/schema';
-import { computeReport } from '../../src/engine/report';
+import { computeReport, missingInputs } from '../../src/engine/report';
 import { parseBackupJson } from '../../src/io/backup';
 import { DEFAULT_PRESET } from '../../src/rules';
 import { agreedDetail, agreedText, projectTable, projectYears } from '../../src/ui/cards/projectTable';
@@ -48,6 +48,17 @@ describe('연차별 값', () => {
     const only = at({ cash: 30_000_000 });
     expect([only.overCap, only.cap, only.overText, agreedText(only)]).toEqual([false, undefined, undefined, '현금 30,000,000']);
     expect(agreedText(at({}))).toBeUndefined();
+  });
+  it('연차별 미입력: 연봉 미입력 인원 수(0% 배정 제외)·참여율 미정 건수 (A4)', () => {
+    const base = (rate: number | null, personId: string, id: string) => assignment({ id, personId, projectId: 'p1', start: '2027-01', end: '2027-12', rate });
+    const d2 = dataset({
+      ...d,
+      persons: [...d.persons, person({ id: 'n1', salaryHistory: [] }), person({ id: 'n2', salaryHistory: [] })],
+      assignments: [...d.assignments, base(20, 'n1', 'q1'), base(0, 'n2', 'q2'), base(null, 'a', 'q3')],
+    });
+    const r2 = computeReport(d2);
+    expect(projectYears(d2, r2, d2.projects[0]!).map((y) => y.missing)).toEqual([undefined, '연봉 미입력 1명 제외 · 참여율 미정 1건 제외']);
+    expect(missingInputs(d2, r2)).toEqual({ noSalaryPersons: 1, undecidedAssignments: 1 });
   });
   it('연구수당 비율은 프리셋 값', () => {
     expect(DEFAULT_PRESET.researchAllowanceRate).toBe(0.2);

@@ -337,7 +337,7 @@ function validateAssignment(a: Assignment, person: Person, project: Project): Is
     issues.push({
       level: 'error',
       code: 'NO_SALARY',
-      message: `${tag} 적용할 급여 없음 ${noSalary.length}개월 (${noSalary[0]}부터, 계상 제외)`,
+      message: `${tag} 연봉 미입력 ${noSalary.length}개월 (${noSalary[0]}부터, 계상 제외)`,
       month: noSalary[0],
       ...base,
     });
