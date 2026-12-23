@@ -15,7 +15,7 @@ import { RevealAllButton } from '../components/Secret';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
 import { computeRemaining, remainingScope, scopeAmounts, scopeOptions } from '../../engine/yearView';
 import { employmentOf, employmentReason, employmentText, statusScope, type Employment, type EmploymentStatus } from './employment';
-import { fmtRange, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize } from './model';
+import { fmtRange, hasNoSalary, isIdle, isUnassigned, personStatus, rateSummary, reasonRank, summarize } from './model';
 import { COLS, PersonRow } from './PersonRow';
 
 type Mode = 'all' | 'check';
@@ -109,6 +109,8 @@ export function CalcPage() {
   const collapseNormals = !filtering && sortKey === 'problem' && !showAllNormal && normals.length > 1;
   const counts = employmentCounts(items.map((x) => x.employment.status));
   const noSalaryCount = items.filter((x) => hasNoSalary(x.person)).length;
+  /** 배정이 있어 금액이 빠지는 사람이 있을 때만 주황 */
+  const noSalaryDue = items.some((x) => hasNoSalary(x.person) && !isUnassigned(dataset, x.person.id));
   const visibleNormal = new Set(normals.filter((x, i) => i === 0 || pinned.has(x.row.person.id)).map((x) => x.row.person.id));
   const shown = sorted.filter((x) => x.status.level || x.idle || !collapseNormals || visibleNormal.has(x.row.person.id));
   const hiddenNormals = normals.length - normals.filter((x) => visibleNormal.has(x.row.person.id)).length;
@@ -263,7 +265,7 @@ export function CalcPage() {
                   type="button"
                   aria-pressed={statusFilter === NO_SALARY_FILTER}
                   title="연봉이 비어 있어 금액을 계산하지 않는 인원 (다른 상태와 겹침)"
-                  className={cx('rounded px-1.5 py-0.5', statusFilter === NO_SALARY_FILTER ? 'bg-brand-100 font-semibold text-brand-800' : 'text-orange-700 hover:bg-sage-100')}
+                  className={cx('rounded px-1.5 py-0.5', statusFilter === NO_SALARY_FILTER ? 'bg-brand-100 font-semibold text-brand-800' : noSalaryDue ? 'text-orange-700 hover:bg-sage-100' : 'text-slate-500 hover:bg-sage-100')}
                   onClick={() => setStatusFilter(statusFilter === NO_SALARY_FILTER ? undefined : NO_SALARY_FILTER)}
                 >
                   연봉 미입력 {noSalaryCount}

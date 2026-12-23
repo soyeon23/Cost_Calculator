@@ -239,21 +239,6 @@ function newRow(d: Data, project: Project, person: Person, year: number, span: S
   };
 }
 
-/** 엑셀 불러오기: 참여할 수 있는 연차마다 미정 배정을 만든다. 이미 배정이 있는 사람은 건너뜀 */
-export function addPeople(d: Data, projectId: string, personIds: readonly string[], newId: () => string): Assignment[] {
-  const project = d.projects.find((p) => p.id === projectId);
-  if (!project) return d.assignments;
-  const added = personIds.flatMap((id) => {
-    const person = d.persons.find((p) => p.id === id);
-    if (!person || d.assignments.some((a) => ofPair(a, id, projectId))) return [];
-    return periodsOf(project).flatMap((x) => {
-      const span = autoPeriod(project, person, x.year);
-      return span ? [newRow(d, project, person, x.year, span, newId())] : [];
-    });
-  });
-  return added.length > 0 ? [...d.assignments, ...added] : d.assignments;
-}
-
 /**
  * 자동 기간 배정(autoYear)을 지금 과제 연차·재직 기간에 다시 맞춘다. 직접 정한 기간은 그대로.
  * - 없어진 연차의 자동 배정은 지운다 (화면이 먼저 yearRatesLost로 알림)

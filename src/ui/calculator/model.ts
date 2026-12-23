@@ -38,7 +38,7 @@ export const hireYmOf = (p: Pick<Person, 'hireDate'>): YearMonth | undefined => 
   return ym && isYearMonth(ym) ? ym : undefined;
 };
 
-/** 연구원 추가 창·조직 인원 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
+/** 연구원 추가 창·인원·참여율 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
 export function createQuickPerson(
   id: string,
   input: { name: string; position?: string; annual?: number; hireDate?: string; resignDate?: string },

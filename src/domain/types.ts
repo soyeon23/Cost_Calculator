@@ -41,7 +41,7 @@ export interface SalaryRecord {
   /** 자동 추정값으로 들어간 항목 (사용자가 직접 고치면 빠짐). ESTIMATED_INPUT(info) 대상 */
   estimated?: EstimatedField[];
   /**
-   * 적용 시작을 정하지 않은 연봉 (조직 인원 표에서 넣은 값, D50). effectiveFrom 이전 달에도 앞선 이력이 없으면 이 연봉을 쓴다.
+   * 적용 시작을 정하지 않은 연봉 (인원·참여율 표에서 넣은 값, D50). effectiveFrom 이전 달에도 앞선 이력이 없으면 이 연봉을 쓴다.
    * 언제부터의 급여인지 모르므로 급여 갱신 누락(SALARY_STALE)은 판정하지 않는다. 사람마다 1건까지
    */
   openStart?: true;

@@ -18,7 +18,7 @@ import type {
 import { readDate, readMonth, type ReadDate } from '../domain/dateInput';
 import { endDateOf, startDateOf } from '../domain/yearMonth';
 import { openSalaryRecord } from '../engine/estimate';
-import { addPeople, setYearRate } from '../engine/yearRates';
+import { setYearRate } from '../engine/yearRates';
 import { DEFAULT_PRESET } from '../rules';
 import { parseBackupValue } from './backup';
 import spec from './importTemplate.json';
@@ -51,7 +51,7 @@ export type ImportResult = { ok: true; dataset: Dataset; companyProvided: boolea
 export interface ColumnSpec {
   key: string;
   header: string;
-  type: 'text' | 'ym' | 'period' | 'hireDate' | 'resignDate' | 'won' | 'percent' | 'int' | 'yn' | 'enum';
+  type: 'text' | 'ym' | 'period' | 'hireDate' | 'resignDate' | 'won' | 'percent' | 'rate' | 'int' | 'yn' | 'enum';
   required?: boolean;
   /** 과제 시트: 같은 과제번호의 첫 행에서만 필수 (다음 행은 비우면 첫 행 값) */
   requiredOnFirst?: boolean;
@@ -190,6 +190,8 @@ function parseCell(X: XLSXModule, col: ColumnSpec, c: Cell): Parsed<unknown> {
       return parseWon(cell);
     case 'percent':
       return parsePercent(cell);
+    case 'rate': // 배정의 참여율: 숫자 또는 '미정'·'?' (인원·참여율 표와 같음, D61)
+      return ['미정', '?'].includes(text(cell)) ? { ok: true, value: null } : parsePercent(cell);
     case 'int': {
       const n = parseNumber(cell);
       return n !== undefined && Number.isInteger(n) && n >= 1 ? { ok: true, value: n } : { ok: false, reason: `1 이상의 정수 ('${text(cell)}')` };
@@ -218,14 +220,14 @@ const normHeader = (s: string) => s.replace(/\*/g, '').replace(/\s+/g, '').trim(
 
 const YEAR_RATE_RE = /^(\d+)차참여율$/;
 
-/** 배정 시트: 양식보다 많은 '6차 참여율' 같은 열. 참여율인데 읽을 수 없는 머리글은 오류(빈칸 = 미정으로 잘못 읽지 않도록) */
+/** 배정 시트: 양식보다 많은 '6차 참여율' 같은 열. 참여율인데 읽을 수 없는 머리글은 오류(빈칸 = 미참여로 잘못 읽지 않도록) */
 function moreYearColumns(spec: SheetSpec, headers: string[], errors: ImportError[]): (ColumnSpec & { example: string })[] {
   const known = new Set(spec.columns.map((c) => normHeader(c.header)));
   return headers
     .filter((h) => !known.has(h) && h.includes('참여율'))
     .flatMap((h) => {
       const year = Number(YEAR_RATE_RE.exec(h)?.[1] ?? 0);
-      if (year >= 1) return [{ key: `rate${year}`, header: h, type: 'percent' as const, note: '', example: '' }];
+      if (year >= 1) return [{ key: `rate${year}`, header: h, type: 'rate' as const, note: '', example: '' }];
       errors.push({ sheet: spec.name, row: 1, col: h, reason: "읽을 수 없는 참여율 열 ('1차 참여율'처럼 쓰세요)" });
       return [];
     });
@@ -351,7 +353,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       position: str(v.position),
       ...(hireDate ? { hireDate } : {}),
       ...(resignDate ? { resignDate } : {}),
-      // 연봉만 아는 사람: 적용 시작을 정하지 않은 이력 1건 (조직 인원 표와 같음, D50·D54)
+      // 연봉만 아는 사람: 적용 시작을 정하지 않은 이력 1건 (인원·참여율 표와 같음, D50)
       salaryHistory: v.annual === undefined ? [] : [openSalaryRecord(v.annual as number, hireDate ? hireDate.slice(0, 7) : undefined)],
       leaves: [],
     });
@@ -479,8 +481,8 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   }
 
   // 배정
-  // - 연차별 참여율: 참여할 수 있는 연차마다 한 줄, 빈칸 = 미정 (과제 패널의 인원 불러오기 + 참여율 칸과 같은 함수, D53)
-  // - 참여율 + 시작월 + 종료월: 기간을 직접 정한 배정 한 줄 (이전 양식과 같음)
+  // - 연차별 참여율: 넣은 연차마다 한 줄, 빈칸 = 미참여, '미정'·'?' = 참여율 미정 (인원·참여율 표의 칸과 같은 함수, D61)
+  // - 참여율 + 시작월 + 종료월: 기간을 직접 정한 배정 한 줄 (이전 양식과 같음, 참여율 빈칸 = 미정)
   const assignments: Assignment[] = [];
   const newId = () => `a${++assignmentSeq}`;
   let assignmentSeq = 0;
@@ -510,11 +512,12 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
     if (!direct) {
       const unknown = typedYears.filter((y) => !project.periods.some((x) => x.year === y));
       for (const y of unknown) errors.push({ sheet: '배정', row, col: `${y}차 참여율`, reason: `과제에 없는 연차 (${project.code}: ${project.periods.map((x) => `${x.year}차`).join('·') || '연차 없음'})` });
+      if (typedYears.length === 0) errors.push({ sheet: '배정', row, col: '1차 참여율', reason: "참여율이 모두 비어 있음 · 참여하는 연차에 숫자를, 모르면 '미정'을 입력 (빈칸 = 그 연차 미참여)" });
+      const readable = typedYears.filter((y) => v[`rate${y}`] !== undefined); // 읽지 못한 칸은 이미 보고됨
       if (unknown.length > 0 || v.fundSource === undefined) continue; // 재원 빈칸은 이미 보고됨
-      let own = addPeople({ persons, projects, company, assignments: [] }, project.id, [person.id], newId);
-      for (const year of typedYears)
-        own = setYearRate({ persons, projects, company, assignments: own }, { personId: person.id, projectId: project.id, year, rate: v[`rate${year}`] as number, newId }) ?? own;
-      if (own.length === 0) errors.push({ sheet: '배정', row, col: '이름', reason: '재직 기간이 과제 기간과 겹치지 않음 (입사일·퇴사일 확인)' });
+      let own: Assignment[] = [];
+      for (const year of readable.sort((a, b) => a - b))
+        own = setYearRate({ persons, projects, company, assignments: own }, { personId: person.id, projectId: project.id, year, rate: v[`rate${year}`] as number | null, newId }) ?? own;
       assignments.push(...own.map((a) => ({ ...a, role: v.role as Assignment['role'], fundSource: v.fundSource as Assignment['fundSource'] })));
       continue;
     }

@@ -13,6 +13,7 @@ import { createQuickPerson, thisMonth } from '../calculator/model';
 import { fullRange } from '../calculator/tags';
 import { employmentOf, employmentReason, statusScope, UNDECIDED_RATE_TAG } from '../cards/employment';
 import { fmtRange } from '../cards/model';
+import { isUnassigned } from '../cards/model';
 import { RemainingAmount, RemainingRate } from '../cards/PersonRow';
 import { StartGuide } from '../cards/StartGuide';
 import { HintTag } from '../components/HintTag';
@@ -247,7 +248,7 @@ export function RateSheetPage() {
                         <RemainingRate value={left} />
                       </td>
                       <td className={cx(TD, 'text-right')} data-testid={`left-amount-${p.id}`}>
-                        <RemainingAmount name={p.name} value={left} />
+                        <RemainingAmount name={p.name} value={left} muted={isUnassigned(d, p.id)} />
                       </td>
                     </>
                   )}

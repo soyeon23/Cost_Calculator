@@ -278,7 +278,12 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
             {notice.replace(' — 인력 상세에서 확인', '')} · 아래 '추가 설정'에서 값을 확인하세요 (기본급을 고쳐도 다시 추정하지 않음)
           </p>
         )}
-        {p.salaryHistory.length === 0 && <p className="text-sm text-red-700">연봉 미입력 · 금액은 계산하지 않고 참여율만 점검</p>}
+        {p.salaryHistory.length === 0 &&
+          (assignments.some((a) => a.personId === p.id) ? (
+            <p className="text-sm text-red-700">연봉 미입력 · 금액은 계산하지 않고 참여율만 점검</p>
+          ) : (
+            <p className="text-sm text-slate-500">연봉 미입력(참고) · 과제 배정이 없어 계산할 금액이 없음</p>
+          ))}
         {p.salaryHistory.map((r, i) => {
           const s = r.components;
           return (

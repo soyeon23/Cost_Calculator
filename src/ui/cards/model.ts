@@ -131,6 +131,9 @@ export interface PersonStatus {
 /** 연봉 미입력: 급여 이력이 하나도 없는 인원. 금액은 계산하지 않고 '확인 필요'로 세며, 참여율·과제 수 점검은 그대로 (D52) */
 export const hasNoSalary = (p: Person) => p.salaryHistory.length === 0;
 
+/** 내부 과제 배정이 없는 인원: 계산할 금액이 없으므로 연봉 미입력은 문제가 아니라 참고(회색) */
+export const isUnassigned = (d: Pick<Dataset, 'assignments'>, personId: string) => !d.assignments.some((a) => a.personId === personId);
+
 /** 사람의 오류·경고(엔진 결과)를 사유 문장으로. 오류 > 경고, 같은 수준 안에서는 ORDER 순 */
 export function personStatus(d: Dataset, r: CostReport, person: Person, s: RateSummary): PersonStatus {
   const issues = r.issues.filter((i) => i.personId === person.id && i.level !== 'info');
@@ -139,6 +142,8 @@ export function personStatus(d: Dataset, r: CostReport, person: Person, s: RateS
     levelOf(a) === levelOf(b) ? reasonRank(a) - reasonRank(b) : levelOf(a) === 'error' ? -1 : 1,
   );
   const reasons = codes.map((code) => reasonFor(d, r, person, s, code, levelOf(code), issues));
+  if (reasons.length === 0 && hasNoSalary(person) && isUnassigned(d, person.id))
+    return { text: '배정 없음 · 연봉 미입력(참고)', title: '과제 배정이 없어 계산할 금액이 없음 · 배정하면 연봉이 필요함', reasons };
   if (reasons.length === 0) return { text: '정상', title: '오류·경고 없음', reasons };
   return {
     level: reasons[0]!.level,

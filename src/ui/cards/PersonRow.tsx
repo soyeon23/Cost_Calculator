@@ -16,7 +16,7 @@ import { navStore, type AssignRequest } from '../nav';
 import { rateLabel } from '../sheet/model';
 import { cx, fmtNum } from '../util';
 import { UNDECIDED_RATE_TAG, type Employment } from './employment';
-import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, limitHint, unitPriceText, type PersonStatus, type RateSummary } from './model';
+import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, isUnassigned, limitHint, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(130px,180px)_minmax(110px,1fr)_56px_136px_144px_minmax(180px,270px)] items-center gap-x-4';
@@ -55,6 +55,7 @@ export function PersonRow(props: {
   // '참여 중'은 이름표 없음. 참여율이 미정이면 [참여율 미정]
   const employmentTag = props.employment.status !== '참여 중' ? props.employment.status : props.employment.undecided ? UNDECIDED_RATE_TAG : undefined;
   const amount = props.view?.amounts.byPerson.get(p.id)?.total ?? 0;
+  const unassigned = isUnassigned(props.dataset, p.id);
 
   return (
     <div
@@ -96,10 +97,10 @@ export function PersonRow(props: {
           {bpToPct(s.maxBp)}
         </span>
         <span className="num text-right font-semibold" data-testid={`person-total-${p.id}`}>
-          {hasNoSalary(p) && amount === 0 ? <NoAmount /> : <Secret kind="amount" text={fmtNum(amount)} label={`${p.name} 인건비`} />}
+          {hasNoSalary(p) && amount === 0 ? <NoAmount muted={unassigned} /> : <Secret kind="amount" text={fmtNum(amount)} label={`${p.name} 인건비`} />}
         </span>
         <span className="text-right leading-tight" data-testid={`remaining-${p.id}`}>
-          <RemainingCell name={p.name} value={props.view?.remaining.get(p.id)} />
+          <RemainingCell name={p.name} value={props.view?.remaining.get(p.id)} muted={unassigned} />
         </span>
         <span className={cx('flex min-w-0 items-center gap-2 text-[13px]', TEXT[tone])} title={status.title} data-testid={`status-${p.id}`}>
           <span className={cx('h-2 w-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
@@ -112,7 +113,7 @@ export function PersonRow(props: {
 }
 
 /** 잔여 참여율 + 추가 가능 금액 (A6). 달마다 다르면 가장 빠듯한 달의 잔여율, 금액은 월별 합 */
-const RemainingCell = ({ name, value: v }: { name: string; value: Remaining | undefined }) =>
+const RemainingCell = ({ name, value: v, muted }: { name: string; value: Remaining | undefined; muted: boolean }) =>
   !v || v.months === 0 ? (
     <NoMonths />
   ) : (
@@ -121,7 +122,7 @@ const RemainingCell = ({ name, value: v }: { name: string; value: Remaining | un
         <RemainingRate value={v} tagless />
       </span>
       <span className="block text-[13px]">
-        <RemainingAmount name={name} value={v} />
+        <RemainingAmount name={name} value={v} muted={muted} />
       </span>
       <LimitTag value={v} />
     </>
@@ -161,12 +162,12 @@ export function RemainingRate({ value: v, tagless }: { value: Remaining | undefi
   );
 }
 
-/** 추가 가능 금액 + '미정 포함' */
-export function RemainingAmount({ name, value: v }: { name: string; value: Remaining | undefined }) {
+/** 추가 가능 금액 + '미정 포함'. muted: 배정이 없는 사람의 '연봉 미입력'은 회색 참고 */
+export function RemainingAmount({ name, value: v, muted }: { name: string; value: Remaining | undefined; muted?: boolean }) {
   if (!v || v.months === 0) return <NoMonths />;
   return (
     <span title={remainingNotes(v)}>
-      <span className={cx('num block', v.limit ? 'text-slate-400' : 'text-slate-600')}>{v.amount === undefined ? <NoAmount /> : <Secret kind="amount" text={fmtNum(v.amount)} label={`${name} 추가 가능 금액`} />}</span>
+      <span className={cx('num block', v.limit ? 'text-slate-400' : 'text-slate-600')}>{v.amount === undefined ? <NoAmount muted={muted} /> : <Secret kind="amount" text={fmtNum(v.amount)} label={`${name} 추가 가능 금액`} />}</span>
       {v.undecided && <span className="block text-[13px] text-slate-500">미정 포함</span>}
     </span>
   );
@@ -178,8 +179,8 @@ export const YearAmountText = ({ y, label }: { y: YearAmount; label: string }) =
   y.state === 'amount' ? <Secret kind="amount" text={fmtNum(y.amount)} label={`${label} ${y.year}차 금액`} /> : <>{YEAR_STATE[y.state]}</>;
 
 /** 연봉이 없어 금액을 계산하지 않음 (0원과 구분) */
-export const NoAmount = () => (
-  <span className="text-[13px] font-normal text-orange-700" title="연봉이 비어 있어 금액을 계산하지 않음">
+export const NoAmount = ({ muted }: { muted?: boolean }) => (
+  <span className={cx('text-[13px] font-normal', muted ? 'text-slate-500' : 'text-orange-700')} title={muted ? '참고: 과제 배정이 없어 계산할 금액이 없음' : '연봉이 비어 있어 금액을 계산하지 않음'}>
     연봉 미입력
   </span>
 );
@@ -207,7 +208,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
       <div className="col-span-5 col-start-2 space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[13px]">
           <p className={first ? (first.level === 'error' ? 'text-red-700' : 'text-orange-700') : 'text-slate-500'} data-testid={`hint-${p.id}`}>
-            {first ? first.hint : '오류·경고 없음'}
+            {first ? first.hint : hasNoSalary(p) && assigned.length === 0 ? '과제 배정이 없어 계산할 금액이 없음 · 연봉 미입력(참고)' : '오류·경고 없음'}
           </p>
           <span className="flex shrink-0 gap-3">
             {d.projects.length > 0 && (

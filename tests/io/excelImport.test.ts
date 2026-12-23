@@ -3,8 +3,10 @@
  */
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
+import type { Assignment } from '../../src/domain/types';
 import { openSalaryRecord } from '../../src/engine/estimate';
 import { computeReport } from '../../src/engine/report';
+import { setYearRate } from '../../src/engine/yearRates';
 import { IMPORT_TEMPLATE, importExcel, type ImportError } from '../../src/io/excelImport';
 import { fromV3 } from './v3Rows';
 import templateB64 from '../../public/templates/import-template.xlsx?inline';
@@ -281,7 +283,7 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
   });
 });
 
-describe('새 흐름: 조직 인원(연봉) · 연차별 참여율 (D57)', () => {
+describe('인력(연봉) · 연차별 참여율 (D57·D61)', () => {
   const code = 'RS-0000-00000301';
   /** 새 양식의 열 순서 그대로 */
   const next = (people: unknown[][], assigns: unknown[][], salaryRows: unknown[][] = []) =>
@@ -298,27 +300,40 @@ describe('새 흐름: 조직 인원(연봉) · 연차별 참여율 (D57)', () =>
   };
   const bad = (r: ReturnType<typeof next>) => (r.ok ? [] : r.errors);
 
-  it('이름만 필수. 연봉 48,000,000 · 3차 51% → 2027년 24,480,000, 1·2차는 미정. 0 = 불참', () => {
-    const r = ok(next([['가상A', null, null, '48,000,000', null], ['가상B']], [['가상A', code, null, null, 51, null, null, '책임', '현물'], ['가상B', code, 0, 30, null, null, null, null, '현금-신규채용']]));
+  it("이름만 필수. 연봉 48,000,000 · 3차 51% → 2027년 24,480,000. 빈칸 = 미참여, '미정'·'?' = 미정, 0 = 불참", () => {
+    const r = ok(next([['가상A', null, null, '48,000,000', null], ['가상B']], [['가상A', code, '미정', '?', 51, null, null, '책임', '현물'], ['가상B', code, 0, 30, null, null, null, null, '현금-신규채용']]));
     expect(r.dataset.persons[0]).not.toHaveProperty('hireDate');
     expect(r.dataset.persons[0]!.salaryHistory).toEqual([openSalaryRecord(48_000_000)]);
-    expect(r.preview).toMatchObject({ persons: 2, assignments: 6, noSalaryPersons: 1, noInsurancePersons: 0 });
+    expect(r.preview).toMatchObject({ persons: 2, assignments: 5, noSalaryPersons: 1, noInsurancePersons: 0 });
     expect(r.dataset.assignments.map((a) => [a.id, a.personId, a.autoYear, a.start, a.end, a.rate, a.role, a.fundSource])).toEqual([
       ['a1', 'p1', 1, '2025-04', '2025-12', null, 'PI', 'inKind'],
       ['a2', 'p1', 2, '2026-01', '2026-12', null, 'PI', 'inKind'],
       ['a3', 'p1', 3, '2027-01', '2027-12', 51, 'PI', 'inKind'],
       ['a4', 'p2', 1, '2025-04', '2025-12', 0, 'member', 'cashNewHire'],
       ['a5', 'p2', 2, '2026-01', '2026-12', 30, 'member', 'cashNewHire'],
-      ['a6', 'p2', 3, '2027-01', '2027-12', null, 'member', 'cashNewHire'],
     ]);
     const rep = computeReport(r.dataset);
     expect(rep.persons.find((p) => p.personId === 'p1')!.total.total).toBe(24_480_000);
     expect(rep.undecided.filter((u) => u.personId === 'p1').length).toBe(21);
   });
 
-  it('참여 기간은 입사일·퇴사일에 맞춤, 참여율을 모두 비워도 됨', () => {
-    const r = ok(next([['가상A', null, '2026-03-16', null, '2027-06']], [['가상A', code, null, null, null, null, null, null, '현물']]));
+  it('참여 기간은 입사일·퇴사일에 맞춤, 참여율이 모두 빈 행은 오류', () => {
+    const people = [['가상A', null, '2026-03-16', null, '2027-06']];
+    const r = ok(next(people, [['가상A', code, null, '미정', '미정', null, null, null, '현물']]));
     expect(r.dataset.assignments.map((a) => [a.autoYear, a.start, a.end, a.rate])).toEqual([[2, '2026-03-16', '2026-12', null], [3, '2027-01', '2027-06', null]]);
+    expect(bad(next(people, [['가상A', code, null, null, null, null, null, null, '현물']]))).toEqual([
+      { sheet: '배정', row: 3, col: '1차 참여율', reason: "참여율이 모두 비어 있음 · 참여하는 연차에 숫자를, 모르면 '미정'을 입력 (빈칸 = 그 연차 미참여)" },
+    ]);
+  });
+
+  it('같은 값이면 인원·참여율 표의 칸과 완전히 같은 배정 (자르기·미정·불참·재직 기간 밖 포함)', () => {
+    const r = ok(next([['가상A', null, '2026-03-16', null, '2026-11-20']], [['가상A', code, 10, '미정', 0, null, null, '참여', '현물']]));
+    const d = r.dataset;
+    let n = 0;
+    let own: Assignment[] = [];
+    for (const [year, rate] of [[1, 10], [2, null], [3, 0]] as const)
+      own = setYearRate({ ...d, assignments: own }, { personId: d.persons[0]!.id, projectId: d.projects[0]!.id, year, rate, newId: () => `a${++n}` })!;
+    expect(d.assignments).toEqual(own);
   });
 
   it('연차 중간 변경은 참여율·시작월·종료월로 여러 행, 참여율 빈칸 = 미정', () => {
@@ -327,23 +342,21 @@ describe('새 흐름: 조직 인원(연봉) · 연차별 참여율 (D57)', () =>
     expect(r.dataset.assignments.map((a) => [a.start, a.end, a.rate, a.autoYear])).toEqual([['2026-01', '2026-06', 30, undefined], ['2026-07', '2026-12', null, undefined]]);
   });
 
-  it('오류: 두 방식을 섞음, 같은 사람·과제가 두 행, 과제에 없는 연차, 재직 기간이 겹치지 않음', () => {
+  it('오류: 두 방식을 섞음, 같은 사람·과제가 두 행, 과제에 없는 연차', () => {
     const fund = '현물';
-    const people = [['가상A'], ['가상B'], ['가상C', null, '2028-01']];
+    const people = [['가상A'], ['가상B']];
     const r = next(people, [
       ['가상A', code, 50, null, null, null, null, null, fund, 30, '2026-01', '2026-06'],
       ['가상B', code, 50, null, null, null, null, null, fund],
       ['가상B', code, null, 20, null, null, null, null, fund],
       ['가상B', code, null, null, null, null, null, null, fund, 10, '2026-01', '2026-02'],
       ['가상A', code, null, null, null, 40, null, null, fund],
-      ['가상C', code, null, null, null, null, null, null, fund],
     ]);
     expect(bad(r).map((e) => [e.row, e.col, e.reason])).toEqual([
       [3, '참여율', '연차별 참여율과 참여율·시작월·종료월은 한 행에 함께 쓸 수 없음 (한쪽만 입력)'],
       [5, '이름', '같은 사람·과제의 행이 이미 있음 (4행) · 연차별 참여율은 사람·과제마다 한 행'],
       [6, '이름', '같은 사람·과제의 행이 이미 있음 (4행) · 연차별 참여율은 사람·과제마다 한 행'],
       [7, '4차 참여율', `과제에 없는 연차 (${code}: 1차·2차·3차)`],
-      [8, '이름', '재직 기간이 과제 기간과 겹치지 않음 (입사일·퇴사일 확인)'],
     ]);
   });
 

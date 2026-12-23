@@ -121,7 +121,8 @@ describe('연봉 미입력 (D52)', () => {
     const history = () => appStore.getState().dataset.persons[0]!.salaryHistory;
     render(<PersonPanel personId="p1" />);
     fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
-    expect(screen.getByText('연봉 미입력 · 금액은 계산하지 않고 참여율만 점검')).toBeTruthy();
+    // 배정이 없으면 계산할 금액이 없으므로 빨간색이 아니라 회색 참고 (D61)
+    expect(screen.getByText('연봉 미입력(참고) · 과제 배정이 없어 계산할 금액이 없음').className).toContain('text-slate-500');
     fireEvent.click(screen.getByRole('button', { name: '+ 연봉 입력' }));
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(history()).toEqual([]);

@@ -196,4 +196,19 @@ describe('계산기: 연봉 미입력 (A4, D52)', () => {
     fireEvent.click(screen.getByRole('button', { name: '연봉 미입력 1' }));
     expect(screen.getAllByTestId(/^row-/).map((x) => x.getAttribute('data-testid'))).toEqual([`row-${two}`]);
   });
+
+  it('배정이 없는 사람의 연봉 미입력은 회색 참고: 확인 필요에 세지 않고, 상태로는 찾을 수 있음 (D61)', async () => {
+    const d = await load();
+    const two = d.persons.find((p) => p.name === '가상두리')!.id;
+    act(() => appStore.getState().replaceDataset({ ...d, assignments: d.assignments.filter((a) => a.personId !== two), externalParticipations: d.externalParticipations.filter((x) => x.personId !== two) }));
+    render(<CalcPage />);
+    expect(screen.getByTestId('check-count').textContent).toBe('0명');
+    const chip = screen.getByRole('button', { name: '연봉 미입력 1' });
+    expect(chip.className).toContain('text-slate-500');
+    fireEvent.click(chip);
+    expect(screen.getByTestId(`status-${two}`).textContent).toBe('배정 없음 · 연봉 미입력(참고)');
+    const amount = within(screen.getByTestId(`person-total-${two}`)).getByText('연봉 미입력');
+    expect(amount.className).toContain('text-slate-500');
+    expect(screen.queryByText('오류·경고 없음')).toBeNull();
+  });
 });
