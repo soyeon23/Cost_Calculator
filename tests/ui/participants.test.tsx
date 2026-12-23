@@ -66,7 +66,11 @@ describe('참여 인원', () => {
     expect(within(screen.getByTestId('participant-b')).getByText('입사일 확인 필요')).toBeTruthy();
     blurWith('가상B 연봉', '36000000');
     expect(note('b', 3)).toBe('3,600,000');
+    // 칸을 벗어나면 다시 가림, 눈 버튼으로 그 칸만 보기 (D60)
+    expect((screen.getByLabelText('가상B 연봉 가림') as HTMLInputElement).value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: '가상B 연봉 보기' }));
     expect((screen.getByLabelText('가상B 연봉') as HTMLInputElement).value).toBe('36,000,000');
+    expect(screen.getByLabelText('가상A 연봉 가림')).toBeTruthy();
   });
 
   it('비우면 미정, 잘못된 값은 저장하지 않음', () => {

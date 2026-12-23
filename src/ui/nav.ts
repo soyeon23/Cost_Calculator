@@ -35,9 +35,11 @@ interface NavState {
   /** 목표 금액 역산 도우미 창 (B2) */
   goalSeek?: GoalSeekRequest;
   openGoalSeek(req: GoalSeekRequest | undefined): void;
-  /** 설정 '급여 표시': 인력 패널 급여를 처음부터 표시. 저장하지 않음 (새로고침하면 다시 가림) */
-  showSalary: boolean;
-  setShowSalary(on: boolean): void;
+  /** '연봉 모두 보기 / 가리기' (D60). 저장하지 않음 (새로고침하면 다시 가림) */
+  showSecrets: boolean;
+  /** 모두 보기·가리기를 누를 때마다 늘어남: 그 전의 칸별 보기 상태를 버리는 데 씀 */
+  secretSeq: number;
+  setShowSecrets(on: boolean): void;
   setTab(tab: TabId): void;
   showDetail(view: DetailView, opts?: { issueLevel?: IssueLevel }): void;
   openPanel(panel: Panel | undefined): void;
@@ -50,8 +52,9 @@ export const navStore = createStore<NavState>()((set) => ({
   tab: 'calc',
   detailView: 'table',
   addPersonOpen: false,
-  showSalary: false,
-  setShowSalary: (showSalary) => set({ showSalary }),
+  showSecrets: false,
+  secretSeq: 0,
+  setShowSecrets: (showSecrets) => set((s) => ({ showSecrets, secretSeq: s.secretSeq + 1 })),
   setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
   openGoalSeek: (goalSeek) => set({ goalSeek }),
   setTab: (tab) => set({ tab }),

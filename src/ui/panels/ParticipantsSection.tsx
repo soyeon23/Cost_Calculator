@@ -13,6 +13,7 @@ import { useApp } from '../../store';
 import { AssignmentPopover } from '../calculator/AssignmentPopover';
 import { parseRate, thisMonth } from '../calculator/model';
 import { yearAmountText } from '../cards/PersonRow';
+import { RevealAllButton, Secret, SecretInput } from '../components/Secret';
 import { navStore } from '../nav';
 import { annualLock, currentAnnual, readWon, setAnnual } from '../people/model';
 import { btn, cx, fmtNum, getReport, inputCls, newId } from '../util';
@@ -46,9 +47,12 @@ export function ParticipantsSection({ project }: { project: Project }) {
       <Section
         title={`참여 인원 ${people.length}명`}
         action={
-          <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} aria-expanded={picking} onClick={() => setPicking((x) => !x)}>
-            인원 불러오기
-          </button>
+          <div className="flex gap-1">
+            {people.length > 0 && <RevealAllButton className="py-0.5 text-xs" />}
+            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} aria-expanded={picking} onClick={() => setPicking((x) => !x)}>
+              인원 불러오기
+            </button>
+          </div>
         }
       >
         {picking && (
@@ -226,22 +230,22 @@ function SalaryCell({ person: p, onSave }: { person: Person; onSave: (annual: nu
   const lock = annualLock(p);
   if (lock)
     return (
-      <button type="button" className="py-1 text-right tabular-nums hover:underline" title="인력 상세에서 고침" onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id, section: 'salary' })}>
-        {saved}
-        <span className="block text-xs text-brand-700">{lock} ›</span>
-      </button>
+      <span className="block py-1 tabular-nums">
+        <Secret text={saved} label={`${personName(p)} 연봉`} />
+        <button type="button" className="block w-full text-right text-xs text-brand-700 hover:underline" title="인력 상세에서 고침" onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id, section: 'salary' })}>
+          {lock} ›
+        </button>
+      </span>
     );
   const won = readWon(text);
   return (
-    <input
-      aria-label={`${personName(p)} 연봉`}
-      aria-invalid={won === null || undefined}
-      inputMode="numeric"
+    <SecretInput
+      ariaLabel={`${personName(p)} 연봉`}
+      invalid={won === null}
       placeholder="미입력"
       title={won === null ? '숫자(원)로 넣으세요(예: 48,000,000)' : undefined}
-      className={cx(inputCls, 'w-28 text-right tabular-nums', won === null && 'border-red-500')}
       value={text}
-      onChange={(e) => setText(e.target.value)}
+      onChange={setText}
       onKeyDown={onEnter}
       onBlur={() => won !== null && (won || undefined) !== annual && onSave(won || undefined)}
     />

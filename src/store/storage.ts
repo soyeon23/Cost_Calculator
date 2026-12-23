@@ -16,6 +16,8 @@ const KEY_SETTINGS = 'settings';
 
 export interface Settings {
   autoSave: boolean;
+  /** 인건비 금액도 가리기 (D60). 켰을 때만 있음 */
+  hideAmounts?: true;
 }
 
 export const DEFAULT_SETTINGS: Settings = { autoSave: true };
@@ -67,7 +69,8 @@ export function createIdbStorage(dbName: string = DB_NAME): AppStorage {
 
 export function parseSettings(value: unknown): Settings {
   if (typeof value === 'object' && value !== null && typeof (value as Settings).autoSave === 'boolean') {
-    return { autoSave: (value as Settings).autoSave };
+    const v = value as Settings;
+    return { autoSave: v.autoSave, ...(v.hideAmounts === true ? { hideAmounts: true } : {}) };
   }
   return { ...DEFAULT_SETTINGS };
 }

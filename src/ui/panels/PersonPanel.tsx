@@ -14,7 +14,8 @@ import { isYearMonth } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
 import { ESTIMATED_FIELD_LABEL, estimateNotice, openSalaryRecord } from '../../engine/estimate';
 import { useApp } from '../../store';
-import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, EstimateBadge, Field, SalaryInput, unreadableDates, YmInput } from '../components/inputs';
+import { RevealAllButton, Secret } from '../components/Secret';
 import { addMonths, hireYmOf, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
@@ -84,7 +85,6 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
 
   const [p, setP] = useState<Person>(() => structuredClone(props.person));
   const [exts, setExts] = useState<ExtDraft[]>(() => props.externals.map(({ rate: r, ...x }) => ({ ...x, rateText: String(r) })));
-  const [showAmounts, setShowAmounts] = useState(() => navStore.getState().showSalary);
   const [errors, setErrors] = useState<string[]>([]);
 
   const setRecord = (i: number, r: SalaryRecord) => setP({ ...p, salaryHistory: p.salaryHistory.map((x, j) => (j === i ? r : x)) });
@@ -178,13 +178,11 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
       <div key={k} className="contents">
         <span className="text-slate-600">{FIELD_LABELS[k]}</span>
         <span className="flex items-center gap-2">
-          <MoneyInput
+          <SalaryInput
             ariaLabel={`${r.effectiveFrom} ${FIELD_LABELS[k]}`}
-            value={s[k]}
-            blankZero={k === 'insuranceEmployer' || k === 'severanceReserve'}
-            masked={!showAmounts}
-            onReveal={() => setShowAmounts(true)}
-            onChange={(v) => editComponent(i, r, k, v)}
+            value={s[k] || undefined}
+            placeholder={k === 'insuranceEmployer' || k === 'severanceReserve' ? '미입력' : '0'}
+            onChange={(v) => editComponent(i, r, k, v ?? 0)}
           />
           <label className="flex items-center gap-1 text-slate-600">
             <input
@@ -264,9 +262,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
         title="급여 이력 (연간, 원)"
         action={
           <div className="flex gap-1">
-            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={() => setShowAmounts((v) => !v)}>
-              {showAmounts ? '금액 숨기기' : '금액 표시'}
-            </button>
+            <RevealAllButton className="py-0.5 text-xs" />
             <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={addRecord}>
               {p.salaryHistory.length === 0 ? '+ 연봉 입력' : '+ 급여 변경'}
             </button>
@@ -307,7 +303,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
                 )}
                 <span className="text-xs text-slate-500 tabular-nums">{untilLabel(r)}</span>
                 <span className="ml-auto text-xs text-slate-600 tabular-nums">
-                  연간총액 {showAmounts ? `${fmtNum(annualTotal(s))}원` : '●●●'}
+                  연간총액 {annualTotal(s) === 0 ? '0원' : <Secret text={`${fmtNum(annualTotal(s))}원`} label={`${r.effectiveFrom} 연간총액`} />}
                 </span>
                 <button
                   type="button"
@@ -319,12 +315,11 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
               </div>
               <div className="grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-1 text-xs">
                 <span className="text-slate-600">기본급</span>
-                <MoneyInput
+                <SalaryInput
                   ariaLabel={`${r.effectiveFrom} 기본급`}
-                  value={s.baseSalary}
-                  masked={!showAmounts}
-                  onReveal={() => setShowAmounts(true)}
-                  onChange={(v) => editComponent(i, r, 'baseSalary', v)}
+                  value={s.baseSalary || undefined}
+                  placeholder="0"
+                  onChange={(v) => editComponent(i, r, 'baseSalary', v ?? 0)}
                 />
                 {PAY_ITEMS.map((k) => payItem(r, i, k))}
               </div>
@@ -381,8 +376,9 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
               {l.type === '출산전후휴가' && (
                 <label className="flex items-center gap-1 text-[13px] text-slate-600">
                   월 지급액
-                  <OptionalMoneyInput
+                  <SalaryInput
                     ariaLabel="출산전후휴가 월 지급액"
+                    placeholder="미입력"
                     value={l.monthlyPay}
                     onChange={(v) => {
                       const { monthlyPay: _old, ...rest } = l;

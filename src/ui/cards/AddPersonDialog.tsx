@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../store';
 import { createQuickPerson, quickPersonDateErrors } from '../calculator/model';
-import { DateTextInput } from '../components/inputs';
+import { DateTextInput, SalaryInput } from '../components/inputs';
 import { navStore, useNav } from '../nav';
-import { cx, inputCls, newId } from '../util';
+import { inputCls, newId } from '../util';
 
 /** 상단 '연구원 추가' (C12, D51): 이름만 필수. 연봉·입사일은 나중에 넣을 수 있고, 4대보험·퇴직급여충당금은 추정하지 않음 */
 export function AddPersonDialog() {
@@ -12,12 +12,11 @@ export function AddPersonDialog() {
   const upsertPerson = useApp((s) => s.upsertPerson);
   const [name, setName] = useState('');
   const [position, setPosition] = useState('');
-  const [base, setBase] = useState('');
+  const [base, setBase] = useState<number>();
   const [hireDate, setHireDate] = useState('');
   const [resignDate, setResignDate] = useState('');
   const [tried, setTried] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
-  const baseValue = Number(base || 0);
   const dateErrors = quickPersonDateErrors(hireDate, resignDate);
   const ok = name.trim() !== '' && dateErrors.length === 0;
 
@@ -29,7 +28,7 @@ export function AddPersonDialog() {
   const close = () => {
     setName('');
     setPosition('');
-    setBase('');
+    setBase(undefined);
     setHireDate('');
     setResignDate('');
     setTried(false);
@@ -38,7 +37,7 @@ export function AddPersonDialog() {
   const add = () => {
     setTried(true);
     if (!ok) return;
-    const p = createQuickPerson(newId('person'), { name, position, annual: baseValue, hireDate, resignDate });
+    const p = createQuickPerson(newId('person'), { name, position, annual: base ?? 0, hireDate, resignDate });
     upsertPerson(p);
     close();
     navStore.getState().focus({ kind: 'row', personId: p.id });
@@ -68,13 +67,7 @@ export function AddPersonDialog() {
           </label>
           <label className="col-span-2 flex flex-col gap-0.5 text-xs text-slate-600">
             연봉 (원, 선택)
-            <input
-              aria-label="새 연구원 연봉"
-              inputMode="numeric"
-              className={cx(inputCls, 'num text-right')}
-              value={base === '' ? '' : baseValue.toLocaleString('ko-KR')}
-              onChange={(e) => setBase(e.target.value.replace(/[^\d]/g, ''))}
-            />
+            <SalaryInput ariaLabel="새 연구원 연봉" className="w-44" value={base} onChange={setBase} />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             입사일 (선택)

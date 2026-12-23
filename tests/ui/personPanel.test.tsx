@@ -11,7 +11,7 @@ import { assignment, dataset, person, project, salary } from '../engine/fixtures
 
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
-  navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, tab: 'calc' });
+  navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, tab: 'calc', showSecrets: false });
   appStore.getState().replaceDataset(
     dataset({
       persons: [person({ id: 'p', name: '가상휴가', salaryByYear: { 2026: salary(36_000_000) }, leaves: [{ start: '2026-04', end: '2026-06', type: '병가' }] })],
@@ -90,7 +90,7 @@ describe('4대보험·퇴직급여충당금 (D51)', () => {
   it("새 인력: '추가 설정'에 접혀 있고 빈칸", () => {
     load([{ effectiveFrom: '2000-01', components: salary(48_000_000), openStart: true }]);
     render(<PersonPanel personId="p1" />);
-    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
     const extra = screen.getByTestId('salary-extra-0') as HTMLDetailsElement;
     expect(extra.open).toBe(false);
     expect(extra.querySelector('summary')!.textContent).toBe('추가 설정 · 4대보험·퇴직급여충당금 (비어 있음)');
@@ -104,7 +104,7 @@ describe('4대보험·퇴직급여충당금 (D51)', () => {
     render(<PersonPanel personId="p1" />);
     expect(screen.getByTestId('estimate-notice').textContent).toContain('4대보험·퇴직급여충당금 추정값이 들어 있음');
     expect((screen.getByTestId('salary-extra-0') as HTMLDetailsElement).open).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
     fireEvent.change(screen.getByLabelText('2026-01 기본급'), { target: { value: '60,000,000' } });
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(record()).toEqual({
@@ -120,14 +120,13 @@ describe('연봉 미입력 (D52)', () => {
     appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryHistory: [] })] }));
     const history = () => appStore.getState().dataset.persons[0]!.salaryHistory;
     render(<PersonPanel personId="p1" />);
-    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
     expect(screen.getByText('연봉 미입력 · 금액은 계산하지 않고 참여율만 점검')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '+ 연봉 입력' }));
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(history()).toEqual([]);
     cleanup();
     render(<PersonPanel personId="p1" />);
-    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
     fireEvent.click(screen.getByRole('button', { name: '+ 연봉 입력' }));
     fireEvent.change(screen.getByLabelText(/기본급$/), { target: { value: '36,000,000' } });
     fireEvent.click(screen.getByRole('button', { name: '저장' }));

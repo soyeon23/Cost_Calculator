@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { DATE_HINT, MONTH_HINT, readDate, readMonth } from '../../domain/dateInput';
 import { cx, fmtNum, inputCls } from '../util';
+import { SecretInput } from './Secret';
 
 export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: string; className?: string }) {
   return (
@@ -12,43 +13,19 @@ export function Field({ label, children, hint, className }: { label: ReactNode; 
   );
 }
 
-export const MASK = '●●●';
 const parseDigits = (s: string) => s.replace(/[^\d]/g, '');
 
-/** 원 단위 금액 입력 (쉼표 표시). masked면 ●●● 버튼, 누르면 onReveal */
-export function MoneyInput(props: {
-  value: number;
-  onChange: (v: number) => void;
-  masked?: boolean;
-  onReveal?: () => void;
-  ariaLabel?: string;
-  className?: string;
-  /** 0을 빈칸으로 표시 */
-  blankZero?: boolean;
-}) {
-  if (props.masked) {
-    return (
-      <button
-        type="button"
-        onClick={props.onReveal}
-        title="눌러서 금액 표시"
-        aria-label={`${props.ariaLabel ?? '금액'} 표시`}
-        className={cx(inputCls, 'w-28 text-left tracking-widest text-slate-500', props.className)}
-      >
-        {MASK}
-      </button>
-    );
-  }
+/** 급여 금액 입력 (원, 쉼표 표시). 빈칸 = undefined. 기본은 가림 (D60) */
+export function SalaryInput(props: { value: number | undefined; onChange: (v: number | undefined) => void; ariaLabel: string; placeholder?: string; className?: string }) {
   return (
-    <input
-      inputMode="numeric"
-      aria-label={props.ariaLabel}
-      className={cx(inputCls, 'w-28 text-right tabular-nums', props.className)}
-      value={props.blankZero && props.value === 0 ? '' : fmtNum(props.value)}
-      placeholder={props.blankZero ? '미입력' : undefined}
-      onChange={(e) => {
-        const d = parseDigits(e.target.value);
-        props.onChange(d === '' ? 0 : Math.min(Number(d), Number.MAX_SAFE_INTEGER));
+    <SecretInput
+      ariaLabel={props.ariaLabel}
+      placeholder={props.placeholder}
+      className={props.className}
+      value={props.value === undefined ? '' : fmtNum(props.value)}
+      onChange={(text) => {
+        const d = parseDigits(text);
+        props.onChange(d === '' ? undefined : Math.min(Number(d), Number.MAX_SAFE_INTEGER));
       }}
     />
   );
@@ -135,21 +112,6 @@ export function DateTextInput(props: DateFieldProps) {
 /** 저장 전 점검: 빈칸이 아닌데 읽을 수 없거나 없는 날짜인 항목의 오류 문구 (저장을 막음) */
 export function unreadableDates(fields: readonly (readonly [label: string, value: string | undefined])[]): string[] {
   return fields.filter(([, v]) => v !== undefined && v !== '' && !readDate(v).ok).map(([label]) => `${label}: ${DATE_HINT}`);
-}
-
-/** 표시 전용 금액. 기본 ●●●, 누르면 표시/숨김 전환 */
-export function MaskedAmount({ value, suffix = '원' }: { value: number; suffix?: string }) {
-  const [shown, setShown] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={() => setShown((s) => !s)}
-      title={shown ? '눌러서 숨기기' : '눌러서 표시'}
-      className="rounded px-1 tabular-nums hover:bg-slate-100"
-    >
-      {shown ? `${fmtNum(value)}${suffix}` : <span className="tracking-widest text-slate-500">{MASK}</span>}
-    </button>
-  );
 }
 
 export function ErrorList({ errors }: { errors: string[] }) {

@@ -5,7 +5,8 @@ import { downloadBackup } from '../fileActions';
 import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
 import { SaveStatus } from '../components/SaveStatus';
-import { navStore, useNav } from '../nav';
+import { HIDE_NOTE, RevealAllButton } from '../components/Secret';
+import { navStore } from '../nav';
 import { btn, cx, inputCls } from '../util';
 import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
 import type { CompanySize } from '../../domain/types';
@@ -33,7 +34,6 @@ export function SettingsPage() {
   const setAutoSave = useApp((s) => s.setAutoSave);
   const clearAllData = useApp((s) => s.clearAllData);
   const presets = useApp((s) => s.dataset.presets);
-  const showSalary = useNav((s) => s.showSalary);
 
   const [confirmOff, setConfirmOff] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; lines: string[] } | null>(null);
@@ -111,14 +111,11 @@ export function SettingsPage() {
         <CompanySection />
 
         <section className={section}>
-          <h3 className="font-medium">급여 표시</h3>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={showSalary} onChange={(e) => navStore.getState().setShowSalary(e.target.checked)} />
-            인력 상세의 급여 금액을 처음부터 표시
-          </label>
+          <h3 className="font-medium">연봉 가리기</h3>
+          <RevealAllButton />
           <ul className="list-disc pl-5 text-xs text-slate-500">
-            <li>기본은 ●●● (눌러서 표시)</li>
-            <li>저장하지 않음 · 새로고침하면 다시 가림</li>
+            <li>연봉은 늘 가린 상태로 시작 · 칸 옆 눈 버튼으로 그 칸만 보기 · 새로고침하면 다시 가림</li>
+            <li>{HIDE_NOTE}</li>
           </ul>
         </section>
 

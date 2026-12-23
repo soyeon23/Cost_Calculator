@@ -1,0 +1,139 @@
+/**
+ * 연봉 가리기 (수정 묶음 2, D60). 화면 표시용이며 엑셀·JSON·계산에는 영향 없음.
+ * - 기본은 가림. 칸마다 눈 버튼으로 그 칸만, '연봉 모두 보기 / 가리기'로 한꺼번에 바꾼다.
+ * - 보기 상태는 어디에도 저장하지 않는다: 새로고침하거나 화면·창을 다시 열면 가림.
+ * - 가린 값은 화면 요소(글자·설명·입력값)에도 넣지 않는다.
+ */
+import { useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useApp } from '../../store';
+import { navStore, useNav } from '../nav';
+import { btn, cx, inputCls } from '../util';
+
+export const MASK = '●●●●●●';
+/** salary = 늘 가림 대상, amount = 설정 '인건비 금액도 가리기'를 켰을 때만 */
+export type SecretKind = 'salary' | 'amount';
+const KIND_LABEL: Record<SecretKind, string> = { salary: '연봉', amount: '금액' };
+
+export const HIDE_NOTE = '가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다';
+
+/** 칸 하나의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
+function useReveal(kind: SecretKind): { hideable: boolean; shown: boolean; toggle: () => void } {
+  const all = useNav((s) => s.showSecrets);
+  const seq = useNav((s) => s.secretSeq);
+  const hideAmounts = useApp((s) => s.settings.hideAmounts === true);
+  const [own, setOwn] = useState<{ seq: number; shown: boolean }>();
+  const hideable = kind === 'salary' || hideAmounts;
+  const shown = !hideable || (own?.seq === seq ? own.shown : all);
+  return { hideable, shown, toggle: () => setOwn({ seq, shown: !shown }) };
+}
+
+function EyeButton(props: { shown: boolean; label: string; onClick: () => void; tabIndex?: number; className?: string }) {
+  const text = `${props.label} ${props.shown ? '가리기' : '보기'}`;
+  return (
+    <button
+      type="button"
+      tabIndex={props.tabIndex}
+      aria-label={text}
+      title={props.shown ? '가리기' : '보기'}
+      className={cx('inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-sage-100 hover:text-slate-700', props.className)}
+      onClick={(e) => {
+        e.stopPropagation(); // 펼치는 줄·고르는 줄 안에서도 눈 버튼만 동작
+        e.preventDefault();
+        props.onClick();
+      }}
+    >
+      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+        <circle cx="12" cy="12" r="2.8" />
+        {!props.shown && <path d="M4 20 20 4" />}
+      </svg>
+    </button>
+  );
+}
+
+/** 표시만 하는 값. maskedText는 문장 가운데 숫자만 가릴 때 */
+export function Secret(props: { text: string; label: string; kind?: SecretKind; maskedText?: string }) {
+  const kind = props.kind ?? 'salary';
+  const { hideable, shown, toggle } = useReveal(kind);
+  if (!hideable) return <>{props.text}</>;
+  return (
+    <span className="inline-flex max-w-full items-center gap-0.5 align-middle">
+      {shown ? (
+        <span>{props.text}</span>
+      ) : (
+        <span>
+          <span className="sr-only">{KIND_LABEL[kind]} 가림</span>
+          <span aria-hidden>{props.maskedText ?? MASK}</span>
+        </span>
+      )}
+      <EyeButton shown={shown} label={props.label} onClick={toggle} />
+    </span>
+  );
+}
+
+/**
+ * 연봉 입력칸. 쓰는 동안(포커스)에는 보이고 벗어나면 다시 가린다. 빈칸은 가리지 않는다.
+ * 포커스만으로 보이므로 눈 버튼은 Tab 순서에서 뺀다(표에서 Tab으로 다음 칸 이동).
+ */
+export function SecretInput(props: {
+  ariaLabel: string;
+  value: string;
+  onChange: (text: string) => void;
+  onBlur?: () => void;
+  onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
+  onPaste?: (e: ClipboardEvent<HTMLInputElement>) => void;
+  placeholder?: string;
+  title?: string;
+  invalid?: boolean;
+  className?: string;
+}) {
+  const { shown, toggle } = useReveal('salary');
+  const [editing, setEditing] = useState(false);
+  const empty = props.value === '';
+  const masked = !empty && !shown && !editing;
+  const label = !masked ? props.ariaLabel : props.ariaLabel.endsWith('연봉') ? `${props.ariaLabel} 가림` : `${props.ariaLabel} (연봉 가림)`;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <span className="relative inline-flex">
+        <input
+          aria-label={label}
+          aria-invalid={props.invalid || undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={masked ? undefined : props.placeholder}
+          title={props.title}
+          className={cx(inputCls, 'text-right tabular-nums', props.className ?? 'w-28', props.invalid && 'border-red-500')}
+          value={masked ? '' : props.value}
+          onFocus={() => setEditing(true)}
+          onChange={(e) => {
+            setEditing(true);
+            props.onChange(e.target.value);
+          }}
+          onKeyDown={props.onKeyDown}
+          onPaste={props.onPaste}
+          onBlur={() => {
+            setEditing(false);
+            props.onBlur?.();
+          }}
+        />
+        {masked && (
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center text-sm text-slate-500">
+            {MASK}
+          </span>
+        )}
+      </span>
+      <EyeButton shown={shown} label={props.ariaLabel} onClick={toggle} tabIndex={-1} className={empty ? 'invisible' : undefined} />
+    </span>
+  );
+}
+
+/** 화면 위 '연봉 모두 보기 / 가리기' */
+export function RevealAllButton({ className }: { className?: string }) {
+  const shown = useNav((s) => s.showSecrets);
+  const amounts = useApp((s) => s.settings.hideAmounts === true);
+  return (
+    <button type="button" title={HIDE_NOTE} className={cx(btn.base, btn.secondary, 'whitespace-nowrap', className)} onClick={() => navStore.getState().setShowSecrets(!shown)}>
+      {amounts ? '연봉·금액' : '연봉'} 모두 {shown ? '가리기' : '보기'}
+    </button>
+  );
+}

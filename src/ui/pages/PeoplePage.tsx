@@ -6,13 +6,14 @@ import { useMemo, useState, type ClipboardEvent } from 'react';
 import type { Person } from '../../domain/types';
 import { useApp } from '../../store';
 import { thisMonth } from '../calculator/model';
+import { HIDE_NOTE, RevealAllButton, Secret, SecretInput } from '../components/Secret';
 import { navStore } from '../nav';
 import { COLUMN_LABEL, COLUMNS, duplicateNames, emptyRow, isBlank, parseClipboard, pasteCells, rowErrors, tidy, toPersons, toRow, type Column, type PeopleRow } from '../people/model';
 import { btn, cx, inputCls, newId } from '../util';
 
 const NEW_ROWS = 5;
 const newRow = () => emptyRow(newId('person'));
-const WIDTH: Record<Column, string> = { name: 'w-32', position: 'w-32', hireDate: 'w-32', annual: 'w-40 text-right', resignDate: 'w-32' };
+const WIDTH = 'w-32';
 const PLACEHOLDER: Record<Column, string> = { name: '', position: '', hireDate: 'YYYY-MM-DD', annual: '미입력', resignDate: '재직 중' };
 
 /** 저장하지 않은 표 (탭을 옮겼다 돌아올 때). 그 사이 인력이 바뀌었으면 쓰지 않음 */
@@ -78,6 +79,7 @@ export function PeoplePage() {
           {filled}명{dirty && ' · 저장하지 않은 변경 있음'}
         </span>
         <span className="ml-auto flex items-center gap-2">
+          <RevealAllButton />
           {dirty && (
             <button
               type="button"
@@ -104,6 +106,7 @@ export function PeoplePage() {
         <li>엑셀에서 이름 · 직급 · 입사일 · 연봉 · 퇴사일 순서로 여러 행을 복사해 첫 칸에 붙여넣기 (머리글이 있어도 됨)</li>
         <li>이름만 필수 · 연봉을 비우면 금액 없이 참여율만 점검 · 월 단가 = 연봉 ÷ 12</li>
         <li>저장한 뒤 과제 화면의 '인원 불러오기'로 과제에 추가</li>
+        <li>연봉은 가려서 표시 · {HIDE_NOTE}</li>
       </ul>
       {(message || errorCount > 0) && (
         <p role="status" className={cx('text-[13px]', errorCount > 0 ? 'text-red-700' : 'text-brand-800')} data-testid="people-message">
@@ -133,7 +136,7 @@ export function PeoplePage() {
                   <td key={c} className="px-2 py-1">
                     {c === 'annual' && r.locked ? (
                       <span className="block py-1 text-right tabular-nums">
-                        {r.annual}
+                        <Secret text={r.annual} label={`${i + 1}행 연봉`} />
                         <button
                           type="button"
                           className="block w-full text-right text-[13px] text-brand-700 hover:underline"
@@ -143,13 +146,26 @@ export function PeoplePage() {
                           {r.locked} · 인력 상세 ›
                         </button>
                       </span>
+                    ) : c === 'annual' ? (
+                      <SecretInput
+                        ariaLabel={`${i + 1}행 연봉`}
+                        invalid={errors[i]!.annual !== undefined}
+                        placeholder={PLACEHOLDER.annual}
+                        className="w-32"
+                        value={r.annual}
+                        onChange={(v) => edit(i, 'annual', v)}
+                        onBlur={() => {
+                          const t = tidy('annual', r.annual);
+                          if (t !== r.annual) edit(i, 'annual', t);
+                        }}
+                        onPaste={(e) => onPaste(e, i, 'annual')}
+                      />
                     ) : (
                       <input
                         aria-label={`${i + 1}행 ${COLUMN_LABEL[c]}`}
                         aria-invalid={errors[i]![c] ? true : undefined}
-                        inputMode={c === 'annual' ? 'numeric' : undefined}
                         placeholder={PLACEHOLDER[c]}
-                        className={cx(inputCls, WIDTH[c], c !== 'name' && c !== 'position' && 'tabular-nums', errors[i]![c] && 'border-red-500')}
+                        className={cx(inputCls, WIDTH, c !== 'name' && c !== 'position' && 'tabular-nums', errors[i]![c] && 'border-red-500')}
                         value={r[c]}
                         onChange={(e) => edit(i, c, e.target.value)}
                         onBlur={() => {
