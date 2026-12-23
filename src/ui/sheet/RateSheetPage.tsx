@@ -2,23 +2,25 @@
  * 인원·참여율 (수정 묶음 3, D61): 사람 × 과제 표 한 화면에서 연봉과 연차별 참여율을 본다.
  * 합계·잔여·상태는 엔진 값과 계산기 목록의 함수를 그대로 쓴다.
  */
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Assignment, Dataset, Person } from '../../domain/types';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
-import { removeYear, setYearRate, yearCells } from '../../engine/yearRates';
+import { refitAuto, removeYear, setYearRate, yearCells } from '../../engine/yearRates';
 import { computeRemaining, remainingScope, scopeOptions, type Scope } from '../../engine/yearView';
 import { useApp } from '../../store';
-import { thisMonth } from '../calculator/model';
+import { createQuickPerson, thisMonth } from '../calculator/model';
 import { fullRange } from '../calculator/tags';
 import { employmentOf, employmentReason, statusScope, UNDECIDED_RATE_TAG } from '../cards/employment';
 import { fmtRange } from '../cards/model';
-import { NoAmount, RemainingAmount, RemainingRate } from '../cards/PersonRow';
+import { RemainingAmount, RemainingRate } from '../cards/PersonRow';
 import { HintTag } from '../components/HintTag';
-import { HIDE_NOTE, RevealAllButton, Secret } from '../components/Secret';
+import { GUESS_NOTE, HIDE_NOTE, RevealAllButton } from '../components/Secret';
 import { navStore, useNav } from '../nav';
-import { COLUMN_LABEL, currentAnnual } from '../people/model';
-import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
+import { COLUMN_LABEL, duplicateNames } from '../people/model';
+import { btn, cx, getReport, inputCls, newId, todayDate } from '../util';
+import { CellMenu, type MenuGroup } from './CellMenu';
 import { OPTIONAL_COLUMNS, rateLabel, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
 import { RateCell } from './RateCell';
 import { useUndo } from './useUndo';
 
@@ -45,6 +47,7 @@ export function RateSheetPage() {
   const status = statusScope(scope, thisMonth());
   const area = useRef<HTMLDivElement>(null);
   const { edit, undo, label: undoLabel } = useUndo(area);
+  const [menu, setMenu] = useState<{ label: string; anchor: HTMLElement; groups: MenuGroup[] }>();
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
 
   /** 참여율 칸 하나 바꾸기 */
@@ -54,8 +57,37 @@ export function RateSheetPage() {
       return assignments === null || assignments === x.assignments ? x : { ...x, assignments };
     });
 
-  /** 옆 칸으로. 저장으로 표가 다시 그려진 뒤에 포커스 */
-  const move = (row: number, col: number, dx: number, dy: number) => focusCell(area.current, row + dy, col + dx);
+  /** 사람 정보 바꾸기. 입사일·퇴사일이 바뀌면 자동 기간 배정도 다시 맞춤 */
+  const savePerson = (next: Person, what: string) => edit(what, (x) => refitted({ ...x, persons: x.persons.map((p) => (p.id === next.id ? next : p)) }));
+
+  const removePerson = (p: Person) => {
+    const n = d.assignments.filter((a) => a.personId === p.id).length;
+    if (!window.confirm(`${p.name || '(이름 없음)'} 1명을 삭제할까요?${n > 0 ? `\n참여 배정 ${n}건도 함께 삭제됩니다.` : ''}`)) return;
+    const others = (x: { personId: string }) => x.personId !== p.id;
+    edit(`${p.name} 삭제`, (x) => ({
+      ...x,
+      persons: x.persons.filter((y) => y.id !== p.id),
+      assignments: x.assignments.filter(others),
+      externalParticipations: x.externalParticipations.filter(others),
+    }));
+  };
+  const personMenu = (p: Person): MenuGroup[] => [
+    { items: [{ label: '인력 상세', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) }] },
+    { items: [{ label: '사람 삭제', danger: true, onSelect: () => removePerson(p) }] },
+  ];
+  const openMenu = (e: MouseEvent<HTMLElement>, label: string, groups: MenuGroup[]) => {
+    e.preventDefault();
+    setMenu({ label: `${label} 메뉴`, anchor: e.currentTarget, groups });
+  };
+  const closeMenu = () => {
+    menu?.anchor.focus();
+    setMenu(undefined);
+  };
+
+  const duplicates = duplicateNames(d.persons);
+
+  /** 옆 칸으로 (사람 행의 아래 끝은 '+ 사람 추가') */
+  const move = (row: number, col: number, dx: number, dy: number) => focusCell(area.current, row + dy, row + dy === d.persons.length ? 0 : col + dx);
 
   return (
     <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
@@ -135,7 +167,9 @@ export function RateSheetPage() {
                 <tr key={p.id} data-testid={`sheet-row-${p.id}`}>
                   {columns.map((c, k) => (
                     <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
-                      {c.kind === 'rate' ? (
+                      {c.kind === 'name' ? (
+                        <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
+                      ) : c.kind === 'rate' ? (
                         <RateCell
                           cell={cells.get(c.projectId)!.find((x) => x.year === c.projectYear)!}
                           label={`${p.name || '(이름 없음)'} ${c.label} ${scope!.year}년 참여율`}
@@ -146,7 +180,7 @@ export function RateSheetPage() {
                           onMove={(dx, dy) => move(i, k, dx, dy)}
                         />
                       ) : (
-                        <PersonField person={p} col={c.kind} />
+                        <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} />
                       )}
                     </td>
                   ))}
@@ -173,13 +207,30 @@ export function RateSheetPage() {
                 </tr>
               );
             })}
+            <tr>
+              <td data-cell={`${d.persons.length}-0`} className={cx(TD, FIRST, 'z-[5] bg-white')}>
+                <AddPersonInput
+                  exists={(name) => d.persons.some((p) => p.name.trim() === name)}
+                  onAdd={(name) => edit(`${name} 추가`, (x) => ({ ...x, persons: [...x.persons, createQuickPerson(newId('person'), { name })] }))}
+                  onMove={(_, dy) => move(d.persons.length, 0, 0, dy)}
+                />
+              </td>
+              <td colSpan={columns.length + 3} className={cx(TD, 'text-[13px] text-slate-500')}>
+                이름을 넣고 Enter
+              </td>
+            </tr>
           </tbody>
         </table>
-        {d.persons.length === 0 && <p className="px-5 py-6 text-center text-[13px] text-slate-500">인원 없음</p>}
       </div>
-      <p className="text-[13px] text-slate-500">
-        빈칸(·) = 그 연차 미참여 · 미정(? 입력) = 참여하지만 참여율 모름 · 0% = 불참 · 방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소 · {HIDE_NOTE}
-      </p>
+      <ul className="list-disc pl-5 text-[13px] text-slate-500">
+        <li>빈칸(·) = 그 연차 미참여 · 미정(? 입력) = 참여하지만 참여율 모름 · 0% = 불참</li>
+        <li>방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소, 오른쪽 클릭(메뉴 키)으로 칸 메뉴</li>
+        <li>연봉은 사람에 붙는 값이라 모든 과제에 반영 · '상세 ›'는 급여 이력이 여러 건이거나 항목별 입력이라 인력 상세에서 수정</li>
+        <li>
+          {HIDE_NOTE} · {GUESS_NOTE}
+        </li>
+      </ul>
+      {menu && <CellMenu label={menu.label} anchor={menu.anchor} groups={menu.groups} onClose={closeMenu} />}
     </div>
   );
 }
@@ -205,19 +256,7 @@ function HeadCell({ col }: { col: SheetCol }) {
   );
 }
 
-function PersonField({ person: p, col }: { person: Person; col: Exclude<SheetCol['kind'], 'rate'> }) {
-  if (col === 'name')
-    return (
-      <button type="button" className="max-w-40 truncate text-left font-semibold hover:text-brand-700 hover:underline" title="인력 상세" onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })}>
-        {p.name || '(이름 없음)'}
-      </button>
-    );
-  if (col === 'annual') {
-    const annual = currentAnnual(p, thisMonth());
-    return annual === undefined ? <NoAmount /> : <Secret text={fmtNum(annual)} label={`${p.name} 연봉`} />;
-  }
-  return <>{p[col] ?? ''}</>;
-}
+const refitted = (d: Dataset): Dataset => ({ ...d, assignments: refitAuto(d) });
 
 function ColumnSettings() {
   const shown = useNav((s) => s.sheet.shown);

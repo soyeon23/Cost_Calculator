@@ -4,7 +4,7 @@
  * - 보기 상태는 어디에도 저장하지 않는다: 새로고침하거나 화면·창을 다시 열면 가림.
  * - 가린 값은 화면 요소(글자·설명·입력값)에도 넣지 않는다.
  */
-import { useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useApp } from '../../store';
 import { navStore, useNav } from '../nav';
 import { btn, cx, inputCls } from '../util';
@@ -91,9 +91,17 @@ export function SecretInput(props: {
   title?: string;
   invalid?: boolean;
   className?: string;
+  /** 칸에 들어가면 전체 선택 (표: 치면 새 값) */
+  selectOnFocus?: boolean;
 }) {
   const { shown, toggle } = useReveal('salary');
   const [editing, setEditing] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  // 가린 값은 포커스 뒤에 나타나므로 그려진 다음에 선택
+  const { selectOnFocus } = props;
+  useEffect(() => {
+    if (editing && selectOnFocus) ref.current?.select();
+  }, [editing, selectOnFocus]);
   const empty = props.value === '';
   const masked = !empty && !shown && !editing;
   const label = !masked ? props.ariaLabel : props.ariaLabel.endsWith('연봉') ? `${props.ariaLabel} 가림` : `${props.ariaLabel} (연봉 가림)`;
@@ -101,6 +109,7 @@ export function SecretInput(props: {
     <span className="inline-flex items-center gap-0.5">
       <span className="relative inline-flex">
         <input
+          ref={ref}
           aria-label={label}
           aria-invalid={props.invalid || undefined}
           inputMode="numeric"

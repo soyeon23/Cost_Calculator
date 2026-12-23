@@ -147,7 +147,7 @@ export function rowErrors(r: PeopleRow): Partial<Record<Column, string>> {
 }
 
 /** 이름이 같은 줄의 이름 (오류는 아님: 동명이인 확인용) */
-export function duplicateNames(rows: readonly PeopleRow[]): Set<string> {
+export function duplicateNames(rows: readonly { name: string }[]): Set<string> {
   const seen = new Set<string>();
   const dup = new Set<string>();
   for (const n of rows.map((r) => r.name.trim()).filter(Boolean)) (seen.has(n) ? dup : seen).add(n);

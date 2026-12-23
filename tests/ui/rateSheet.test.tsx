@@ -141,6 +141,73 @@ const type = (el: HTMLElement, value: string, key = 'Enter') => {
   fireEvent.change(el, { target: { value } });
   fireEvent.keyDown(el, { key });
 };
+const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+
+describe('사람 칸', () => {
+  it('맨 아래에 이름을 넣고 Enter로 이어서 추가, 이름만 있어도 됨', () => {
+    open(base({ persons: [] }), { year: 2027 });
+    type(field('사람 추가: 이름'), '가상C');
+    type(field('사람 추가: 이름'), '가상D');
+    expect(current().persons.map((p) => [p.name, p.hireDate, p.salaryHistory])).toEqual([['가상C', undefined, []], ['가상D', undefined, []]]);
+    fireEvent.change(field('사람 추가: 이름'), { target: { value: '가상C' } });
+    expect(screen.getByText('같은 이름이 있음')).toBeTruthy();
+  });
+
+  it('연봉: 가린 채로 시작, 들어가면 보이고 벗어나면 가림. 비우면 연봉 미입력, 잘못된 값은 반영하지 않음', () => {
+    open(base({ assignments: [asg('x', 3, 10)] }), { year: 2027 }); // 참여가 없으면 한 해 잔여 금액이 연봉과 같은 숫자라 10%를 둠
+    const el = field('가상A 연봉 가림');
+    expect(el.value).toBe('');
+    act(() => el.focus());
+    expect(el.value).toBe('48,000,000');
+    fireEvent.change(el, { target: { value: '50000000' } });
+    fireEvent.keyDown(el, { key: 'Enter' });
+    expect(current().persons[0]!.salaryHistory[0]!.components.baseSalary).toBe(50_000_000);
+    expect(document.body.innerHTML).not.toContain('50,000,000');
+    type(field('가상A 연봉 가림'), '오천만');
+    expect(screen.getByRole('alert').textContent).toContain('숫자(원)');
+    fireEvent.keyDown(field('가상A 연봉'), { key: 'Escape' });
+    type(field('가상A 연봉'), '');
+    expect(current().persons[0]!.salaryHistory).toEqual([]);
+    expect(text('left-amount-a')).toBe('연봉 미입력');
+    expect(field('가상A 연봉').placeholder).toBe('연봉 미입력');
+  });
+
+  it('항목별·여러 건 연봉은 보기만 하고 인력 상세로', () => {
+    const bonus = { effectiveFrom: '2020-01', components: salary(30_000_000, { bonus: 5_000_000 }) };
+    open(base({ persons: [person({ id: 'a', name: '가상A', salaryHistory: [bonus] })] }), { year: 2027 });
+    expect(screen.queryByRole('textbox', { name: /가상A 연봉/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '가상A 연봉: 항목별 입력 · 인력 상세에서 수정' }));
+    expect(navStore.getState().panel).toEqual({ kind: 'person', id: 'a', section: 'salary' });
+  });
+
+  it('입사일·퇴사일을 고치면 자동 기간도 다시 맞추고, 한 번에 되돌림', () => {
+    open(base({ assignments: [asg('x', 3, 51)] }), { year: 2027, shown: ['hireDate', 'resignDate', 'position'] });
+    type(field('가상A 입사일'), '20270401');
+    expect(current().persons[0]!.hireDate).toBe('2027-04-01');
+    expect(current().assignments[0]).toMatchObject({ start: '2027-04', end: '2027-12' });
+    type(field('가상A 퇴사일'), '2027-02');
+    expect(screen.getByRole('alert').textContent).toBe('입사일보다 뒤여야 함');
+    fireEvent.keyDown(field('가상A 퇴사일'), { key: 'Escape' });
+    type(field('가상A 직급'), '책임');
+    expect(current().persons[0]!.position).toBe('책임');
+    ctrlZ();
+    expect(current().persons[0]!.position).toBe('연구원');
+  });
+
+  it('이름을 누르면 인력 상세, 메뉴에서 삭제(배정 건수 안내) 후 되돌리기', () => {
+    open(base({ assignments: [asg('x', 3, 51)] }), { year: 2027 });
+    const name = within(screen.getByTestId('sheet-row-a')).getByRole('button', { name: '가상A' });
+    fireEvent.click(name);
+    expect(navStore.getState().panel).toEqual({ kind: 'person', id: 'a' });
+    fireEvent.contextMenu(name);
+    fireEvent.click(within(screen.getByRole('menu', { name: '가상A 메뉴' })).getByRole('menuitem', { name: '사람 삭제' }));
+    expect(window.confirm).toHaveBeenCalledWith('가상A 1명을 삭제할까요?\n참여 배정 1건도 함께 삭제됩니다.');
+    expect([current().persons.length, current().assignments.length]).toEqual([1, 0]);
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+    expect([current().persons.length, current().assignments.length]).toEqual([2, 1]);
+  });
+});
+
 const saved = () => current().assignments.map((a) => [a.personId, a.projectId, a.autoYear, a.start, a.end, a.rate]);
 const ctrlZ = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'z', ctrlKey: true });
 
