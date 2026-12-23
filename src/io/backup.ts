@@ -36,6 +36,9 @@ function checkReferences(data: Dataset): string[] {
     for (const key of Object.keys(p.laborCostCapByYear ?? {})) {
       if (!years.has(Number(key))) errors.push(`과제 ${p.id}: 연차별 한도에 없는 연차 (${key}차년도)`);
     }
+    for (const key of Object.keys(p.laborCostAgreedByYear ?? {})) {
+      if (!years.has(Number(key))) errors.push(`과제 ${p.id}: 협약 인건비에 없는 연차 (${key}차년도)`);
+    }
     for (const s of p.stages ?? []) {
       for (let y = s.fromYear; y <= s.toYear; y++) {
         if (!years.has(y)) errors.push(`과제 ${p.id}: 단계 '${s.name}'에 없는 연차 (${y}차년도)`);

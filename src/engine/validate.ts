@@ -7,7 +7,7 @@
  * - 과제 수(동시수행·책임자): 3책5공 미산입 과제(countsTowardLimit=false)와 참여율 0%는 제외.
  * - 상한은 그 달 참여한 내부 과제들의 프리셋 중 가장 엄격한 값(최솟값). 외부 과제는 기본 프리셋으로 본다.
  */
-import type { Assignment, Dataset, Issue, Person, Project, RulePreset, YearMonth } from '../domain/types';
+import type { Assignment, Dataset, Issue, IssueCode, IssueLevel, Person, Project, RulePreset, YearMonth } from '../domain/types';
 import { compareYm, dateToYm, daysInMonth, monthRange, ymToIndex } from '../domain/yearMonth';
 import { resolvePreset } from '../rules';
 import {
@@ -28,6 +28,7 @@ import { ESTIMATED_FIELD_LABEL } from './estimate';
 import { addMonthsToDate, COMPANY_SIZE_LABEL, FUND_SOURCE_LABEL, hiredInWindow, newHireWindow } from './suggest';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
 import { validateAgreements } from './agreement';
+import { compareLaborCost } from './laborCost';
 
 const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 const fmtRate = (bp: number) => `${(bp / 100).toString()}%`;
@@ -527,12 +528,14 @@ function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue
   for (const project of data.projects) {
     const projectCells = cells.filter((c) => c.projectId === project.id);
 
-    // 연차별 한도 (기본)
-    const caps = project.laborCostCapByYear ?? {};
+    // 연차별 협약 인건비 (D46): 재원별 비교, 재원별 값이 다 없으면 기존 합계와 비교
     for (const period of [...project.periods].sort((a, b) => a.year - b.year)) {
-      const cap = caps[period.year];
+      const sum = sumCells(projectCells.filter((c) => c.projectYear === period.year));
+      const c = compareLaborCost(project, period.year, sum);
+      const add = (level: IssueLevel, code: IssueCode, text: string) =>
+        issues.push({ level, code, message: `[${project.name}] ${period.year}차년도 ${text}`, projectId: project.id, projectYear: period.year });
       // 연차를 다시 나눠 기간이 바뀐 연차: 남겨 둔 값을 확인하라는 안내 (D40)
-      if (cap !== undefined && project.laborCostReviewYears?.includes(period.year)) {
+      if (!c.empty && project.laborCostReviewYears?.includes(period.year)) {
         issues.push({
           level: 'info',
           code: 'LABOR_COST_REVIEW',
@@ -541,36 +544,22 @@ function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue
           projectYear: period.year,
         });
       }
-      if (cap === undefined) {
-        issues.push({
-          level: 'info',
-          code: 'CAP_NOT_SET',
-          message: `[${project.name}] ${period.year}차년도 인건비 한도 미입력`,
-          projectId: project.id,
-          projectYear: period.year,
-        });
-        continue;
-      }
-      const total = sumCells(projectCells.filter((c) => c.projectYear === period.year)).total;
-      if (total > cap) {
-        issues.push({
-          level: 'warning',
-          code: 'CAP_OVER',
-          message: `[${project.name}] ${period.year}차년도 인건비 ${fmtWon(total)} > 한도 ${fmtWon(cap)}`,
-          projectId: project.id,
-          projectYear: period.year,
-        });
-      }
+      if (c.empty) add('info', 'CAP_NOT_SET', '협약 인건비 미입력');
+      if (c.over.cash) add('warning', 'CAP_OVER', `현금 인건비 ${fmtWon(sum.cash)} > 협약 인건비(현금) ${fmtWon(c.cash!)}`);
+      if (c.over.inKind) add('warning', 'CAP_OVER', `현물 인건비 ${fmtWon(sum.inKind)} > 협약 인건비(현물) ${fmtWon(c.inKind!)}`);
+      // 재원별 값이 모두 있으면 합계 초과는 재원별 경고에 이미 들어 있음
+      if (!c.replaced && c.over.total) add('warning', 'CAP_OVER', `인건비 ${fmtWon(sum.total)} > 협약 인건비(기존 합계) ${fmtWon(c.total!)}`);
+      for (const f of c.missing) add('info', 'CAP_NOT_SET', `협약 인건비(${f === 'cash' ? '현금' : '현물'}) 미입력`);
     }
 
-    // 전체 기간 한도 (선택)
+    // 전체 기간 협약 인건비 (선택, 합계 비교)
     if (project.laborCostCap !== undefined) {
       const total = sumCells(projectCells).total;
       if (total > project.laborCostCap) {
         issues.push({
           level: 'warning',
           code: 'CAP_OVER',
-          message: `[${project.name}] 전체 기간 인건비 ${fmtWon(total)} > 한도 ${fmtWon(project.laborCostCap)}`,
+          message: `[${project.name}] 전체 기간 인건비 ${fmtWon(total)} > 협약 인건비(전체 기간) ${fmtWon(project.laborCostCap)}`,
           projectId: project.id,
         });
       }

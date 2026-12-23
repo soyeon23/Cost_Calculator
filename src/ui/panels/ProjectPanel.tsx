@@ -197,6 +197,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       ...(p.costMethod === 'finalRate' ? { costMethod: 'finalRate' as const } : {}),
       ...(p.costMethod === 'finalRate' && p.finalRateAdjust && Object.keys(p.finalRateAdjust).length > 0 ? { finalRateAdjust: p.finalRateAdjust } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
+      ...(p.laborCostAgreedByYear ? { laborCostAgreedByYear: p.laborCostAgreedByYear } : {}),
       ...(reviewYears.length > 0 ? { laborCostReviewYears: reviewYears } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),

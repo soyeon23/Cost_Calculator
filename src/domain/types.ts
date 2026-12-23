@@ -93,8 +93,10 @@ export interface Project {
   projectType: ProjectType;
   /** 3책5공(동시수행·책임자 과제 수) 산입 여부. false여도 참여율 합계에는 포함 */
   countsTowardLimit: boolean;
-  /** 연차별 인건비 한도(원). 키 = 연차(ProjectPeriod.year). 한도 검증의 기본 단위 */
+  /** 협약 인건비의 기존 합계(원, v7 이전의 연차별 한도). 키 = 연차. 재원별 값을 모두 넣으면 비교하지 않음 (D46) */
   laborCostCapByYear?: Record<number, number>;
+  /** 연차별 협약 인건비(원), 재원별로 둘 다 선택. 키 = 연차(ProjectPeriod.year). 같은 재원의 계상액과 비교 (v8, D46) */
+  laborCostAgreedByYear?: Record<number, { cash?: number; inKind?: number }>;
   /** 연차를 다시 나눠 기간이 바뀐 연차 중 협약 인건비를 아직 확인하지 않은 연차 (v8, D40) */
   laborCostReviewYears?: number[];
   /** 과제 전체 기간 인건비 한도(원, 선택) */
