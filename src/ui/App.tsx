@@ -5,6 +5,7 @@ import { SaveStatus } from './components/SaveStatus';
 import { navStore, useNav, type TabId } from './nav';
 import { CapacityPage } from './pages/CapacityPage';
 import { DetailPage } from './pages/DetailPage';
+import { PeoplePage } from './pages/PeoplePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { GoalSeekDialog } from './panels/GoalSeekDialog';
 import { PersonPanel } from './panels/PersonPanel';
@@ -13,6 +14,7 @@ import { cx } from './util';
 
 const TABS = [
   { id: 'calc', label: '계산기', Page: CalcPage },
+  { id: 'people', label: '조직 인원', Page: PeoplePage },
   { id: 'detail', label: '상세 결과', Page: DetailPage },
   { id: 'capacity', label: '추가 과제 여력', Page: CapacityPage },
   { id: 'settings', label: '설정', Page: SettingsPage },
@@ -43,7 +45,7 @@ export function App() {
                 key={t.id}
                 onClick={() => navStore.getState().setTab(t.id)}
                 aria-current={tab === t.id ? 'page' : undefined}
-                className={cx('rounded-full px-4 py-1 text-sm font-semibold', tab === t.id ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white')}
+                className={cx('rounded-full px-3 py-1 text-sm whitespace-nowrap font-semibold', tab === t.id ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white')}
               >
                 {t.label}
               </button>

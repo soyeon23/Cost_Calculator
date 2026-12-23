@@ -3,7 +3,7 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { Issue, IssueLevel } from '../domain/types';
 
-export type TabId = 'calc' | 'detail' | 'capacity' | 'settings';
+export type TabId = 'calc' | 'people' | 'detail' | 'capacity' | 'settings';
 export type DetailView = 'table' | 'heatmap' | 'issues' | 'agreement';
 
 export type Panel = { kind: 'person'; id: string; section?: 'salary' | 'externals' } | { kind: 'project'; id: string };

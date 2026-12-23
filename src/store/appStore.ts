@@ -33,6 +33,8 @@ export interface AppState {
   upsertPerson(person: Person): void;
   /** 인력과 그 인력의 배정·외부 참여 과제를 함께 삭제 */
   deletePerson(id: string): void;
+  /** 인력 목록 전체 교체 (조직 인원 표, D54). 빠진 사람의 배정·외부 참여 과제도 삭제 */
+  setPersons(persons: Person[]): void;
   upsertProject(project: Project): void;
   /** 과제와 그 과제의 배정을 함께 삭제 */
   deleteProject(id: string): void;
@@ -124,6 +126,16 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           assignments: d.assignments.filter((a) => a.personId !== id),
           externalParticipations: d.externalParticipations.filter((x) => x.personId !== id),
         })),
+      setPersons: (persons) =>
+        editDataset((d) => {
+          const ids = new Set(persons.map((p) => p.id));
+          return refit({
+            ...d,
+            persons,
+            assignments: d.assignments.filter((a) => ids.has(a.personId)),
+            externalParticipations: d.externalParticipations.filter((x) => ids.has(x.personId)),
+          });
+        }),
       upsertProject: (project) =>
         editDataset((d) => refit({ ...d, projects: upsert(d.projects, project) }, d.projects.find((p) => p.id === project.id))),
       deleteProject: (id) =>
