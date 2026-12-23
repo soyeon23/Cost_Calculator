@@ -66,8 +66,12 @@ export const FUND_LABEL: Record<FundType, string> = { cash: '현금', inKind: '�
 export const NO_RAISE_TEXT = '연봉 인상으로 메울 수 없음 (추가 가능 금액이 있는 대상이 없거나 부족액이 너무 큼)';
 
 export function excludedText(x: NeededRaise['excluded']): string {
-  return [x.noSalary > 0 && `연봉 미입력 ${x.noSalary}명`, x.undecided > 0 && `참여율 미정 ${x.undecided}명`].filter(Boolean).join(' · ');
+  return x.noSalary > 0 ? `연봉 미입력 ${x.noSalary}명` : '';
 }
+
+/** 참여율 미정 안내 (D58) */
+export const UNDECIDED_TAG = '미정 포함';
+export const UNDECIDED_NOTE = '참여율 미정은 0%로 보고 계산 · 정해지면 가능액이 줄어들 수 있음';
 
 /** 기존 과제의 연차별 증가분과 협약 인건비 초과 */
 export function impactYearTexts(e: ExistingImpact): { text: string; over: boolean }[] {

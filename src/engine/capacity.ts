@@ -4,9 +4,10 @@
  *
  * 사람 × 달마다 (명세 F2)
  * 1. 제외 판정(한 달에 사유 1개, 이 순서): 입사 전·퇴사 후 → 휴직(계상 제외 휴직, 출산전후휴가는 월 지급액이 있으면 계산)
- *    → 참여율 미정(기간 중 미정 배정이 하나라도 있으면 그 사람 전체 달. 여유를 알 수 없음, D56)
  *    → 3책5공(산입일 때만: 가상 과제를 더하면 동시수행·책임 과제 상한 초과) → 여유 0% → 여유 부족(여유 < 최소 참여율)
+ *    3책5공에는 참여율 미정 배정도 센다. 계산기 '잔여'의 [3책5공 상한]도 같은 함수(limitReached)의 결과다.
  * 2. 여유 = 월 상한 − 그 달 다른 과제의 월 계상률(금액 기준, 외부 과제 포함). 검증(RATE_OVER)과 같은 값을 쓴다.
+ *    참여율 미정 배정은 0%로 본다(계산기 '잔여'와 같음, D58). 미정이 정해지면 줄어들 수 있어 '미정 없는 인원만 합계'를 함께 낸다.
  * 3. 사용 가능 참여율 = min(여유, 사람별 최대 참여율), 0.01% 단위 내림
  * 4. 금액: 가상 과제와 사람별 가상 배정만 담은 임시 데이터를 기존 엔진(computeCostLines·computeCells)으로 계산.
  *    급여 이력·월 중 계산·반올림·출산전후휴가 지급액이 실제 계상과 같다. 급여 이력이 없는 달은 [연봉 미입력] 0원.
@@ -30,24 +31,40 @@ export const CAPACITY_PROJECT_ID = '__capacity__';
 export const CAPACITY_DEFAULTS = { partialMonth: 'daily', roundingOverride: { unit: 1000, position: 'row' } } as const;
 
 /** 제외 사유 (이름표 순서 = 판정 순서). noSalary는 판정 뒤 금액만 0원 */
-export type CapacityReason = 'beforeHire' | 'afterResign' | 'leave' | 'undecided' | 'limit' | 'noHeadroom' | 'lowHeadroom' | 'noSalary';
+export type CapacityReason = 'beforeHire' | 'afterResign' | 'leave' | 'limit' | 'noHeadroom' | 'lowHeadroom' | 'noSalary';
 
 export const CAPACITY_REASON_LABEL: Record<CapacityReason, string> = {
   beforeHire: '입사 전',
   afterResign: '퇴사 후',
   leave: '휴직',
-  undecided: '참여율 미정',
   limit: '3책5공',
   noHeadroom: '여유 0%',
   lowHeadroom: '여유 부족',
   noSalary: '연봉 미입력',
 };
 
-export const CAPACITY_REASONS: readonly CapacityReason[] = ['beforeHire', 'afterResign', 'leave', 'undecided', 'limit', 'noHeadroom', 'lowHeadroom', 'noSalary'];
+export const CAPACITY_REASONS: readonly CapacityReason[] = ['beforeHire', 'afterResign', 'leave', 'limit', 'noHeadroom', 'lowHeadroom', 'noSalary'];
 
 /** 화면 고정 안내 (명세 F2) */
 export const CAPACITY_NOTICE =
   '최대 편성 가능액은 남은 참여율을 모두 쓴다고 가정한 이론상 상한입니다. 참여율은 실제 업무 비중으로 정해야 합니다(고시 제65조②). 기존 인력의 인건비는 현물로만 계상할 수 있습니다(고시 제65조④, 신규채용·전문연구사업자 등 예외 제외).';
+
+/** 이미 닿은 3책5공 상한: 지금 과제 수 (닿지 않은 쪽은 없음) */
+export interface LimitReached {
+  /** 동시수행 과제 수. 새 과제에 참여할 수 없음 */
+  concurrent?: number;
+  /** 책임 과제 수. 새 과제의 연구책임자가 될 수 없음 */
+  pi?: number;
+}
+
+/** 과제를 하나 더하면 3책5공 상한을 넘는지. 추가 과제 여력의 [3책5공] 제외와 계산기 '잔여'의 [3책5공 상한]이 함께 쓴다 (D58) */
+export function limitReached(counts: { concurrent: number; pi: number }, limits: { maxConcurrent: number; maxPI: number }): LimitReached | undefined {
+  const out: LimitReached = {
+    ...(counts.concurrent + 1 > limits.maxConcurrent ? { concurrent: counts.concurrent } : {}),
+    ...(counts.pi + 1 > limits.maxPI ? { pi: counts.pi } : {}),
+  };
+  return out.concurrent === undefined && out.pi === undefined ? undefined : out;
+}
 
 export interface CapacityMonth {
   month: YearMonth;
@@ -57,6 +74,8 @@ export interface CapacityMonth {
   usableBp: number;
   /** 제외 사유 (금액 0) */
   reason?: CapacityReason;
+  /** 그 달 다른 과제만으로 이미 닿은 3책5공 상한 (가상 과제의 산입 여부와 관계없음) */
+  limit?: LimitReached;
   /** 그 달 금액(원 미만 버림, 월별 여력 줄용 참고치) */
   amount: number;
 }
@@ -69,6 +88,8 @@ export interface CapacityPerson {
   concurrent: number;
   /** 연구책임자로 지정했는지 */
   pi: boolean;
+  /** 가상 과제 기간에 참여율 미정 배정이 있음 (0%로 보고 계산) */
+  undecided: boolean;
   months: CapacityMonth[];
   /** 합계 금액 (가상 과제 반올림 적용, 셀의 합) */
   amount: number;
@@ -97,6 +118,10 @@ export interface CapacityResult {
   months: YearMonth[];
   persons: CapacityPerson[];
   total: CostSummary;
+  /** 미정 없는 인원만 합계: 미정이 정해져도 줄지 않는 보수적인 값 */
+  decidedOnly: CostSummary;
+  /** total에 금액이 들어 있는 참여율 미정 인원 수 */
+  undecidedCount: number;
   byYear: CapacityYear[];
   /** 월별 여력 줄: 달마다 전체 사용 가능 금액 (원 미만 버림 참고치. 천 원·구간 행별 등은 합계와 다를 수 있음) */
   monthly: { month: YearMonth; amount: number }[];
@@ -184,10 +209,9 @@ function excludedLeave(p: Person, month: YearMonth): boolean {
   return l !== undefined && !(l.type === '출산전후휴가' && l.monthlyPay !== undefined);
 }
 
-/** undecidedAsZero: 참여율 미정 배정을 0%로 보고 계산 (계산기의 '잔여', yearView.ts) */
-export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { undecidedAsZero?: boolean } = {}): CapacityResult {
+export function computeCapacity(data: Dataset, s: CapacityScenario): CapacityResult {
   const project = scenarioProject(s);
-  const empty: CapacityResult = { project, months: [], persons: [], total: EMPTY_SUMMARY, byYear: [], monthly: [], excluded: [] };
+  const empty: CapacityResult = { project, months: [], persons: [], total: EMPTY_SUMMARY, decidedOnly: EMPTY_SUMMARY, undecidedCount: 0, byYear: [], monthly: [], excluded: [] };
   if (project.periods.length === 0) return empty;
   const first = ymOf(project.periods[0]!.start);
   const last = ymOf(project.periods.at(-1)!.end);
@@ -203,7 +227,7 @@ export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { unde
   const minBp = s.minRate !== undefined ? rateToBp(s.minRate) : 0;
   const targets = capacityTargets(data, s, first, last);
   const inPeriod = new Set(months);
-  const undecided = new Set(opts.undecidedAsZero ? [] : computeUndecidedMonths(data).filter((u) => inPeriod.has(u.month)).map((u) => u.personId));
+  const undecided = new Set(computeUndecidedMonths(data).filter((u) => inPeriod.has(u.month)).map((u) => u.personId));
 
   // 1~3. 사람 × 달: 제외 판정 · 여유 · 사용 가능 참여율
   const plan = targets.map((p) => {
@@ -218,6 +242,7 @@ export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { unde
       const headroomBp = Math.max(0, rateToBp(limits.maxRate) - otherBp);
       const counts = r ? countLimitedProjects(r.items) : { concurrent: 0, pi: 0 };
       concurrent = Math.max(concurrent, counts.concurrent);
+      const limit = limitReached(counts, limits);
 
       const reason: CapacityReason | undefined = isBeforeHire(p, month)
         ? 'beforeHire'
@@ -225,16 +250,14 @@ export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { unde
           ? 'afterResign'
           : excludedLeave(p, month)
             ? 'leave'
-            : undecided.has(p.id)
-              ? 'undecided'
-              : s.countsTowardLimit && (counts.concurrent + 1 > limits.maxConcurrent || (pi && counts.pi + 1 > limits.maxPI))
-                ? 'limit'
-                : headroomBp === 0
-                  ? 'noHeadroom'
-                  : headroomBp < minBp
-                    ? 'lowHeadroom'
-                    : undefined;
-      return { month, headroomBp, usableBp: reason ? 0 : Math.min(headroomBp, maxBp), ...(reason ? { reason } : {}) };
+            : s.countsTowardLimit && limit && (limit.concurrent !== undefined || (pi && limit.pi !== undefined))
+              ? 'limit'
+              : headroomBp === 0
+                ? 'noHeadroom'
+                : headroomBp < minBp
+                  ? 'lowHeadroom'
+                  : undefined;
+      return { month, headroomBp, usableBp: reason ? 0 : Math.min(headroomBp, maxBp), ...(reason ? { reason } : {}), ...(limit ? { limit } : {}) };
     });
     const fund = suggestFundSource(p, project, data.company);
     return { person: p, pi, concurrent, months: ms, fund };
@@ -281,6 +304,7 @@ export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { unde
     position: x.person.position,
     concurrent: x.concurrent,
     pi: x.pi,
+    undecided: undecided.has(x.person.id),
     months: x.months.map((m) => {
       const key = `${x.person.id}|${m.month}`;
       const reason = m.reason ?? (noSalary.has(key) ? 'noSalary' : undefined);
@@ -312,6 +336,8 @@ export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { unde
     months,
     persons,
     total,
+    decidedOnly: sumCells(cells.filter((c) => !undecided.has(c.personId))),
+    undecidedCount: persons.filter((p) => p.undecided && p.amount > 0).length,
     byYear,
     monthly,
     excluded,

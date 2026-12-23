@@ -3,7 +3,7 @@
  *
  * - 현금·현물 목표를 따로 본다. 한 사람은 재원 제안에 따라 한쪽에만 들어간다.
  * - 인상 대상: 추가 가능 금액이 있는 사람(고를 수 있음). 잔여가 없는 사람은 올려도 가능액이 늘지 않는다.
- *   연봉 미입력·참여율 미정 인원은 가능액에 없으므로 인원 수만 알린다.
+ *   연봉 미입력 인원은 가능액에 없으므로 인원 수만 알린다. 참여율 미정은 0%로 보고 가능액에 들어 있어(D58) 대상에 넣고 인원 수를 함께 알린다.
  * - 인상률은 0.01% 단위로, 가능액이 목표 이상이 되는 최솟값. 가능액은 computeCapacity와 같은 계산(반올림 포함)이라 인상률에 따라 줄지 않는다 → 이분 탐색.
  * - 인상은 가상 과제가 시작하는 달부터 적용한다(그 달에서 급여 이력을 나눔). 기존 과제도 그 달부터 계상액이 늘어난다.
  */
@@ -42,6 +42,8 @@ export interface NeededRaiseSide {
   persons: RaisedPerson[];
   /** 고를 수 있는 사람: 이 재원으로 추가 가능 금액이 있는 사람 */
   candidates: { personId: string; name: string }[];
+  /** 가능액에 든 사람 중 참여율 미정 배정이 있는 인원 수 */
+  undecided: number;
 }
 
 export interface ExistingImpact {
@@ -60,7 +62,7 @@ export interface NeededRaise {
   /** 인상해도 추가 가능 금액이 없는 사람 */
   noEffect: { personId: string; name: string }[];
   /** 가능액에서 뺀 인원 수 */
-  excluded: { noSalary: number; undecided: number };
+  excluded: { noSalary: number };
   /** 찾은 인상률을 적용했을 때 계상액이 늘어나는 기존 과제 */
   existing: ExistingImpact[];
 }
@@ -106,7 +108,7 @@ export function computeNeededRaise(data: Dataset, s: CapacityScenario, base: Cap
     const candidates = open.map(({ personId, name }) => ({ personId, name }));
     const list = open.filter((p) => !chosen || chosen.has(p.personId));
     const ids = new Set(list.map((p) => p.personId));
-    const head = { fund, target: t.target, available: t.available, shortage: -t.diff, candidates };
+    const head = { fund, target: t.target, available: t.available, shortage: -t.diff, candidates, undecided: open.filter((p) => p.undecided).length };
     // 대상자만 담아 다시 계산: 금액은 사람마다 따로 반올림하므로 나머지 인원의 금액은 그대로 더하면 된다
     const own = {
       ...data,
@@ -154,13 +156,12 @@ export function computeNeededRaise(data: Dataset, s: CapacityScenario, base: Cap
     };
   });
 
-  const undecided = base.persons.filter((p) => p.months.some((m) => m.reason === 'undecided'));
   const noSalary = base.persons.filter((p) => p.amount === 0 && p.months.some((m) => m.reason === 'noSalary'));
-  const out = new Set([...undecided, ...noSalary].map((p) => p.personId));
+  const out = new Set(noSalary.map((p) => p.personId));
   return {
     sides,
     noEffect: base.persons.filter((p) => p.amount === 0 && !out.has(p.personId)).map(({ personId, name }) => ({ personId, name })),
-    excluded: { noSalary: noSalary.length, undecided: undecided.length },
+    excluded: { noSalary: noSalary.length },
     existing: existingImpact(data, { ...data, persons: data.persons.map((p) => raiseFrom(p, from, ticksOf.get(p.id) ?? 0)) }),
   };
 }

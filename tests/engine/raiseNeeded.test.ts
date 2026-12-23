@@ -33,7 +33,8 @@ describe('필요 인상률', () => {
       { personId: 'B', name: '가상B', salaryBefore: 36_000_000, salaryAfter: 44_265_600, amountBefore: 3_600_000, amountAfter: 4_426_560 },
     ]);
     expect(r.noEffect).toEqual([{ personId: 'D', name: '가상D' }]);
-    expect(r.excluded).toEqual({ noSalary: 0, undecided: 0 });
+    expect(r.excluded).toEqual({ noSalary: 0 });
+    expect(r.sides[0]!.undecided).toBe(0);
   });
 
   it('새 과제 기본값(천 원 · 구간 행별 버림): 인상률은 같고 인상 후 18,000,000', () => {
@@ -69,11 +70,14 @@ describe('필요 인상률', () => {
     expect(computeNeededRaise(data(), scenario({ targetInKind: undefined } as Partial<CapacityScenario>))).toBeUndefined();
   });
 
-  it('연봉 미입력·참여율 미정 인원은 가능액에서 빼고 인원 수로', () => {
+  it('연봉 미입력 인원은 가능액에서 빼고 인원 수로, 참여율 미정은 0%로 보고 포함 + 인원 수 (D58)', () => {
     const d = data();
-    const r = need({ ...d, persons: [...d.persons, P('N', 0, { salaryHistory: [] }), P('U', 60_000_000)], assignments: [...d.assignments, rate('U', 'X', null)] });
-    expect(r.sides[0]).toMatchObject({ available: 14_640_000, rate: 22.96 });
-    expect(r.excluded).toEqual({ noSalary: 1, undecided: 1 });
+    const persons = [...d.persons, P('N', 0, { salaryHistory: [] })];
+    // 가상B의 과제Y 배정이 미정: 잔여 10%는 그대로라 인상률도 같음
+    const r = need({ ...d, persons, assignments: [...d.assignments, rate('B', 'Y', null)] });
+    expect(r.sides[0]).toMatchObject({ available: 14_640_000, rate: 22.96, undecided: 1 });
+    expect(r.sides[0]!.persons.map((p) => p.personId)).toEqual(['A', 'B']);
+    expect(r.excluded).toEqual({ noSalary: 1 });
     expect(r.noEffect.map((p) => p.personId)).toEqual(['D']);
   });
 

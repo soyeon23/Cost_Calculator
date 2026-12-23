@@ -86,7 +86,7 @@ export function CalcPage() {
   const view = useMemo(() => {
     if (!result.ok || !scope) return undefined;
     const rest = remainingScope(scope, thisMonth());
-    return { scope, rest, amounts: scopeAmounts(dataset, result.report, scope), remaining: computeRemaining(dataset, result.report, rest) };
+    return { scope, rest, amounts: scopeAmounts(dataset, result.report, scope), remaining: computeRemaining(dataset, rest) };
   }, [dataset, result, scope]);
   if (!result.ok || !grid) return <p className="text-red-700">계산 오류: {result.ok ? '' : result.message}</p>;
   const r = result.report;

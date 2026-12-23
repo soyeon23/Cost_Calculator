@@ -10,7 +10,7 @@
 import type { Dataset, YearMonth } from '../domain/types';
 import { compareYm, endDateOf, isYmOrDate, startDateOf, ymOf, ymYear } from '../domain/yearMonth';
 import { computeCells, EMPTY_SUMMARY, sumCells, type CostSummary } from './aggregate';
-import { computeCapacity } from './capacity';
+import { computeCapacity, type LimitReached } from './capacity';
 import { computeCostLines } from './cost';
 import type { CostReport } from './report';
 import { yearCells } from './yearRates';
@@ -151,20 +151,26 @@ export interface Remaining {
   someNoSalary: boolean;
   /** 그 기간에 참여율 미정 배정이 있음 (0%로 보고 계산) */
   undecided: boolean;
+  /** 3책5공 상한에 이미 닿은 달. 추가 과제 여력의 [3책5공] 제외와 같은 판정 (D58) */
+  limit?: LimitReached & { months: YearMonth[]; /** 재직하는 모든 달 */ all: boolean };
 }
 
 const VIRTUAL = { name: '', countsTowardLimit: false, partialMonth: 'daily', roundingOverride: { unit: 1, position: 'cell' }, savedAt: '' } as const;
 
 /** 사람마다 잔여 참여율과 추가 가능 금액. 그 기간에 재직하지 않는 사람은 months = 0 */
-export function computeRemaining(d: Dataset, r: Pick<CostReport, 'undecided'>, s: Pick<RemainingScope, 'start' | 'end'>): Map<string, Remaining> {
-  const cap = computeCapacity(d, { ...VIRTUAL, id: 'remaining', start: s.start, end: s.end, rulePresetId: d.presets[0]?.id ?? 'default' }, { undecidedAsZero: true });
-  const undecided = new Set(r.undecided.filter((u) => compareYm(s.start, u.month) <= 0 && compareYm(u.month, s.end) <= 0).map((u) => u.personId));
+export function computeRemaining(d: Dataset, s: Pick<RemainingScope, 'start' | 'end'>): Map<string, Remaining> {
+  const cap = computeCapacity(d, { ...VIRTUAL, id: 'remaining', start: s.start, end: s.end, rulePresetId: d.presets[0]?.id ?? 'default' });
   const found = new Map(cap.persons.map((p) => [p.personId, p]));
   return new Map(
     d.persons.map((p): [string, Remaining] => {
       const c = found.get(p.id);
       const ms = c?.months.filter((m) => m.reason !== 'beforeHire' && m.reason !== 'afterResign' && m.reason !== 'leave') ?? [];
       const heads = ms.map((m) => m.headroomBp);
+      const limited = ms.filter((m) => m.limit);
+      const most = (k: 'concurrent' | 'pi') => {
+        const n = Math.max(0, ...limited.map((m) => m.limit![k] ?? 0));
+        return n > 0 ? { [k]: n } : {};
+      };
       // 잔여가 0인 달은 급여를 보지 않으므로 연봉이 전혀 없는지는 급여 이력으로 판단
       const noSalary = ms.filter((m) => m.reason === 'noSalary').length;
       const none = p.salaryHistory.length === 0 || (noSalary > 0 && noSalary === ms.filter((m) => m.headroomBp > 0).length);
@@ -176,7 +182,8 @@ export function computeRemaining(d: Dataset, r: Pick<CostReport, 'undecided'>, s
           varies: new Set(heads).size > 1,
           ...(none ? {} : { amount: c?.amount ?? 0 }),
           someNoSalary: !none && noSalary > 0,
-          undecided: undecided.has(p.id),
+          undecided: c?.undecided ?? false,
+          ...(limited.length > 0 ? { limit: { ...most('concurrent'), ...most('pi'), months: limited.map((m) => m.month), all: limited.length === ms.length } } : {}),
         },
       ];
     }),

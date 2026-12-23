@@ -19,7 +19,7 @@ const two = (extra: Partial<Dataset> = {}) =>
     ...extra,
   });
 const year2027 = { start: '2027-01', end: '2027-12' };
-const remain = (d: Dataset, s: { start: string; end: string } = year2027) => computeRemaining(d, computeReport(d), s);
+const remain = (d: Dataset, s: { start: string; end: string } = year2027) => computeRemaining(d, s);
 
 describe('기간 선택', () => {
   it('전체 과제는 연도(기본 올해), 과제 하나는 그 과제의 연차(기본 현재 연차)', () => {
