@@ -70,12 +70,14 @@ function rowsFrom(d) {
         y.year,
         y.start,
         y.end,
-        v(p.laborCostCapByYear?.[y.year]),
+        v(p.laborCostAgreedByYear?.[y.year]?.cash),
+        v(p.laborCostAgreedByYear?.[y.year]?.inKind),
         p.agency || null,
         v(p.cashRatioMin),
         v(p.laborCostCap),
         label('과제', 'partialMonth', p.partialMonth),
         p.businessName || null,
+        v(p.laborCostCapByYear?.[y.year]), // 이전 양식의 열 (기존 합계가 있을 때만 열을 만듦)
       ]),
     ),
     배정: d.assignments.map((a) => [
@@ -121,7 +123,10 @@ XLSX.utils.book_append_sheet(wb, gws, '안내');
 
 for (const s of spec.sheets) {
   const headers = s.columns.map((c) => (c.required || c.requiredOnFirst ? `${c.header}*` : c.header));
-  const ws = XLSX.utils.aoa_to_sheet([headers, s.example, ...(data[s.name] ?? [])]);
+  const rows = data[s.name] ?? [];
+  // 양식에 없는 이전 열(기존 합계)은 --from 데이터에 값이 있을 때만 뒤에 붙임
+  const legacy = (s.legacyColumns ?? []).filter((_, i) => rows.some((r) => r[s.columns.length + i] != null));
+  const ws = XLSX.utils.aoa_to_sheet([[...headers, ...legacy.map((c) => c.header)], [...s.example, ...legacy.map((c) => c.example)], ...rows]);
   s.columns.forEach((c, i) => {
     const cell = ws[XLSX.utils.encode_cell({ r: 0, c: i })];
     cell.c = [{ a: 'template', t: c.note }];

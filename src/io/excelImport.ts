@@ -58,12 +58,16 @@ export interface ColumnSpec {
   note: string;
   default?: string;
   values?: Record<string, string>;
+  /** 이전 양식의 머리글 이름 (같은 열로 읽음) */
+  aliases?: string[];
 }
 export interface SheetSpec {
   name: string;
   required: boolean;
   columns: ColumnSpec[];
   example: string[];
+  /** 지금 양식에는 없지만 이전 양식 파일에서 계속 읽는 열 (example = 이전 양식의 예시 값) */
+  legacyColumns?: (ColumnSpec & { example: string })[];
 }
 export const IMPORT_TEMPLATE = spec as { version: number; guide: string; sheets: SheetSpec[] };
 
@@ -208,7 +212,9 @@ interface RowData {
 
 const normHeader = (s: string) => s.replace(/\*/g, '').replace(/\s+/g, '').trim();
 
-function readSheet(X: XLSXModule, ws: WorkSheet, sheet: SheetSpec, errors: ImportError[]): RowData[] {
+function readSheet(X: XLSXModule, ws: WorkSheet, spec: SheetSpec, errors: ImportError[]): RowData[] {
+  const legacy = spec.legacyColumns ?? [];
+  const sheet = { ...spec, columns: [...spec.columns, ...legacy], example: [...spec.example, ...legacy.map((c) => c.example)] };
   const ref = ws['!ref'];
   if (!ref) return [];
   const range = X.utils.decode_range(ref);
@@ -220,11 +226,12 @@ function readSheet(X: XLSXModule, ws: WorkSheet, sheet: SheetSpec, errors: Impor
     const h = normHeader(text(at(0, c)));
     if (h) colIndex.set(h, c);
   }
-  const missing = sheet.columns.filter((col) => !colIndex.has(normHeader(col.header)));
+  const indexOf = (col: ColumnSpec) => [col.header, ...(col.aliases ?? [])].map((h) => colIndex.get(normHeader(h))).find((c) => c !== undefined);
+  const missing = sheet.columns.filter((col) => indexOf(col) === undefined);
   for (const col of missing.filter((x) => x.required)) errors.push({ sheet: sheet.name, row: 1, col: col.header, reason: '머리글에 이 열이 없음 (양식의 머리글을 바꾸지 마세요)' });
   if (missing.some((x) => x.required)) return [];
   const cellOf = (r: number, col: ColumnSpec): Cell => {
-    const c = colIndex.get(normHeader(col.header));
+    const c = indexOf(col);
     return c === undefined ? undefined : at(r, c);
   };
 
@@ -405,7 +412,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         ['countsTowardLimit', '3책5공 산입', v.countsTowardLimit, p.countsTowardLimit],
         ['agency', '전담기관', v.agency, p.agency],
         ['cashRatioMin', '현금 비율 최소(%)', v.cashRatioMin, p.cashRatioMin],
-        ['capTotal', '전체 기간 한도', v.capTotal, p.laborCostCap],
+        ['capTotal', '전체 기간 협약 인건비', v.capTotal, p.laborCostCap],
         ['partialMonth', '월중계산', v.partialMonth, p.partialMonth],
         ['businessName', '사업명', str(v.businessName), p.businessName ?? ''],
       ];
@@ -423,6 +430,14 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
     yearRow.set(key, row);
     if (endDateOf(str(v.end)) < startDateOf(str(v.start))) errors.push({ sheet: '과제', row, col: '종료월', reason: '종료월이 시작월보다 앞섬' });
     p.periods.push({ year, start: str(v.start), end: str(v.end) });
+    if (v.agreedCash !== undefined || v.agreedInKind !== undefined) {
+      const agreed = {
+        ...(v.agreedCash !== undefined ? { cash: v.agreedCash as number } : {}),
+        ...(v.agreedInKind !== undefined ? { inKind: v.agreedInKind as number } : {}),
+      };
+      p.laborCostAgreedByYear = { ...p.laborCostAgreedByYear, [year]: agreed };
+    }
+    // 이전 양식의 '연차별 한도': 현금·현물로 나누지 않고 기존 합계로 (D46)
     if (v.capByYear !== undefined) p.laborCostCapByYear = { ...p.laborCostCapByYear, [year]: v.capByYear as number };
   }
   for (const p of projects) {

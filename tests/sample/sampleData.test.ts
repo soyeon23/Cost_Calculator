@@ -55,7 +55,11 @@ describe('예시 데이터의 의도된 상황 (computeReport)', () => {
     expect(report).toMatchObject({ isComplete: false, errorCount: 3 });
   });
 
-  it('info는 과제 B 2차년도 한도 미입력 1건', () => {
+  it('전체 기간 총액 470,868,000원 (협약 인건비 입력 방식이 바뀌어도 금액은 그대로)', () => {
+    expect(report.total).toEqual({ cash: 160_812_000, inKind: 310_056_000, total: 470_868_000 });
+  });
+
+  it('info는 과제 B 2차년도 협약 인건비 미입력 1건', () => {
     const infos = report.issues.filter((i) => i.level === 'info');
     expect(infos).toMatchObject([{ code: 'CAP_NOT_SET', projectId: 'sample-pj-b', projectYear: 2 }]);
     expect(report.infoCount).toBe(1);

@@ -37,9 +37,9 @@ const base = (): Rows => ({
     ['가상두리', '2026-05', 38_000_000, 0, 0, 3_990_000, 3_166_666, 'Y', 'Y', 'Y', 'Y'],
   ],
   과제: [
-    ['RS-0000-00000101', '가상 과제 가', 'R&D', 'Y', 1, '2026-04', '2026-12', 200_000_000, '가상 전담기관', 10, null],
-    ['RS-0000-00000101', null, null, null, 2, '2027-01', '2027-12', null, null, null, null],
-    ['RS-0000-00000102', '가상 바우처', '바우처', 'N', 1, '2026-07', '2027-06', 50_000_000, null, null, 120_000_000],
+    ['RS-0000-00000101', '가상 과제 가', 'R&D', 'Y', 1, '2026-04', '2026-12', 80_000_000, '120,000,000', '가상 전담기관', 10, null],
+    ['RS-0000-00000101', null, null, null, 2, '2027-01', '2027-12', null, 0, null, null, null],
+    ['RS-0000-00000102', '가상 바우처', '바우처', 'N', 1, '2026-07', '2027-06', null, null, null, null, 120_000_000],
   ],
   배정: [
     ['가상하나', 'RS-0000-00000101', 33.33, '2026-04', '2027-12', '책임', '현물'],
@@ -118,8 +118,10 @@ describe('정상 가져오기', () => {
         { year: 1, start: '2026-04', end: '2026-12' },
         { year: 2, start: '2027-01', end: '2027-12' },
       ],
-      laborCostCapByYear: { 1: 200_000_000 },
+      laborCostAgreedByYear: { 1: { cash: 80_000_000, inKind: 120_000_000 }, 2: { inKind: 0 } }, // 비운 재원은 값 없음, 0은 0원
     });
+    expect(a.laborCostCapByYear).toBeUndefined();
+    expect(d.projects[1]!.laborCostAgreedByYear).toBeUndefined();
     expect(d.projects[1]).toMatchObject({ projectType: 'voucher', countsTowardLimit: false, laborCostCap: 120_000_000, agency: '' });
   });
 
@@ -245,7 +247,7 @@ describe('오류: 기존 데이터를 만들지 않고 시트·행·열·사유'
   it('그 밖: 같은 과제의 다른 과제명, 겹치는 연차, 같은 급여 시작월, 역순 기간, 잘못된 선택값', () => {
     const rows = base();
     rows['과제']![1]![1] = '다른 이름';
-    rows['과제']!.push(['RS-0000-00000101', null, null, null, 3, '2027-12', '2028-03', null, null, null, null]);
+    rows['과제']!.push(['RS-0000-00000101', null, null, null, 3, '2027-12', '2028-03', null, null, null, null, null]);
     rows['급여']!.push(['가상두리', '2026-05', 1, null, null, null, null, null, null, null, null]);
     rows['배정']![2]![3] = '2027-08';
     rows['배정']![1]![6] = '현금';
@@ -302,7 +304,7 @@ describe('휴직: 출산전후휴가 월지급액 (D36)', () => {
 describe('기간: 일 단위(YYYY-MM-DD)와 월 중 계산 방식 (D37)', () => {
   it('과제·배정 기간에 날짜 텍스트, 엑셀 날짜 칸(1일이 아니면 날짜, 1일이면 월), 월중계산', () => {
     const rows = base();
-    rows['과제']![0] = ['RS-0000-00000101', '가상 과제 가', 'R&D', 'Y', 1, '2026-04-16', '2026-12', 200_000_000, '가상 전담기관', 10, null, '반월'];
+    rows['과제']![0] = ['RS-0000-00000101', '가상 과제 가', 'R&D', 'Y', 1, '2026-04-16', '2026-12', 80_000_000, 120_000_000, '가상 전담기관', 10, null, '반월'];
     rows['배정']![0] = ['가상하나', 'RS-0000-00000101', 33.33, '2026-04-16', '2027-12-31', '책임', '현물'];
     const r = run(rows, (wb) => {
       const as = wb.Sheets['배정']!;
@@ -373,11 +375,29 @@ describe('회사 시트 · 사업명 (D43 보완)', () => {
       wb.SheetNames = wb.SheetNames.filter((n) => n !== '회사');
       const ws = wb.Sheets['과제']!;
       const range = XLSX.utils.decode_range(ws['!ref']!);
-      for (let row = 0; row <= range.e.r; row++) delete ws[XLSX.utils.encode_cell({ r: row, c: 12 })];
-      ws['!ref'] = XLSX.utils.encode_range({ s: range.s, e: { r: range.e.r, c: 11 } });
+      for (let row = 0; row <= range.e.r; row++) delete ws[XLSX.utils.encode_cell({ r: row, c: 13 })];
+      ws['!ref'] = XLSX.utils.encode_range({ s: range.s, e: { r: range.e.r, c: 12 } });
     });
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(r.dataset.company).toEqual({ size: 'sme', specialistRegistered: false });
     expect(r.dataset.projects.map((p) => p.code)).toEqual(['RS-0000-00000101', 'RS-0000-00000102']);
+  });
+
+  it("이전 양식의 '연차별 한도'·'전체 기간 한도'는 기존 합계·전체 기간 협약 인건비로 읽음 (현금·현물로 나누지 않음, D46)", () => {
+    const old = [
+      ['과제번호*', '과제명*', '유형', '3책5공 산입', '연차*', '시작월*', '종료월*', '연차별 한도', '전담기관', '현금 비율 최소(%)', '전체 기간 한도', '월중계산', '사업명'],
+      ['RS-0000-00000001', '가상 과제', 'R&D', 'Y', '1', '2026-04', '2026-12', '300,000,000', '가상 전담기관', '10', '', '일할', '가상 사업'],
+      ['RS-0000-00000101', '가상 과제 가', 'R&D', 'Y', 1, '2026-04', '2026-12', 200_000_000, null, null, 500_000_000, null, null],
+      ['RS-0000-00000101', null, null, null, 2, '2027-01', '2027-12', null, null, null, null, null, null],
+      ['RS-0000-00000102', '가상 바우처', '바우처', 'N', 1, '2026-07', '2027-06', '50,000,000', null, null, null, null, null],
+    ];
+    const r = run(base(), (wb) => {
+      wb.Sheets['과제'] = XLSX.utils.aoa_to_sheet(old);
+    });
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.projects.map((p) => [p.code, p.laborCostCapByYear, p.laborCostCap, p.laborCostAgreedByYear])).toEqual([
+      ['RS-0000-00000101', { 1: 200_000_000 }, 500_000_000, undefined],
+      ['RS-0000-00000102', { 1: 50_000_000 }, undefined, undefined],
+    ]);
   });
 });

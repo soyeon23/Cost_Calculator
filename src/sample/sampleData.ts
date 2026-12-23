@@ -6,7 +6,7 @@
  * - 연도 경계를 넘는 배정: 김가상·이예시의 과제 A 배정 (2026-04 ~ 2027-12)
  * - 참여율 합계 정확히 100%: 김가상 (과제 A 50% + 과제 B 50%, 2026-07 ~ 2027-06)
  * - 참여율 100% 초과 1명: 이예시 (과제 A 60% + 과제 C 50% = 110%, 2027-01 ~ 2027-03) → RATE_OVER 3건
- * - 한도가 비어 있는 연차 1개: 과제 B 2차년도 → CAP_NOT_SET 1건
+ * - 협약 인건비가 비어 있는 연차 1개: 과제 B 2차년도 → CAP_NOT_SET 1건
  * - 퇴사자: 한퇴사 (2027-03-31 퇴사, 배정도 2027-03까지 → 오류 없음)
  * - 연봉 인상자: 윤인상 (2027-04부터 인상된 급여 적용)
  * - 외부 참여 과제: 최테스트 (외부 20%, 금액 없이 참여율 검증에만 반영)
@@ -118,7 +118,7 @@ const projects: Project[] = [
     rulePresetId: DEFAULT_PRESET.id,
     projectType: 'rnd',
     countsTowardLimit: true,
-    laborCostCapByYear: { 1: 90_000_000, 2: 130_000_000 },
+    laborCostAgreedByYear: { 1: { cash: 0, inKind: 90_000_000 }, 2: { cash: 0, inKind: 130_000_000 } },
   },
   {
     id: 'sample-pj-b',
@@ -134,7 +134,7 @@ const projects: Project[] = [
     rulePresetId: DEFAULT_PRESET.id,
     projectType: 'rnd',
     countsTowardLimit: true,
-    laborCostCapByYear: { 1: 160_000_000 }, // 2차년도 한도 비움 (의도)
+    laborCostAgreedByYear: { 1: { cash: 60_000_000, inKind: 100_000_000 } }, // 2차년도 협약 인건비 비움 (의도)
     cashRatioMin: 10,
   },
   {
@@ -148,7 +148,7 @@ const projects: Project[] = [
     rulePresetId: DEFAULT_PRESET.id,
     projectType: 'voucher',
     countsTowardLimit: false,
-    laborCostCapByYear: { 1: 180_000_000 },
+    laborCostAgreedByYear: { 1: { cash: 60_000_000, inKind: 120_000_000 } },
   },
 ];
 
