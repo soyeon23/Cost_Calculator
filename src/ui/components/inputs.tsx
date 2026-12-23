@@ -64,7 +64,7 @@ export function OptionalMoneyInput(props: {
       inputMode="numeric"
       aria-label={props.ariaLabel}
       placeholder={props.placeholder ?? '미입력'}
-      className={cx(inputCls, 'w-32 text-right tabular-nums', props.className)}
+      className={cx(inputCls, 'text-right tabular-nums', props.className ?? 'w-32')}
       value={props.value === undefined ? '' : fmtNum(props.value)}
       onChange={(e) => {
         const d = parseDigits(e.target.value);

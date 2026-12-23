@@ -4,7 +4,7 @@ import { datasetSchema } from '../../src/domain/schema';
 import { computeReport } from '../../src/engine/report';
 import { parseBackupJson } from '../../src/io/backup';
 import { DEFAULT_PRESET } from '../../src/rules';
-import { projectTable, projectYears } from '../../src/ui/cards/projectTable';
+import { agreedDetail, agreedText, projectTable, projectYears } from '../../src/ui/cards/projectTable';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
@@ -38,6 +38,16 @@ describe('연차별 값', () => {
     ]);
     const sum = projectYears(d, r, d.projects[0]!).reduce((s, y) => s + y.amount, 0);
     expect(sum).toBe(r.projects.find((p) => p.projectId === 'p1')!.total.total);
+  });
+  it('재원별 협약 인건비: 합계 안이어도 넘은 재원을 표시, 한쪽만 넣으면 그 재원만', () => {
+    const at = (agreed: { cash?: number; inKind?: number }) => projectYears(d, r, { ...d.projects[0]!, laborCostCapByYear: {}, laborCostAgreedByYear: { 1: agreed } })[0]!;
+    const over = at({ cash: 20_000_000, inKind: 40_000_000 });
+    expect(over).toMatchObject({ cap: 60_000_000, capPct: 50, overCap: true, overText: '현금 초과' });
+    expect(agreedText(over)).toBe('60,000,000');
+    expect(agreedDetail(over)).toBe('현금 30,000,000 / 협약 20,000,000\n현물 0 / 협약 40,000,000');
+    const only = at({ cash: 30_000_000 });
+    expect([only.overCap, only.cap, only.overText, agreedText(only)]).toEqual([false, undefined, undefined, '현금 30,000,000']);
+    expect(agreedText(at({}))).toBeUndefined();
   });
   it('연구수당 비율은 프리셋 값', () => {
     expect(DEFAULT_PRESET.researchAllowanceRate).toBe(0.2);

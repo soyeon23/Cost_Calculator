@@ -122,11 +122,12 @@ describe('연차 다시 나누기 · + 연차 (D40, fix-batch-3)', () => {
     load({ laborCostReviewYears: [2] });
     expect(screen.getByTestId('cost-review-2')).toBeTruthy();
     if (how === '확인 누르기') fireEvent.click(screen.getByRole('button', { name: '2차년도 협약 인건비 확인' }));
-    else fireEvent.change(screen.getByLabelText('2차년도 인건비 한도'), { target: { value: '60000000' } });
+    else fireEvent.change(screen.getByLabelText('2차년도 협약 인건비 현금'), { target: { value: '60000000' } });
     expect(screen.queryByTestId('cost-review-2')).toBeNull();
     save();
     expect(savedProject().laborCostReviewYears).toBeUndefined();
-    expect(savedProject().laborCostCapByYear).toEqual({ 2: how === '확인 누르기' ? 50_000_000 : 60_000_000 });
+    expect(savedProject().laborCostCapByYear).toEqual({ 2: 50_000_000 });
+    expect(savedProject().laborCostAgreedByYear).toEqual(how === '확인 누르기' ? undefined : { 2: { cash: 60_000_000 } });
   });
 
   it('손으로 고친 연차가 있을 때 협약 기간을 바꾸면 물어보고, 취소하면 그대로 + 다름 표시', () => {
@@ -184,7 +185,7 @@ describe('연차 다시 나누기 · + 연차 (D40, fix-batch-3)', () => {
     fill('협약 종료', '2026-06');
     expect(lastMessage()).toContain('협약 기준과 연차 기간이 달라집니다. 협약 변경 승인 후 새 협약 기준을 저장하세요');
     expect(lastMessage()).toContain('확인하면 지웁니다');
-    expect(lastMessage()).toContain('3차 협약 인건비 70,000,000원');
+    expect(lastMessage()).toContain('3차 협약 인건비 기존 합계 70,000,000원');
     expect(lastMessage()).toContain('3차 끝자리 조정');
     expect(lastMessage()).toContain("단계 '1단계'의 3~3차");
     save();
@@ -291,11 +292,12 @@ describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추�
       ['2028-01', '2028-12'],
     ]);
     expect(window.confirm).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('2차년도 인건비 한도'), { target: { value: '50,000,000' } });
+    fireEvent.change(screen.getByLabelText('2차년도 협약 인건비 현금'), { target: { value: '50,000,000' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 다년 과제')!;
     expect(saved.periods).toHaveLength(3);
-    expect(saved.laborCostCapByYear).toEqual({ 2: 50_000_000 });
+    expect(saved.laborCostAgreedByYear).toEqual({ 2: { cash: 50_000_000 } });
+    expect(saved.laborCostCapByYear).toBeUndefined();
   });
 
   it('협약 기간 없이 추가하면 오류', () => {
@@ -303,6 +305,52 @@ describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추�
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(screen.getByText(/협약 기간: 입력 필요/)).toBeTruthy();
+  });
+});
+
+describe('협약 인건비 칸 (D46, fix-batch-3)', () => {
+  const load = (over: Partial<Project> = {}) => {
+    appStore.getState().replaceDataset(dataset({ projects: [project({ id: 'c', name: '가상', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], ...over })] }));
+    render(<ProjectPanel projectId="c" />);
+  };
+  const put = (fund: '현금' | '현물', value: string) => fireEvent.change(screen.getByLabelText(`1차년도 협약 인건비 ${fund}`), { target: { value } });
+  const total = () => screen.getByTestId('agreed-total-1').textContent;
+  const save = () => fireEvent.click(screen.getByRole('button', { name: '저장' }));
+  const saved = () => appStore.getState().dataset.projects[0]!;
+
+  it('현금·현물을 넣으면 합계를 계산해 보여 주고, 둘 다 저장', () => {
+    load();
+    expect(screen.getByText('사업계획서(협약서) 사업비 표의 해당 연차 인건비 금액')).toBeTruthy();
+    put('현금', '30000000');
+    expect(total()).toBe('-');
+    put('현물', '70,000,000');
+    expect(total()).toBe('100,000,000');
+    save();
+    expect(saved().laborCostAgreedByYear).toEqual({ 1: { cash: 30_000_000, inKind: 70_000_000 } });
+  });
+
+  it('기존 합계: 그대로 보이고 열어서 저장해도 유지, 둘 다 채우면 새 합계 + 다르면 표시', () => {
+    load({ laborCostCapByYear: { 1: 120_000_000 } });
+    expect(total()).toBe('120,000,000');
+    expect(screen.getByTestId('legacy-total-1').textContent).toContain('기존 합계');
+    expect(valueOf('1차년도 협약 인건비 현금')).toBe(''); // 짐작해서 나누지 않음
+    put('현금', '30000000');
+    expect(total()).toBe('120,000,000');
+    put('현물', '70000000');
+    expect(total()).toBe('100,000,000');
+    expect(screen.getByTestId('legacy-total-1').textContent).toContain('기존 합계 120,000,000과 다름');
+    put('현물', '90000000');
+    expect(screen.queryByTestId('legacy-total-1')).toBeNull();
+    save();
+    expect(saved()).toMatchObject({ laborCostCapByYear: { 1: 120_000_000 }, laborCostAgreedByYear: { 1: { cash: 30_000_000, inKind: 90_000_000 } } });
+  });
+
+  it('기존 합계 지우기', () => {
+    load({ laborCostCapByYear: { 1: 120_000_000 } });
+    fireEvent.click(screen.getByRole('button', { name: '1차년도 기존 합계 지우기' }));
+    expect(total()).toBe('-');
+    save();
+    expect(saved().laborCostCapByYear).toBeUndefined();
   });
 });
 

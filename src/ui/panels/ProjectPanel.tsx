@@ -1,5 +1,5 @@
-/** 과제 패널: 과제 정보 · 연차 기간 · 연차별 인건비 한도 · 유형 · 3책5공 · 프리셋 */
-import { useState } from 'react';
+/** 과제 패널: 과제 정보 · 연차 기간 · 연차별 협약 인건비 · 유형 · 3책5공 · 프리셋 */
+import { Fragment, useState } from 'react';
 import type { CostMethod, NewHireUntilMode, PartialMonthMode, Person, Project, ProjectPeriod, ProjectStage, ProjectType, RoundingPosition } from '../../domain/types';
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
@@ -9,7 +9,8 @@ import { projectTags, type Tag } from '../calculator/tags';
 import { readDate } from '../../domain/dateInput';
 import { nextPeriod, planResplit, resplitMessage, samePeriod, samePeriods, splitAgreement } from '../../engine/periods';
 import { AgreementSection } from './AgreementSection';
-import { allowanceRateOf, projectYears } from '../cards/projectTable';
+import { compareLaborCost } from '../../engine/laborCost';
+import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { appStore, useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
@@ -29,8 +30,11 @@ const FIELD_LABELS: Record<string, string> = {
   start: '시작월',
   end: '종료월',
   rulePresetId: '적용 프리셋',
-  laborCostCapByYear: '연차별 한도',
-  laborCostCap: '전체 기간 한도',
+  laborCostCapByYear: '협약 인건비 기존 합계',
+  laborCostAgreedByYear: '협약 인건비',
+  cash: '현금',
+  inKind: '현물',
+  laborCostCap: '전체 기간 협약 인건비',
   cashRatioMin: '현금 최소 비율',
   projectType: '과제 유형',
   announceDate: '공고일',
@@ -44,10 +48,20 @@ const dateOrUndef = (v: string | undefined, kind: 'start' | 'end') => (v && v.tr
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { rnd: 'R&D', voucher: '바우처', other: '기타' };
 
 interface PeriodRow extends ProjectPeriod {
-  cap: number | undefined;
+  /** 협약 인건비 (원, 둘 다 선택) */
+  cash?: number | undefined;
+  inKind?: number | undefined;
+  /** 기존 합계 (v7 이전 한도). 새로 넣을 수는 없고 지우기만 */
+  cap?: number | undefined;
   /** 연차를 다시 나눠 기간이 바뀜: 협약 인건비 확인 필요 (D40) */
   review?: boolean;
 }
+
+const hasCost = (r: PeriodRow) => r.cash !== undefined || r.inKind !== undefined || r.cap !== undefined;
+const costOf = (r: PeriodRow) => ({ ...(r.cash !== undefined ? { cash: r.cash } : {}), ...(r.inKind !== undefined ? { inKind: r.inKind } : {}) });
+/** 확인창에 보일 협약 인건비 글자: '현금 N원 · 현물 N원 · 기존 합계 N원' */
+const costText = (r: PeriodRow) =>
+  ([['현금', r.cash], ['현물', r.inKind], ['기존 합계', r.cap]] as const).flatMap(([k, v]) => (v !== undefined ? [`${k} ${fmtNum(v)}원`] : [])).join(' · ');
 
 const ADD_YEAR_NOTE = {
   full: '협약 기간이 모두 나뉘었어요',
@@ -106,6 +120,8 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const [rows, setRows] = useState<PeriodRow[]>(() =>
     [...props.initial.periods].sort((a, b) => a.year - b.year).map((x) => ({
       ...x,
+      cash: props.initial.laborCostAgreedByYear?.[x.year]?.cash,
+      inKind: props.initial.laborCostAgreedByYear?.[x.year]?.inKind,
       cap: props.initial.laborCostCapByYear?.[x.year],
       review: props.initial.laborCostReviewYears?.includes(x.year) ?? false,
     })),
@@ -132,7 +148,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     const plan = planResplit({
       before: rows,
       after,
-      costByYear: Object.fromEntries(rows.flatMap((r) => (r.cap !== undefined ? [[r.year, `${fmtNum(r.cap)}원`]] : []))),
+      costByYear: Object.fromEntries(rows.filter(hasCost).map((r) => [r.year, costText(r)])),
       ...(p.finalRateAdjust ? { finalRateAdjust: p.finalRateAdjust } : {}),
       ...(p.stages ? { stages: p.stages } : {}),
     });
@@ -143,7 +159,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     setRows(
       after.map((x) => {
         const old = rows.find((r) => r.year === x.year);
-        return { ...x, cap: old?.cap, review: (old?.review ?? false) || plan.reviewYears.includes(x.year) };
+        return { ...x, cash: old?.cash, inKind: old?.inKind, cap: old?.cap, review: (old?.review ?? false) || plan.reviewYears.includes(x.year) };
       }),
     );
     if (plan.removed.length > 0) set({ finalRateAdjust: plan.finalRateAdjust, stages: plan.stages });
@@ -157,7 +173,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     const next = nextPeriod(rows, agreement);
     if (typeof next === 'string') return setAddNote(ADD_YEAR_NOTE[next]);
     setAddNote(undefined);
-    setRows([...rows, { ...next, cap: undefined }]);
+    setRows([...rows, next]);
   };
 
   const save = () => {
@@ -182,7 +198,9 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     }
     const caps: Record<number, number> = {};
     for (const r of rows) if (r.cap !== undefined) caps[r.year] = r.cap;
-    const reviewYears = rows.filter((r) => r.review && r.cap !== undefined).map((r) => r.year);
+    const agreed: NonNullable<Project['laborCostAgreedByYear']> = {};
+    for (const r of rows) if (r.cash !== undefined || r.inKind !== undefined) agreed[r.year] = costOf(r);
+    const reviewYears = rows.filter((r) => r.review && hasCost(r)).map((r) => r.year);
     const candidate: Project = {
       id: p.id,
       code: p.code.trim(),
@@ -197,7 +215,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       ...(p.costMethod === 'finalRate' ? { costMethod: 'finalRate' as const } : {}),
       ...(p.costMethod === 'finalRate' && p.finalRateAdjust && Object.keys(p.finalRateAdjust).length > 0 ? { finalRateAdjust: p.finalRateAdjust } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
-      ...(p.laborCostAgreedByYear ? { laborCostAgreedByYear: p.laborCostAgreedByYear } : {}),
+      ...(Object.keys(agreed).length > 0 ? { laborCostAgreedByYear: agreed } : {}),
       ...(reviewYears.length > 0 ? { laborCostReviewYears: reviewYears } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
@@ -243,6 +261,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
 
   return (
     <SidePanel
+      wide
       title={props.isNew ? '과제 추가' : props.initial.name || '과제'}
       onClose={props.onClose}
       footer={
@@ -292,7 +311,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       </Section>
 
       <Section
-        title="연차 기간 · 인건비 한도"
+        title="연차 기간 · 협약 인건비"
         action={
           <div className="flex flex-wrap items-center justify-end gap-1">
             {addNote && (
@@ -318,42 +337,77 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
             </button>
           </p>
         )}
-        <table className="text-sm">
+        <table className={cx('w-full text-sm', rows.length === 0 && 'hidden')} data-testid="year-rows">
           <thead className="text-left text-xs text-slate-500">
             <tr>
-              <th className="pr-2 font-normal">연차</th>
+              <th colSpan={3} />
+              <th colSpan={3} className="pb-0.5 font-normal">
+                협약 인건비 (원, 선택)
+              </th>
+            </tr>
+            <tr>
+              <th className="pr-1 font-normal whitespace-nowrap">연차</th>
               <th className="pr-1 font-normal">시작월</th>
               <th className="pr-1 font-normal">종료월</th>
-              <th className="font-normal">인건비 한도 (원, 선택)</th>
+              <th className="pr-1 font-normal">현금</th>
+              <th className="pr-1 font-normal">현물</th>
+              <th className="text-right font-normal">합계</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.year}>
-                <td className="py-0.5 pr-2">{r.year}차</td>
-                <td className="py-0.5 pr-1">
-                  <YmInput allowDate ariaLabel={`${r.year}차년도 시작월`} value={r.start} onChange={(v) => setRow(i, { start: v })} />
-                </td>
-                <td className="py-0.5 pr-1">
-                  <YmInput allowDate ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
-                </td>
-                <td className="py-0.5">
-                  <OptionalMoneyInput ariaLabel={`${r.year}차년도 인건비 한도`} value={r.cap} onChange={(v) => setRow(i, { cap: v, review: false })} />
-                  {r.review && r.cap !== undefined && (
-                    <span className="mt-0.5 flex items-center gap-1 text-xs text-orange-800" data-testid={`cost-review-${r.year}`}>
-                      기간이 바뀐 연차 — 협약 인건비 확인 필요
-                      <button type="button" className="text-brand-600 hover:underline" aria-label={`${r.year}차년도 협약 인건비 확인`} onClick={() => setRow(i, { review: false })}>
-                        확인
-                      </button>
-                    </span>
+            {rows.map((r, i) => {
+              const c = compareLaborCost({ laborCostCapByYear: r.cap !== undefined ? { [r.year]: r.cap } : {}, laborCostAgreedByYear: { [r.year]: costOf(r) } }, r.year, { cash: 0, inKind: 0 });
+              const legacyDiffers = c.replaced && r.cap !== undefined && r.cap !== c.total;
+              return (
+                <Fragment key={r.year}>
+                  <tr className="align-top">
+                    <td className="py-1.5 pr-1 whitespace-nowrap">{r.year}차</td>
+                    <td className="py-0.5 pr-1">
+                      <YmInput allowDate className="w-24" ariaLabel={`${r.year}차년도 시작월`} value={r.start} onChange={(v) => setRow(i, { start: v })} />
+                    </td>
+                    <td className="py-0.5 pr-1">
+                      <YmInput allowDate className="w-24" ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
+                    </td>
+                    <td className="py-0.5 pr-1">
+                      <OptionalMoneyInput className="w-28" ariaLabel={`${r.year}차년도 협약 인건비 현금`} value={r.cash} onChange={(v) => setRow(i, { cash: v, review: false })} />
+                    </td>
+                    <td className="py-0.5 pr-1">
+                      <OptionalMoneyInput className="w-28" ariaLabel={`${r.year}차년도 협약 인건비 현물`} value={r.inKind} onChange={(v) => setRow(i, { inKind: v, review: false })} />
+                    </td>
+                    <td className="py-1.5 text-right whitespace-nowrap tabular-nums" data-testid={`agreed-total-${r.year}`}>
+                      {c.total !== undefined ? fmtNum(c.total) : '-'}
+                    </td>
+                  </tr>
+                  {((r.cap !== undefined && (!c.replaced || legacyDiffers)) || (r.review && hasCost(r))) && (
+                    <tr>
+                      <td colSpan={6} className="pb-1 text-right text-xs text-slate-600">
+                        {r.cap !== undefined && (!c.replaced || legacyDiffers) && (
+                          <span className="block" data-testid={`legacy-total-${r.year}`}>
+                            {legacyDiffers ? `기존 합계 ${fmtNum(r.cap)}과 다름 (새 합계로 비교)` : '기존 합계 (현금 + 현물과 비교). 현금·현물을 모두 넣으면 새 합계로 바뀜'}{' '}
+                            <button type="button" className="text-brand-600 hover:underline" aria-label={`${r.year}차년도 기존 합계 지우기`} onClick={() => setRow(i, { cap: undefined, review: false })}>
+                              지우기
+                            </button>
+                          </span>
+                        )}
+                        {r.review && hasCost(r) && (
+                          <span className="block text-orange-800" data-testid={`cost-review-${r.year}`}>
+                            기간이 바뀐 연차 — 협약 인건비 확인 필요{' '}
+                            <button type="button" className="text-brand-600 hover:underline" aria-label={`${r.year}차년도 협약 인건비 확인`} onClick={() => setRow(i, { review: false })}>
+                              확인
+                            </button>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
                   )}
-                </td>
-              </tr>
-            ))}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
+        <p className="text-[13px] text-slate-600">사업계획서(협약서) 사업비 표의 해당 연차 인건비 금액</p>
         <ul className="list-disc pl-4 text-xs text-slate-500">
-          <li>한도를 비운 연차는 '한도 미입력'(참고)으로 표시</li>
+          <li>넣은 재원만 계상액과 비교해 넘으면 경고 · 비운 연차는 '협약 인건비 미입력'(참고)으로 표시</li>
           <li>기간을 바꾸면 기본값 배정(과제 전체 기간)도 새 기간을 따라감 · 기간을 직접 정한 배정은 그대로</li>
         </ul>
       </Section>
@@ -414,7 +468,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               <Field label="현금 최소 비율 (%, 선택)">
                 <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />
               </Field>
-              <Field label="전체 기간 인건비 한도 (선택)">
+              <Field label="전체 기간 협약 인건비 (원, 현금 + 현물, 선택)">
                 <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
               </Field>
             </div>
@@ -489,7 +543,7 @@ function advancedTags(p: Project, persons: Person[], cashRatioText: string): Tag
   if (p.projectType !== 'rnd') tags.push({ label: '과제 유형', value: PROJECT_TYPE_LABEL[p.projectType] });
   if (!p.countsTowardLimit) tags.push({ label: '3책5공', value: '산입 안 함' });
   if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
-  if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 한도', value: `${fmtNum(p.laborCostCap)}원` });
+  if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 협약 인건비', value: `${fmtNum(p.laborCostCap)}원` });
   if (p.announceDate) tags.push({ label: '공고일', value: p.announceDate });
   if (p.businessName?.trim()) tags.push({ label: '사업명', value: p.businessName.trim() });
   if (p.stages && p.stages.length > 0) tags.push({ label: '단계', value: `${p.stages.length}개` });
@@ -542,7 +596,7 @@ function YearAmounts({ project }: { project: Project }) {
             <th className="font-normal">연차</th>
             <th className="font-normal">기간</th>
             <th className="text-right font-normal">계상액</th>
-            <th className="text-right font-normal">한도</th>
+            <th className="text-right font-normal">협약 인건비</th>
             <th className="text-right font-normal">연구수당 한도</th>
           </tr>
         </thead>
@@ -553,8 +607,13 @@ function YearAmounts({ project }: { project: Project }) {
               <td className="text-[13px] text-slate-600">
                 {y.start}~{y.end}
               </td>
-              <td className={cx('text-right', y.overCap && 'font-semibold text-red-700')}>{fmtNum(y.amount)}</td>
-              <td className="text-right text-slate-600">{y.cap !== undefined ? fmtNum(y.cap) : '미입력'}</td>
+              <td className={cx('text-right', y.overCap && 'font-semibold text-red-700')}>
+                {fmtNum(y.amount)}
+                {y.overText && <span className="ml-1 text-[13px]">{y.overText}</span>}
+              </td>
+              <td className="text-right text-slate-600" title={agreedDetail(y)}>
+                {agreedText(y) ?? '미입력'}
+              </td>
               <td className="text-right" data-testid={`allowance-${y.year}`}>
                 {fmtNum(y.allowance)}
               </td>

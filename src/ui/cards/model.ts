@@ -265,7 +265,7 @@ export function worstExceed(r: CostReport, personId: string): { start: YearMonth
 export interface Summary {
   errorPersons: number;
   warningPersons: number;
-  /** 사람이 아닌 과제 단위 경고·오류(인건비 한도·현금 비율) 건수 */
+  /** 사람이 아닌 과제 단위 경고·오류(협약 인건비·현금 비율) 건수 */
   projectWarnings: number;
   /** 급여 미입력(참여율 점검 전용) 참여 인원 수 */
   rateOnlyPersons: number;

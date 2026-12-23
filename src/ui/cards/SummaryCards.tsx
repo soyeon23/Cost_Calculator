@@ -1,5 +1,5 @@
 /**
- * 계산기 요약 (C10, D40): 왼쪽 과제별 표(현재 연차 계상액 · 한도 · 연구수당 한도), 오른쪽 '확인 필요'.
+ * 계산기 요약 (C10, D40): 왼쪽 과제별 표(현재 연차 계상액 · 협약 인건비 · 연구수당 한도), 오른쪽 '확인 필요'.
  * 총액은 표 아래 작은 한 줄 '등록 과제 전체 기간 합계 · 현금 · 현물 · 상태'.
  */
 import type { Dataset } from '../../domain/types';
@@ -9,7 +9,7 @@ import { TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
 import type { summarize } from './model';
-import { allowanceRateOf, projectTable, type ProjectTableRow } from './projectTable';
+import { agreedDetail, agreedText, allowanceRateOf, projectTable, type ProjectTableRow } from './projectTable';
 
 const card = 'rounded-2xl border bg-white p-5 text-left';
 const pct = (x: number) => `${Math.floor(x * 10) / 10}%`;
@@ -60,8 +60,8 @@ export function SummaryCards(props: {
                   <th className="py-1.5 pr-3 font-normal">과제</th>
                   <th className="py-1.5 pr-3 font-normal">현재 연차 (기간)</th>
                   <th className="py-1.5 pr-3 text-right font-normal">계상액</th>
-                  <th className="py-1.5 pr-3 text-right font-normal">연차 한도</th>
-                  <th className="py-1.5 pr-3 text-right font-normal">한도 대비</th>
+                  <th className="py-1.5 pr-3 text-right font-normal">협약 인건비</th>
+                  <th className="py-1.5 pr-3 text-right font-normal">협약 대비</th>
                   <th className="py-1.5 text-right font-normal" title="고시 제26조①: 수정인건비의 20% 이내(미지급 인건비가 있으면 제외)">
                     연구수당 한도
                   </th>
@@ -101,9 +101,10 @@ export function SummaryCards(props: {
                       <td className="num py-1.5 pr-3 text-right" data-testid={`project-year-amount-${row.projectId}`}>
                         {y ? fmtNum(y.amount) : '-'}
                       </td>
-                      <td className="num py-1.5 pr-3 text-right text-slate-600">{y?.cap !== undefined ? fmtNum(y.cap) : <span className="text-[13px] text-slate-400">미입력</span>}</td>
+                      <td className="num py-1.5 pr-3 text-right text-slate-600" title={y && agreedDetail(y)} data-testid={`project-agreed-${row.projectId}`}>{(y && agreedText(y)) ?? <span className="text-[13px] text-slate-400">미입력</span>}</td>
                       <td className={cx('num py-1.5 pr-3 text-right', y?.overCap ? 'font-semibold text-red-700' : 'text-slate-600')} data-testid={`project-cap-pct-${row.projectId}`}>
-                        {y?.capPct !== undefined ? pct(y.capPct) : '-'}
+                        {y?.capPct !== undefined ? pct(y.capPct) : y?.overText ? '' : '-'}
+                        {y?.overText && <span className="block whitespace-nowrap text-[13px]">{y.overText}</span>}
                       </td>
                       <td className="num py-1.5 text-right text-slate-600" data-testid={`project-allowance-${row.projectId}`}>
                         {y ? fmtNum(y.allowance) : '-'}
