@@ -458,7 +458,7 @@ function validateFundSources(data: Dataset, persons: Map<string, Person>, projec
           issues.push({
             level: 'warning',
             code: 'NEW_HIRE_OUT_OF_WINDOW',
-            message: `${tag} ${FUND_SOURCE_LABEL.cashNewHire} 재원이지만 입사일 ${person.hireDate}이(가) 인정 기간(${w.from}~${w.until ?? ''}) 밖`,
+            message: `${tag} ${FUND_SOURCE_LABEL.cashNewHire} 재원이지만 입사일 ${person.hireDate}이(가) 신규채용 인정 시작 ${w.from}보다 앞섬`,
             ...base,
           });
         }

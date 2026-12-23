@@ -1,6 +1,7 @@
 /** A1: 재직과 참여 분리, 배정별 재원 (고시 제65조④, D35) */
 import { describe, expect, it } from 'vitest';
 import type { CompanySettings } from '../../src/domain/types';
+import { datasetSchema } from '../../src/domain/schema';
 import { computeReport } from '../../src/engine/report';
 import {
   addMonthsToDate,
@@ -17,12 +18,13 @@ const large: CompanySettings = { size: 'large', specialistRegistered: false };
 const pj = project({ id: 'pj', announceDate: '2026-03-02', periods: [{ year: 1, start: '2026-04', end: '2026-12' }, { year: 2, start: '2027-01', end: '2027-12' }] });
 
 describe('신규채용 인정 기간', () => {
-  it('시작 기본값 = 공고일 6개월 전, 끝 기본값 = 과제 종료일(월만 있으면 말일)', () => {
-    expect(newHireWindow(pj)).toEqual({ from: '2025-09-02', until: '2027-12-31', fromIsDefault: true });
+  it('시작 기본값 = 공고일 6개월 전, 끝은 없음 (D49)', () => {
+    expect(newHireWindow(pj)).toEqual({ from: '2025-09-02', fromIsDefault: true });
   });
-  it('끝: 1차년도 종료일 / 직접 입력', () => {
-    expect(newHireWindow({ ...pj, newHireUntilMode: 'year1End' })?.until).toBe('2026-12-31');
-    expect(newHireWindow({ ...pj, newHireUntilMode: 'custom', newHireUntil: '2026-06-30' })?.until).toBe('2026-06-30');
+  it('이전 데이터에 저장된 인정 끝은 읽을 때 무시', () => {
+    const d = dataset({ projects: [{ ...pj, newHireUntilMode: 'custom', newHireUntil: '2026-06-30' } as typeof pj] });
+    const r = datasetSchema.safeParse(d);
+    expect(r.success && r.data.projects[0]).toEqual(pj);
   });
   it('시작을 직접 입력하면 그 값 (공고일 없이도 판정 가능)', () => {
     const w = newHireWindow({ ...pj, announceDate: undefined, newHireFrom: '2026-01-01' });
@@ -52,10 +54,8 @@ describe('재원 제안 (제안만, 확정 아님)', () => {
     expect(suggestFundSource(person({ id: 'a', hireDate: '2025-09-02' }), pj, sme).source).toBe('cashNewHire');
     expect(suggestFundSource(person({ id: 'b', hireDate: '2025-09-01' }), pj, sme).source).toBe('inKind');
   });
-  it('인정 끝 다음 날 입사는 제외', () => {
-    const p = { ...pj, newHireUntilMode: 'year1End' as const };
-    expect(suggestFundSource(person({ id: 'a', hireDate: '2026-12-31' }), p, sme).source).toBe('cashNewHire');
-    expect(suggestFundSource(person({ id: 'b', hireDate: '2027-01-01' }), p, sme).source).toBe('inKind');
+  it('끝을 두지 않음: 2차년도 입사도 제안', () => {
+    expect(suggestFundSource(person({ id: 'b', hireDate: '2027-06-01' }), pj, sme).source).toBe('cashNewHire');
   });
   it('인정 시작을 직접 넣으면 근거 문장도 그 기준', () => {
     expect(suggestFundSource(person({ id: 'n', hireDate: '2026-02-01' }), { ...pj, newHireFrom: '2026-01-01' }, sme).reason).toBe(

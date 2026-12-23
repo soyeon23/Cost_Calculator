@@ -110,10 +110,6 @@ export interface Project {
   announceDate?: string;
   /** 신규채용 인정 시작일 YYYY-MM-DD. 없으면 공고일 6개월 전 */
   newHireFrom?: string;
-  /** 신규채용 인정 끝: 과제 종료일(기본) / 1차년도 종료일 / 직접 입력(newHireUntil) */
-  newHireUntilMode?: NewHireUntilMode;
-  /** newHireUntilMode = 'custom'일 때 YYYY-MM-DD */
-  newHireUntil?: string;
   /** 월 중 시작·종료 달 계산 방식 (D37). 없으면 'full'(한 달, 이전 데이터와 같은 결과). 새 과제는 'daily' */
   partialMonth?: PartialMonthMode;
   /** 과제별 금액 반올림 (D38): 단위(1 = 원, 1000 = 천 원) × 위치 × 방법(버림·반올림, 없으면 버림, D47). 없으면 프리셋 규칙 · 셀별 */
@@ -173,8 +169,6 @@ export interface AgreementSnapshot {
 }
 
 export type CostMethod = 'segment' | 'finalRate';
-
-export type NewHireUntilMode = 'projectEnd' | 'year1End' | 'custom';
 
 /** 일할(일수 ÷ 그 달 일수) / 반월(0.5개월) / 한 달 */
 export type PartialMonthMode = 'daily' | 'half' | 'full';

@@ -5,12 +5,11 @@
  * 제안 규칙
  * - 대기업: 신규채용 현금을 제안하지 않음 → 현물
  * - 공고일 미입력(인정 시작도 없음): 판정 불가 → 현물 + 'ANNOUNCE_DATE_MISSING' 안내
- * - 중소·중견기업이고 입사일이 신규채용 인정 기간 안: 현금-신규채용 (제65조④제1호)
+ * - 중소·중견기업이고 입사일이 공고일 6개월 전(또는 직접 넣은 인정 시작일) 이후: 현금-신규채용 (제65조④제1호, D49)
  * - 그 밖: 현물
  * - 전문연구사업자 신고가 켜져 있으면 현금-전문연구사업자를 고를 수 있게만 함 (기본값은 현물)
  */
 import type { CompanySettings, FundSource, Person, Project } from '../domain/types';
-import { DATE_RE, compareYm, isYearMonth } from '../domain/yearMonth';
 
 export const FUND_SOURCE_LABEL: Record<FundSource, string> = {
   inKind: '현물',
@@ -43,47 +42,21 @@ export function addMonthsToDate(date: string, n: number): string {
   return `${String(ny).padStart(4, '0')}-${String(nm).padStart(2, '0')}-${String(nd).padStart(2, '0')}`;
 }
 
-/** 기간 끝(YYYY-MM 또는 YYYY-MM-DD) → 그날(월만 있으면 말일) */
-export function endDateOf(value: string): string | undefined {
-  if (DATE_RE.test(value)) return value;
-  if (!isYearMonth(value)) return undefined;
-  const y = Number(value.slice(0, 4));
-  const m = Number(value.slice(5, 7));
-  return `${value}-${String(lastDayOf(y, m)).padStart(2, '0')}`;
-}
-
 export interface NewHireWindow {
   from: string;
-  until?: string;
   /** 인정 시작이 공고일 6개월 전 기본값인지 */
   fromIsDefault: boolean;
 }
 
-/** 신규채용 인정 기간. 공고일과 인정 시작이 모두 없으면 undefined (판정 불가) */
-export function newHireWindow(project: Project): NewHireWindow | undefined {
+/** 신규채용 인정 시작일 (이날 이후 입사, 끝은 두지 않음 D49). 공고일과 인정 시작이 모두 없으면 undefined (판정 불가) */
+export function newHireWindow(project: Pick<Project, 'newHireFrom' | 'announceDate'>): NewHireWindow | undefined {
   const from = project.newHireFrom ?? (project.announceDate ? addMonthsToDate(project.announceDate, -6) : undefined);
-  if (!from) return undefined;
-  const periods = [...project.periods].filter((p) => isYearMonth(p.end.slice(0, 7))).sort((a, b) => a.year - b.year);
-  let until: string | undefined;
-  switch (project.newHireUntilMode ?? 'projectEnd') {
-    case 'projectEnd': {
-      const last = [...periods].sort((a, b) => compareYm(a.end.slice(0, 7), b.end.slice(0, 7))).at(-1);
-      until = last ? endDateOf(last.end) : undefined;
-      break;
-    }
-    case 'year1End':
-      until = periods[0] ? endDateOf(periods[0].end) : undefined;
-      break;
-    case 'custom':
-      until = project.newHireUntil;
-      break;
-  }
-  return { from, ...(until ? { until } : {}), fromIsDefault: project.newHireFrom === undefined };
+  return from ? { from, fromIsDefault: project.newHireFrom === undefined } : undefined;
 }
 
-/** 입사일이 인정 기간 안인지 (from ≤ 입사일 ≤ until) */
+/** 입사일이 인정 시작일 이후인지 (당일 포함) */
 export function hiredInWindow(person: Person, w: NewHireWindow): boolean {
-  return person.hireDate >= w.from && (w.until === undefined || person.hireDate <= w.until);
+  return person.hireDate >= w.from;
 }
 
 export interface FundSuggestion {

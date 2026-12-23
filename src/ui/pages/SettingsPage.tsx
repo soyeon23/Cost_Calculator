@@ -244,7 +244,7 @@ export function SettingsPage() {
         <div className="space-y-0.5 text-xs text-slate-500" data-testid="basis-notes">
           <p>과제마다 정하는 값의 근거</p>
           <ul className="list-disc pl-4">
-            <li>현금 최소 비율 · 신규채용 인정 기간 끝: 사업별 공고 (과제 패널 › 추가 설정)</li>
+            <li>현금 최소 비율 · 신규채용 인정 시작(기본 공고일 6개월 전): 사업별 공고 (과제 패널 › 추가 설정)</li>
             <li>재원 '현금' 인정 (신규채용 · 전문연구사업자 · 중앙행정기관 인정): 연구개발비 사용 기준 제65조④</li>
             <li>월 중 계산 '반월': 고시 기준이 아닌 기관 관행 — 전문기관 지침 확인</li>
           </ul>

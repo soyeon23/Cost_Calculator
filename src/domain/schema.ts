@@ -158,8 +158,7 @@ export const projectSchema: z.ZodType<Project> = z.object({
   cashRatioMin: percent.optional(),
   announceDate: date.optional(),
   newHireFrom: date.optional(),
-  newHireUntilMode: z.enum(['projectEnd', 'year1End', 'custom']).optional(),
-  newHireUntil: date.optional(),
+  // 이전 데이터의 newHireUntilMode·newHireUntil(인정 끝)은 스키마에 없어 읽을 때 버려진다 (D49)
   partialMonth: z.enum(['daily', 'half', 'full'], { error: '월 중 계산 방식은 일할·반월·한 달 중 하나' }).optional(),
   roundingOverride: z
     .object({
