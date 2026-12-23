@@ -3,6 +3,8 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Project } from '../../src/domain/types';
+import { computeReport } from '../../src/engine/report';
 import { appStore } from '../../src/store';
 import { navStore } from '../../src/ui/nav';
 import { NEW_PROJECT, ProjectPanel } from '../../src/ui/panels/ProjectPanel';
@@ -63,6 +65,132 @@ describe('날짜 입력 형식 (fix-batch-3)', () => {
     fireEvent.focus(screen.getByLabelText('협약 종료'));
     fireEvent.blur(screen.getByLabelText('협약 종료'));
     expect(valueOf('1차년도 종료월')).toBe('2026-11-30');
+  });
+});
+
+describe('연차 다시 나누기 · + 연차 (D40, fix-batch-3)', () => {
+  const periodsOf = () => {
+    const out: string[][] = [];
+    for (let y = 1; screen.queryByLabelText(`${y}차년도 시작월`); y++) out.push([valueOf(`${y}차년도 시작월`), valueOf(`${y}차년도 종료월`)]);
+    return out;
+  };
+  /** 이전 12개월 분할로 저장된 과제: 2025-04-01~2028-03-31 */
+  const OLD = [['2025-04', '2026-03'], ['2026-04', '2027-03'], ['2027-04', '2028-03']];
+  const NEW = [['2025-04', '2025-12'], ['2026-01', '2026-12'], ['2027-01', '2027-12'], ['2028-01', '2028-03']];
+  const load = (over: Partial<Project> = {}) => {
+    const pj = project({
+      id: 'y3',
+      name: '가상 3년 과제',
+      periods: OLD.map(([start, end], i) => ({ year: i + 1, start: start!, end: end! })),
+      laborCostCapByYear: { 2: 50_000_000 },
+      ...over,
+    });
+    appStore.getState().replaceDataset(dataset({ projects: [pj] }));
+    render(<ProjectPanel projectId="y3" />);
+  };
+  const savedProject = () => appStore.getState().dataset.projects[0]!;
+  const save = () => fireEvent.click(screen.getByRole('button', { name: '저장' }));
+  const lastMessage = () => vi.mocked(window.confirm).mock.calls.at(-1)![0] as string;
+
+  it('저장된 연차는 열고 저장해도 그대로 (자동으로 다시 나누지 않음)', () => {
+    load();
+    expect(periodsOf()).toEqual(OLD);
+    fireEvent.focus(screen.getByLabelText('협약 종료'));
+    fireEvent.blur(screen.getByLabelText('협약 종료'));
+    save();
+    expect(savedProject().periods.map((x) => [x.start, x.end])).toEqual(OLD);
+    expect(savedProject().laborCostReviewYears).toBeUndefined();
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('다시 나누기: 전 → 후 확인창, 값은 두고 확인 필요, 저장하면 참고 항목', () => {
+    load();
+    fireEvent.click(screen.getByRole('button', { name: '1월~12월로 다시 나누기' }));
+    expect(lastMessage()).toContain('2차 2026-04~2027-03 → 2026-01~2026-12');
+    expect(lastMessage()).toContain('4차 (없음) → 2028-01~2028-03');
+    expect(lastMessage()).not.toContain('협약 기준과');
+    expect(periodsOf()).toEqual(NEW);
+    expect(screen.getByTestId('cost-review-2').textContent).toContain('기간이 바뀐 연차 — 협약 인건비 확인 필요');
+    expect(screen.queryByTestId('cost-review-1')).toBeNull();
+    save();
+    expect(savedProject()).toMatchObject({ laborCostCapByYear: { 2: 50_000_000 }, laborCostReviewYears: [2] });
+    const issues = computeReport(appStore.getState().dataset).issues.filter((i) => i.code === 'LABOR_COST_REVIEW');
+    expect(issues).toMatchObject([{ level: 'info', projectId: 'y3', projectYear: 2 }]);
+  });
+
+  it.each(['확인 누르기', '값 고치기'])('확인 필요는 %s로 사라지고 저장에도 남지 않음', (how) => {
+    load({ laborCostReviewYears: [2] });
+    expect(screen.getByTestId('cost-review-2')).toBeTruthy();
+    if (how === '확인 누르기') fireEvent.click(screen.getByRole('button', { name: '2차년도 협약 인건비 확인' }));
+    else fireEvent.change(screen.getByLabelText('2차년도 인건비 한도'), { target: { value: '60000000' } });
+    expect(screen.queryByTestId('cost-review-2')).toBeNull();
+    save();
+    expect(savedProject().laborCostReviewYears).toBeUndefined();
+    expect(savedProject().laborCostCapByYear).toEqual({ 2: how === '확인 누르기' ? 50_000_000 : 60_000_000 });
+  });
+
+  it('손으로 고친 연차가 있을 때 협약 기간을 바꾸면 물어보고, 취소하면 그대로 + 다름 표시', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fill('협약 시작', '2025-04-01');
+    fill('협약 종료', '2026-12-31');
+    fill('1차년도 종료월', '2025-11');
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fill('협약 종료', '2027-12-31');
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(periodsOf()).toEqual([['2025-04', '2025-11'], ['2026-01', '2026-12']]);
+    expect(screen.getByTestId('periods-differ').textContent).toContain('연차가 협약 기간과 다름');
+    fireEvent.click(screen.getByRole('button', { name: '+ 연차' }));
+    expect(periodsOf().at(-1)).toEqual(['2027-01', '2027-12']);
+    fireEvent.click(screen.getByRole('button', { name: '1월~12월로 다시 나누기' }));
+    expect(periodsOf()).toEqual([['2025-04', '2025-12'], ['2026-01', '2026-12'], ['2027-01', '2027-12']]);
+  });
+
+  it('고치지 않았고 값도 없으면 협약 기간을 바꿔도 묻지 않고 다시 나눔', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fill('협약 시작', '20250401');
+    fill('협약 종료', '20271231');
+    expect(periodsOf()).toEqual([['2025-04', '2025-12'], ['2026-01', '2026-12'], ['2027-01', '2027-12']]);
+    fill('협약 종료', '20260630');
+    expect(periodsOf()).toEqual([['2025-04', '2025-12'], ['2026-01', '2026-06']]);
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('+ 연차: 협약 기간이 비면 먼저 넣으라고, 다 나뉘었으면 안내', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    const add = screen.getByRole('button', { name: '+ 연차' });
+    fireEvent.click(add);
+    expect(screen.getByText('협약 기간을 먼저 넣으세요')).toBeTruthy();
+    expect(periodsOf()).toEqual([]);
+    fill('협약 시작', '2025-04-16');
+    fill('협약 종료', '2026-06-15');
+    fireEvent.click(add);
+    expect(screen.getByText('협약 기간이 모두 나뉘었어요')).toBeTruthy();
+    expect(periodsOf()).toEqual([['2025-04-16', '2025-12'], ['2026-01', '2026-06-15']]);
+    fireEvent.click(screen.getByRole('button', { name: '마지막 연차 삭제' }));
+    expect(screen.queryByText('협약 기간이 모두 나뉘었어요')).toBeNull();
+    fireEvent.click(add);
+    expect(periodsOf().at(-1)).toEqual(['2026-01', '2026-06-15']);
+  });
+
+  it('협약 기준이 있으면 확인창에 안내, 없어지는 연차의 값은 목록으로 보이고 확인하면 지움', () => {
+    load({
+      laborCostCapByYear: { 1: 10_000_000, 3: 70_000_000 },
+      costMethod: 'finalRate',
+      finalRateAdjust: { 3: { target: 1_000_000, personId: 'p1' } },
+      stages: [{ name: '1단계', fromYear: 1, toYear: 3 }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: '협약 기준으로 저장' }));
+    const before = savedProject().agreements!;
+    fill('협약 종료', '2026-06');
+    expect(lastMessage()).toContain('협약 기준과 연차 기간이 달라집니다. 협약 변경 승인 후 새 협약 기준을 저장하세요');
+    expect(lastMessage()).toContain('확인하면 지웁니다');
+    expect(lastMessage()).toContain('3차 협약 인건비 70,000,000원');
+    expect(lastMessage()).toContain('3차 끝자리 조정');
+    expect(lastMessage()).toContain("단계 '1단계'의 3~3차");
+    save();
+    expect(savedProject()).toMatchObject({ laborCostCapByYear: { 1: 10_000_000 }, laborCostReviewYears: [1], stages: [{ name: '1단계', fromYear: 1, toYear: 2 }] });
+    expect(savedProject().finalRateAdjust).toBeUndefined();
+    expect(savedProject().agreements).toEqual(before);
   });
 });
 
@@ -144,7 +272,7 @@ describe('연차별 계상액 · 연구수당 한도 (B3)', () => {
 });
 
 describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추가 설정 접힘 (C11)', () => {
-  it('시작은 빈칸·연차 없음 → 협약 기간을 넣으면 12개월 단위 연차, 연차를 고쳐 저장', () => {
+  it('시작은 빈칸·연차 없음 → 협약 기간을 넣으면 1월~12월 단위 연차, 연차를 고쳐 저장', () => {
     render(<ProjectPanel projectId={NEW_PROJECT} />);
     expect((screen.getByLabelText('협약 시작') as HTMLInputElement).value).toBe('');
     expect(screen.queryByLabelText('1차년도 시작월')).toBeNull();
@@ -157,11 +285,12 @@ describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추�
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 다년 과제' } });
     fill('협약 시작', '2026-04');
     fill('협약 종료', '2028-12');
-    expect([1, 2, 3].map((y) => [(screen.getByLabelText(`${y}차년도 시작월`) as HTMLInputElement).value, (screen.getByLabelText(`${y}차년도 종료월`) as HTMLInputElement).value])).toEqual([
-      ['2026-04', '2027-03'],
-      ['2027-04', '2028-03'],
-      ['2028-04', '2028-12'],
+    expect([1, 2, 3].map((y) => [valueOf(`${y}차년도 시작월`), valueOf(`${y}차년도 종료월`)])).toEqual([
+      ['2026-04', '2026-12'],
+      ['2027-01', '2027-12'],
+      ['2028-01', '2028-12'],
     ]);
+    expect(window.confirm).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('2차년도 인건비 한도'), { target: { value: '50,000,000' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 다년 과제')!;
@@ -239,7 +368,7 @@ describe('사업명·단계 (D41, 별지 제3호서식용)', () => {
     render(<ProjectPanel projectId={NEW_PROJECT} />);
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 단계 과제' } });
     fill('협약 시작', '2026-04');
-    fill('협약 종료', '2028-03');
+    fill('협약 종료', '2027-12');
   };
 
   it('사업명과 단계를 저장, 제목 이름표에 표시', () => {

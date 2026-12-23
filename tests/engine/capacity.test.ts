@@ -155,12 +155,12 @@ describe('판정 규칙', () => {
     expect([r.persons.length, r.total.total, r.months.length]).toEqual([0, 0, 0]);
   });
 
-  it('새 과제 기본값: 일할, 천 원 · 구간 행별 절사. 연차는 1년 단위 자동 분할', () => {
+  it('새 과제 기본값: 일할, 천 원 · 구간 행별 절사. 연차는 1월~12월 단위 자동 분할', () => {
     const p = scenarioProject(appendixScenario({ partialMonth: undefined, roundingOverride: undefined, start: '2027-01-16', end: '2028-06-30' }));
     expect([p.partialMonth, p.roundingOverride]).toEqual(['daily', { unit: 1000, position: 'row' }]);
     expect(p.periods).toEqual([
-      { year: 1, start: '2027-01-16', end: '2028-01-15' },
-      { year: 2, start: '2028-01-16', end: '2028-06' },
+      { year: 1, start: '2027-01-16', end: '2027-12' },
+      { year: 2, start: '2028-01', end: '2028-06' },
     ]);
   });
 });

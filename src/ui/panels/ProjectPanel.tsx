@@ -3,16 +3,17 @@ import { useState } from 'react';
 import type { CostMethod, NewHireUntilMode, PartialMonthMode, Person, Project, ProjectPeriod, ProjectStage, ProjectType, RoundingPosition } from '../../domain/types';
 import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
-import { endDateOf, isYearMonth, isYmOrDate, startDateOf } from '../../domain/yearMonth';
+import { endDateOf, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
 import { projectTags, type Tag } from '../calculator/tags';
-import { splitAgreement } from './agreement';
+import { readDate } from '../../domain/dateInput';
+import { nextPeriod, planResplit, resplitMessage, samePeriod, samePeriods, splitAgreement } from '../../engine/periods';
 import { AgreementSection } from './AgreementSection';
 import { allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { appStore, useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
-import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
+import { isDefaultAssignment, normalizeDateInput, projectSpan } from '../calculator/model';
 import { navStore } from '../nav';
 import { btn, cx, fmtNum, getReport, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
@@ -44,7 +45,15 @@ export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { rnd: 'R&D', vou
 
 interface PeriodRow extends ProjectPeriod {
   cap: number | undefined;
+  /** 연차를 다시 나눠 기간이 바뀜: 협약 인건비 확인 필요 (D40) */
+  review?: boolean;
 }
+
+const ADD_YEAR_NOTE = {
+  full: '협약 기간이 모두 나뉘었어요',
+  agreement: '협약 기간을 먼저 넣으세요',
+  last: '마지막 연차의 종료월을 먼저 확인하세요',
+} as const;
 
 function newProject(presetId: string): Project {
   return {
@@ -64,7 +73,7 @@ function newProject(presetId: string): Project {
 /** 스키마 외 연차 구성 검사: 연차 1부터 연속, 기간이 앞 연차 뒤에 오도록 */
 function periodErrors(rows: PeriodRow[]): string[] {
   const errs: string[] = [];
-  if (rows.length === 0) errs.push('협약 기간: 입력 필요 (넣으면 연차를 12개월 단위로 나눔)');
+  if (rows.length === 0) errs.push('협약 기간: 입력 필요 (넣으면 연차를 1월~12월 단위로 나눔)');
   rows.forEach((r, i) => {
     const prev = rows[i - 1];
     if (prev && isYmOrDate(r.start) && isYmOrDate(prev.end) && startDateOf(r.start) <= endDateOf(prev.end)) {
@@ -95,17 +104,49 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
 
   const [p, setP] = useState<Project>(props.initial);
   const [rows, setRows] = useState<PeriodRow[]>(() =>
-    [...props.initial.periods].sort((a, b) => a.year - b.year).map((x) => ({ ...x, cap: props.initial.laborCostCapByYear?.[x.year] })),
+    [...props.initial.periods].sort((a, b) => a.year - b.year).map((x) => ({
+      ...x,
+      cap: props.initial.laborCostCapByYear?.[x.year],
+      review: props.initial.laborCostReviewYears?.includes(x.year) ?? false,
+    })),
   );
   const span0 = projectSpan(props.initial);
   const [agree, setAgree] = useState({ start: span0?.start ?? '', end: span0?.end ?? '' });
   const [applied, setApplied] = useState(agree); // 연차를 나눈 협약 기간 (그대로 칸을 벗어나면 다시 나누지 않음)
-  const setAgreement = (next: { start: string; end: string }) => {
-    setAgree(next);
-    if (next.start === applied.start && next.end === applied.end) return;
-    setApplied(next);
-    const split = splitAgreement(next.start, next.end);
-    if (split) setRows(split.map((x) => ({ ...x, cap: rows.find((r) => r.year === x.year)?.cap })));
+  const [addNote, setAddNote] = useState<string>();
+  const readable = (v: string) => {
+    const r = readDate(v);
+    return r.ok ? r.value : v;
+  };
+  const agreement = { start: readable(agree.start), end: readable(agree.end) };
+  const auto = splitAgreement(agreement.start, agreement.end);
+  /** 협약 기간 두 칸을 모두 벗어났거나 Enter: 기간이 바뀌었으면 연차를 나눔 */
+  const commitAgreement = () => {
+    if (!auto || (agreement.start === applied.start && agreement.end === applied.end)) return;
+    const wasAuto = samePeriods(rows, splitAgreement(applied.start, applied.end) ?? []);
+    setApplied(agreement);
+    resplit(auto, rows.length > 0 && !wasAuto);
+  };
+  /** 연차를 다시 나눔. 손으로 고친 연차가 있거나(ask), 값이 남고 지워지거나, 협약 기준이 있으면 확인창 */
+  const resplit = (after: ProjectPeriod[], ask: boolean) => {
+    const plan = planResplit({
+      before: rows,
+      after,
+      costByYear: Object.fromEntries(rows.flatMap((r) => (r.cap !== undefined ? [[r.year, `${fmtNum(r.cap)}원`]] : []))),
+      ...(p.finalRateAdjust ? { finalRateAdjust: p.finalRateAdjust } : {}),
+      ...(p.stages ? { stages: p.stages } : {}),
+    });
+    if (plan.changes.length === 0) return;
+    const hasAgreements = (appStore.getState().dataset.projects.find((x) => x.id === p.id)?.agreements?.length ?? 0) > 0;
+    if ((ask || plan.reviewYears.length > 0 || plan.removed.length > 0 || hasAgreements) && !window.confirm(resplitMessage(plan, hasAgreements))) return;
+    setAddNote(undefined);
+    setRows(
+      after.map((x) => {
+        const old = rows.find((r) => r.year === x.year);
+        return { ...x, cap: old?.cap, review: (old?.review ?? false) || plan.reviewYears.includes(x.year) };
+      }),
+    );
+    if (plan.removed.length > 0) set({ finalRateAdjust: plan.finalRateAdjust, stages: plan.stages });
   };
   const [cashRatioText, setCashRatioText] = useState(props.initial.cashRatioMin === undefined ? '' : String(props.initial.cashRatioMin));
   const [errors, setErrors] = useState<string[]>([]);
@@ -113,9 +154,10 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const setRow = (i: number, patch: Partial<PeriodRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const addRow = () => {
-    const last = rows.at(-1);
-    const start = last && isYearMonth(last.end) ? addMonths(last.end, 1) : thisMonth();
-    setRows([...rows, { year: rows.length + 1, start, end: addMonths(start, 11), cap: undefined }]);
+    const next = nextPeriod(rows, agreement);
+    if (typeof next === 'string') return setAddNote(ADD_YEAR_NOTE[next]);
+    setAddNote(undefined);
+    setRows([...rows, { ...next, cap: undefined }]);
   };
 
   const save = () => {
@@ -140,6 +182,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     }
     const caps: Record<number, number> = {};
     for (const r of rows) if (r.cap !== undefined) caps[r.year] = r.cap;
+    const reviewYears = rows.filter((r) => r.review && r.cap !== undefined).map((r) => r.year);
     const candidate: Project = {
       id: p.id,
       code: p.code.trim(),
@@ -154,6 +197,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       ...(p.costMethod === 'finalRate' ? { costMethod: 'finalRate' as const } : {}),
       ...(p.costMethod === 'finalRate' && p.finalRateAdjust && Object.keys(p.finalRateAdjust).length > 0 ? { finalRateAdjust: p.finalRateAdjust } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
+      ...(reviewYears.length > 0 ? { laborCostReviewYears: reviewYears } : {}),
       ...(p.laborCostCap !== undefined ? { laborCostCap: p.laborCostCap } : {}),
       ...(cashRatioMin !== undefined && Number.isFinite(cashRatioMin) ? { cashRatioMin } : {}),
       ...optionalDates(p),
@@ -232,11 +276,15 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           <Field label="과제번호">
             <input className={inputCls} value={p.code} onChange={(e) => set({ code: e.target.value })} />
           </Field>
-          <Field label="협약 기간" className="col-span-2" hint="YYYY-MM 또는 YYYY-MM-DD · 넣으면 12개월 단위로 연차를 나눠요 (아래에서 고칠 수 있음)">
-            <span className="flex items-center gap-1.5">
-              <YmInput allowDate ariaLabel="협약 시작" value={agree.start} onChange={(v) => setAgree({ ...agree, start: v })} onCommit={(v) => setAgreement({ ...agree, start: v })} />
+          <Field label="협약 기간" className="col-span-2" hint="넣으면 1월~12월 단위로 연차를 나눠요(아래에서 고칠 수 있음)">
+            <span
+              className="flex items-start gap-1.5"
+              onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && commitAgreement()}
+              onKeyDown={(e) => e.key === 'Enter' && commitAgreement()}
+            >
+              <YmInput allowDate ariaLabel="협약 시작" value={agree.start} onChange={(v) => setAgree({ ...agree, start: v })} />
               <span className="text-slate-500">~</span>
-              <YmInput allowDate ariaLabel="협약 종료" value={agree.end} onChange={(v) => setAgree({ ...agree, end: v })} onCommit={(v) => setAgreement({ ...agree, end: v })} />
+              <YmInput allowDate ariaLabel="협약 종료" value={agree.end} onChange={(v) => setAgree({ ...agree, end: v })} />
             </span>
           </Field>
         </div>
@@ -245,17 +293,30 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       <Section
         title="연차 기간 · 인건비 한도"
         action={
-          <div className="flex gap-1">
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {addNote && (
+              <span role="status" className="text-[13px] text-slate-600">
+                {addNote}
+              </span>
+            )}
             <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} onClick={addRow}>
               + 연차
             </button>
-            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} disabled={rows.length <= 1} onClick={() => setRows(rows.slice(0, -1))}>
+            <button type="button" className={cx(btn.base, btn.secondary, 'py-0.5 text-xs')} disabled={rows.length <= 1} onClick={() => (setAddNote(undefined), setRows(rows.slice(0, -1)))}>
               마지막 연차 삭제
             </button>
           </div>
         }
       >
         {rows.length === 0 && <p className="text-[13px] text-slate-500">협약 기간을 넣으면 연차가 만들어져요</p>}
+        {rows.length > 0 && auto && !samePeriods(rows, auto) && (
+          <p className="flex flex-wrap items-center gap-2 text-[13px] text-slate-600" data-testid="periods-differ">
+            {samePeriod({ start: rows[0]!.start, end: rows.at(-1)!.end }, agreement) ? '연차가 1월~12월 단위와 다름' : <span className="text-orange-800">연차가 협약 기간과 다름</span>}
+            <button type="button" className={btn.link} onClick={() => resplit(auto, true)}>
+              1월~12월로 다시 나누기
+            </button>
+          </p>
+        )}
         <table className="text-sm">
           <thead className="text-left text-xs text-slate-500">
             <tr>
@@ -276,7 +337,15 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
                   <YmInput allowDate ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
                 </td>
                 <td className="py-0.5">
-                  <OptionalMoneyInput ariaLabel={`${r.year}차년도 인건비 한도`} value={r.cap} onChange={(v) => setRow(i, { cap: v })} />
+                  <OptionalMoneyInput ariaLabel={`${r.year}차년도 인건비 한도`} value={r.cap} onChange={(v) => setRow(i, { cap: v, review: false })} />
+                  {r.review && r.cap !== undefined && (
+                    <span className="mt-0.5 flex items-center gap-1 text-xs text-orange-800" data-testid={`cost-review-${r.year}`}>
+                      기간이 바뀐 연차 — 협약 인건비 확인 필요
+                      <button type="button" className="text-brand-600 hover:underline" aria-label={`${r.year}차년도 협약 인건비 확인`} onClick={() => setRow(i, { review: false })}>
+                        확인
+                      </button>
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}

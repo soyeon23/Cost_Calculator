@@ -147,6 +147,7 @@ export const projectSchema: z.ZodType<Project> = z.object({
   projectType: z.enum(['rnd', 'voucher', 'other']),
   countsTowardLimit: z.boolean(),
   laborCostCapByYear: z.record(z.string().regex(/^[1-9]\d*$/, '연차 키는 1 이상의 정수여야 합니다'), won).optional(),
+  laborCostReviewYears: z.array(z.number().int().positive({ error: '확인 필요 연차는 1 이상 정수' })).optional(),
   laborCostCap: won.optional(),
   cashRatioMin: percent.optional(),
   announceDate: date.optional(),
@@ -277,7 +278,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
   .refine((x) => orderedDays(x.start, x.end), { message: '가상 과제 시작일이 종료일보다 늦습니다', path: ['end'] });
 
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(7, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(8, { error: '지원하지 않는 데이터 버전입니다' }),
   company: companySchema,
   persons: z.array(personSchema),
   projects: z.array(projectSchema),

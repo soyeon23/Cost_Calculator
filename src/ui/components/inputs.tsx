@@ -77,8 +77,6 @@ export function OptionalMoneyInput(props: {
 interface DateFieldProps {
   value: string;
   onChange: (v: string) => void;
-  /** 칸을 벗어나거나 Enter를 눌러 값이 정해졌을 때 (읽을 수 있으면 바꾼 값, 아니면 쓴 그대로) */
-  onCommit?: (v: string) => void;
   ariaLabel?: string;
   className?: string;
   placeholder?: string;
@@ -93,9 +91,7 @@ function DateField(props: DateFieldProps & { monthOnly: boolean; width: string }
   const r = props.value === '' ? undefined : (props.monthOnly ? readMonth : readDate)(props.value);
   const bad = !focused && r !== undefined && !r.ok; // 쓰는 중에는 알리지 않음
   const commit = () => {
-    const next = r?.ok ? r.value : props.value;
-    if (next !== props.value) props.onChange(next);
-    props.onCommit?.(next);
+    if (r?.ok && r.value !== props.value) props.onChange(r.value);
   };
   return (
     <span className={cx('inline-flex flex-col', props.className)}>

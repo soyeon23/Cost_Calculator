@@ -181,7 +181,7 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
           <span className="text-slate-500">~</span>
           <YmInput allowDate ariaLabel="과제 기간 종료" value={draft.end} onChange={(v) => set({ end: v })} />
         </div>
-        <span className="text-xs text-slate-500">YYYY-MM 또는 YYYY-MM-DD · 연차는 1년 단위로 자동 분할</span>
+        <span className="text-xs text-slate-500">YYYY-MM 또는 YYYY-MM-DD · 연차는 1월~12월 단위로 자동 분할</span>
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />

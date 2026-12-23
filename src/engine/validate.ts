@@ -531,6 +531,16 @@ function validateProjectTotals(data: Dataset, cells: readonly CostCell[]): Issue
     const caps = project.laborCostCapByYear ?? {};
     for (const period of [...project.periods].sort((a, b) => a.year - b.year)) {
       const cap = caps[period.year];
+      // 연차를 다시 나눠 기간이 바뀐 연차: 남겨 둔 값을 확인하라는 안내 (D40)
+      if (cap !== undefined && project.laborCostReviewYears?.includes(period.year)) {
+        issues.push({
+          level: 'info',
+          code: 'LABOR_COST_REVIEW',
+          message: `[${project.name}] ${period.year}차년도(${period.start}~${period.end}): 기간이 바뀐 연차 — 협약 인건비 확인 필요`,
+          projectId: project.id,
+          projectYear: period.year,
+        });
+      }
       if (cap === undefined) {
         issues.push({
           level: 'info',

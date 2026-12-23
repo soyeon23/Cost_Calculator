@@ -95,6 +95,8 @@ export interface Project {
   countsTowardLimit: boolean;
   /** 연차별 인건비 한도(원). 키 = 연차(ProjectPeriod.year). 한도 검증의 기본 단위 */
   laborCostCapByYear?: Record<number, number>;
+  /** 연차를 다시 나눠 기간이 바뀐 연차 중 협약 인건비를 아직 확인하지 않은 연차 (v8, D40) */
+  laborCostReviewYears?: number[];
   /** 과제 전체 기간 인건비 한도(원, 선택) */
   laborCostCap?: number;
   /** 현금 부담 최소 비율(%, 0~100) */
@@ -285,7 +287,7 @@ export interface CapacityScenario {
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 7;
+  version: 8;
   company: CompanySettings;
   persons: Person[];
   projects: Project[];
@@ -309,6 +311,7 @@ export type IssueCode =
   | 'CAP_OVER'
   | 'CASH_RATIO'
   | 'CAP_NOT_SET'
+  | 'LABOR_COST_REVIEW'
   | 'AFTER_RESIGN'
   | 'ON_LEAVE'
   | 'ZERO_RATE'
