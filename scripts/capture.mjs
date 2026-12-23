@@ -166,6 +166,12 @@ try {
       await type('목표 현물', '150000000');
       await shot('8-capacity', true);
     }
+    // 인원·참여율 표 (D61): 기준 연도는 마지막 해가 아닌 2027년(예시 과제 3개가 모두 있는 해)
+    if (await click('인원·참여율')) {
+      await ev(`(() => { const s = document.querySelector('[aria-label="기준 연도"]'); if (![...s.options].some((o) => o.value === '2027')) return;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '2027'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await shot('9-rate-sheet');
+    }
   }
   ws.close();
   }
