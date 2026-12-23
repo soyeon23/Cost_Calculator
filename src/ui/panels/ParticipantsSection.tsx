@@ -12,7 +12,7 @@ import { FUND_SOURCE_LABEL, selectableFundSources } from '../../engine/suggest';
 import { useApp } from '../../store';
 import { AssignmentPopover } from '../calculator/AssignmentPopover';
 import { parseRate, thisMonth } from '../calculator/model';
-import { yearAmountText } from '../cards/PersonRow';
+import { YearAmountText } from '../cards/PersonRow';
 import { RevealAllButton, Secret, SecretInput } from '../components/Secret';
 import { navStore } from '../nav';
 import { annualLock, currentAnnual, readWon, setAnnual } from '../people/model';
@@ -214,7 +214,7 @@ function RateCell(props: { label: string; cell: YearCell; onSave: (rate: number 
 /** 연차 칸 아래 글자: 금액 · 미정 · 불참 · 연봉 미입력 · 재직 기간 아님 */
 function CellNote(props: { cell: YearCell; project: Project; person: Person; amount: YearAmount | undefined }) {
   const { cell, project, person, amount: y } = props;
-  const text = cell.kind === 'none' && !autoPeriod(project, person, cell.year) ? '재직 기간 아님' : y ? yearAmountText(y) : '';
+  const text = cell.kind === 'none' && !autoPeriod(project, person, cell.year) ? '재직 기간 아님' : y ? <YearAmountText y={y} label={personName(person)} /> : '';
   const tone = y?.state === 'noSalary' ? 'text-orange-700' : 'text-slate-600';
   return (
     <span className={cx('block text-xs whitespace-nowrap tabular-nums', tone)} data-testid={`participant-note-${person.id}-${cell.year}`}>

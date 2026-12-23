@@ -7,6 +7,7 @@ import type { ExcludeReason, ExcludedMonth } from '../../engine/cost';
 import type { CostSummary } from '../../engine/aggregate';
 import { useApp } from '../../store';
 import { downloadExcel } from '../fileActions';
+import { HIDE_NOTE } from '../components/Secret';
 import { navStore } from '../nav';
 import { cx, EXCLUDE_LABEL, fmtNum, getReport } from '../util';
 
@@ -182,6 +183,7 @@ export function ResultsPage() {
     <div className="max-w-[1200px] space-y-2" data-testid="results-page">
       <ul className="flex flex-wrap gap-x-4 text-xs text-slate-500">
         <li>결과 화면에는 개인별 인건비가 그대로 표시됩니다</li>
+        <li>{HIDE_NOTE}</li>
         <li>반올림: 인원 × 연차 × 현금/현물 단위에서 1회 · 소계·합계는 반올림된 금액의 단순 합</li>
         <li>빨간 행: 오류로 계상에서 빠진 달이 있는 인원</li>
       </ul>

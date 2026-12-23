@@ -6,7 +6,7 @@ import { useMemo, useState, type ClipboardEvent } from 'react';
 import type { Person } from '../../domain/types';
 import { useApp } from '../../store';
 import { thisMonth } from '../calculator/model';
-import { HIDE_NOTE, RevealAllButton, Secret, SecretInput } from '../components/Secret';
+import { GUESS_NOTE, HIDE_NOTE, RevealAllButton, Secret, SecretInput } from '../components/Secret';
 import { navStore } from '../nav';
 import { COLUMN_LABEL, COLUMNS, duplicateNames, emptyRow, isBlank, parseClipboard, pasteCells, rowErrors, tidy, toPersons, toRow, type Column, type PeopleRow } from '../people/model';
 import { btn, cx, inputCls, newId } from '../util';
@@ -107,6 +107,7 @@ export function PeoplePage() {
         <li>이름만 필수 · 연봉을 비우면 금액 없이 참여율만 점검 · 월 단가 = 연봉 ÷ 12</li>
         <li>저장한 뒤 과제 화면의 '인원 불러오기'로 과제에 추가</li>
         <li>연봉은 가려서 표시 · {HIDE_NOTE}</li>
+        <li>{GUESS_NOTE}</li>
       </ul>
       {(message || errorCount > 0) && (
         <p role="status" className={cx('text-[13px]', errorCount > 0 ? 'text-red-700' : 'text-brand-800')} data-testid="people-message">

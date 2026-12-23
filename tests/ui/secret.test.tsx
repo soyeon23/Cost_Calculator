@@ -3,11 +3,15 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { computeReport } from '../../src/engine/report';
+import { buildExcelSheets } from '../../src/io/excel';
 import { appStore } from '../../src/store';
+import { CalcPage } from '../../src/ui/cards/CalcPage';
 import { navStore } from '../../src/ui/nav';
 import { PeoplePage } from '../../src/ui/pages/PeoplePage';
+import { SettingsPage } from '../../src/ui/pages/SettingsPage';
 import { PersonPanel } from '../../src/ui/panels/PersonPanel';
-import { dataset, person, salary } from '../engine/fixtures';
+import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
 const html = () => document.body.innerHTML;
 const button = (name: string) => screen.getByRole('button', { name });
@@ -89,6 +93,66 @@ describe('조직 인원 표', () => {
     act(() => navStore.getState().setShowSecrets(true));
     expect(appStore.getState().settings).toEqual({ autoSave: true });
     expect(navStore.getInitialState().showSecrets).toBe(false);
+  });
+});
+
+describe("설정 '인건비 금액도 가리기'", () => {
+  const load = () => {
+    const d = dataset({
+      persons: [person({ id: 'a', name: '가상A', salaryHistory: [{ effectiveFrom: '2020-01', components: salary(48_000_000) }] })],
+      projects: [project({ id: 'x', name: '과제X', periods: [1, 2, 3].map((i) => ({ year: i, start: `${2025 + i}-01`, end: `${2025 + i}-12` })), laborCostAgreedByYear: { 1: { cash: 1_111_111, inKind: 2_222_222 }, 2: { cash: 1_111_111, inKind: 2_222_222 }, 3: { cash: 1_111_111, inKind: 2_222_222 } } })],
+      assignments: [assignment({ personId: 'a', projectId: 'x', start: '2026-01', end: '2028-12', rate: 50 })],
+    });
+    act(() => appStore.getState().replaceDataset(d));
+    return d;
+  };
+  const amounts = /24,000,000|72,000,000|4,800,000|1,111,111|2,222,222|3,333,333|48,000,000/;
+  afterEach(() => act(() => void appStore.getState().setHideAmounts(false)));
+
+  it('기본은 꺼짐: 금액은 보이고 연봉만 가림', () => {
+    load();
+    render(<CalcPage />);
+    expect(screen.getByTestId('total').textContent).toBe('72,000,000원');
+    fireEvent.click(button('가상A 펼치기'));
+    expect(html()).not.toContain('48,000,000');
+  });
+
+  it('켜면 계산기 목록·과제별 표·합계를 가리고(마우스 설명 포함), 칸별·모두 보기로 볼 수 있음. 데이터는 그대로', async () => {
+    const d = load();
+    await act(() => appStore.getState().setHideAmounts(true));
+    render(<CalcPage />);
+    fireEvent.click(button('가상A 펼치기'));
+    expect(html()).not.toMatch(amounts);
+    expect(screen.getByTestId('person-total-a').textContent).toBe('금액 가림●●●●●●');
+    // 눈 버튼은 줄을 접거나 과제를 고르지 않음
+    fireEvent.click(button('가상A 인건비 보기'));
+    fireEvent.click(button('과제X 계상액 보기'));
+    expect(screen.getByTestId('person-total-a').textContent).toBe('24,000,000');
+    expect(button('가상A 접기')).toBeTruthy();
+    expect(screen.getByTestId('project-row-x').getAttribute('aria-selected')).toBe('false');
+    fireEvent.click(button('연봉·금액 모두 보기'));
+    expect(screen.getByTestId('total').textContent).toBe('72,000,000원');
+    expect(html()).toContain('48,000,000');
+    expect(appStore.getState().dataset).toBe(d);
+  });
+
+  it('설정 화면에서 켜고 끔, 안내 문구', async () => {
+    render(<SettingsPage />);
+    const box = screen.getByLabelText('인건비 금액도 가리기') as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await act(async () => void fireEvent.click(box));
+    expect(appStore.getState().settings).toEqual({ autoSave: true, hideAmounts: true });
+    expect(screen.getByText('가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다')).toBeTruthy();
+    await act(async () => void fireEvent.click(box));
+    expect(appStore.getState().settings).toEqual({ autoSave: true });
+  });
+
+  it('엑셀에는 가리기와 관계없이 실제 값', async () => {
+    const d = load();
+    await act(() => appStore.getState().setHideAmounts(true));
+    const text = JSON.stringify(buildExcelSheets(d, computeReport(d), new Date(2027, 0, 5)));
+    expect(text).toContain('24000000');
+    expect(text).not.toContain('●');
   });
 });
 

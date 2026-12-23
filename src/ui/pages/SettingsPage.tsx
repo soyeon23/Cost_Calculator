@@ -5,7 +5,7 @@ import { downloadBackup } from '../fileActions';
 import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
 import { SaveStatus } from '../components/SaveStatus';
-import { HIDE_NOTE, RevealAllButton } from '../components/Secret';
+import { GUESS_NOTE, HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
 import { navStore } from '../nav';
 import { btn, cx, inputCls } from '../util';
 import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
@@ -32,6 +32,8 @@ export function loadSample() {
 export function SettingsPage() {
   const autoSave = useApp((s) => s.settings.autoSave);
   const setAutoSave = useApp((s) => s.setAutoSave);
+  const hideAmounts = useAmountsHidden();
+  const setHideAmounts = useApp((s) => s.setHideAmounts);
   const clearAllData = useApp((s) => s.clearAllData);
   const presets = useApp((s) => s.dataset.presets);
 
@@ -112,9 +114,15 @@ export function SettingsPage() {
 
         <section className={section}>
           <h3 className="font-medium">연봉 가리기</h3>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={hideAmounts} onChange={(e) => void setHideAmounts(e.target.checked)} />
+            인건비 금액도 가리기
+          </label>
           <RevealAllButton />
           <ul className="list-disc pl-5 text-xs text-slate-500">
             <li>연봉은 늘 가린 상태로 시작 · 칸 옆 눈 버튼으로 그 칸만 보기 · 새로고침하면 다시 가림</li>
+            <li>{GUESS_NOTE.replace('설정에서', '위에서')}</li>
+            <li>금액도 가리기: 계산기 목록·과제별 표, 과제 화면의 참여 인원·연차별 계상액에 적용 · 상세 결과와 추가 과제 여력의 금액은 그대로 · 이 선택은 브라우저에 저장</li>
             <li>{HIDE_NOTE}</li>
           </ul>
         </section>

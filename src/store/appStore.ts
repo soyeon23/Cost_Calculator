@@ -52,6 +52,8 @@ export interface AppState {
   /** 전체 교체 (예시 데이터 불러오기 등). 저장 차단 상태도 해제 */
   replaceDataset(dataset: Dataset): void;
   setAutoSave(on: boolean): Promise<void>;
+  /** 화면에서 인건비 금액도 가리기 (D60). 표시 설정만, 데이터는 그대로 */
+  setHideAmounts(on: boolean): Promise<void>;
   /** 메모리·IndexedDB의 모든 데이터 삭제, 설정 초기화 */
   clearAllData(): Promise<void>;
   /** 진행 중인 저장이 끝날 때까지 대기 */
@@ -190,6 +192,13 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           // 끄면 이 브라우저에 남은 데이터도 지운다 (공용 PC 대비)
           await storage.deleteDataset();
         }
+      },
+
+      async setHideAmounts(on) {
+        const { hideAmounts: _old, ...rest } = get().settings;
+        const settings: Settings = on ? { ...rest, hideAmounts: true } : rest;
+        set({ settings });
+        await storage.saveSettings(settings);
       },
 
       async clearAllData() {

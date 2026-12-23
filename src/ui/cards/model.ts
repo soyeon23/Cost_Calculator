@@ -307,19 +307,20 @@ export function limitHint(l: NonNullable<Remaining['limit']>): string {
 
 /**
  * 펼친 행의 월 단가 내역 (A1, D51): '월 단가 4,000,000 = 연봉 48,000,000 ÷ 12'. 기준월에 적용되는 급여(없으면 가장 가까운 다음 이력).
- * 연봉 = 기본급 + 포함 항목. 급여가 없으면 undefined
+ * 연봉 = 기본급 + 포함 항목. 급여가 없으면 undefined. mask를 주면 금액 자리에 그 글자 (D60)
  */
-export function unitPriceText(p: Person, ym: YearMonth): string | undefined {
+export function unitPriceText(p: Person, ym: YearMonth, mask?: string): string | undefined {
+  const won = (n: number) => mask ?? fmtNum(n);
   const next = [...p.salaryHistory].sort((a, b) => compareYm(a.effectiveFrom, b.effectiveFrom))[0];
   const r = salaryForMonth(p, ym) ?? next;
   if (!r) return undefined;
   const annual = annualTotal(r.components);
   const monthly = Math.floor(annual / 12);
   const parts = [
-    ...(annual !== r.components.baseSalary ? [`기본급 ${fmtNum(r.components.baseSalary)} + 포함 항목 ${fmtNum(annual - r.components.baseSalary)}`] : []),
+    ...(annual !== r.components.baseSalary ? [`기본급 ${won(r.components.baseSalary)} + 포함 항목 ${won(annual - r.components.baseSalary)}`] : []),
     ...(p.salaryHistory.length > 1 && !r.openStart ? [`${r.effectiveFrom}부터 적용`] : []),
   ];
-  return `월 단가 ${annual % 12 === 0 ? '' : '약 '}${fmtNum(monthly)} = 연봉 ${fmtNum(annual)} ÷ 12${parts.length ? ` (${parts.join(' · ')})` : ''}`;
+  return `월 단가 ${annual % 12 === 0 || mask ? '' : '약 '}${won(monthly)} = 연봉 ${won(annual)} ÷ 12${parts.length ? ` (${parts.join(' · ')})` : ''}`;
 }
 
 /** 계상 제외 달 (배정별) */

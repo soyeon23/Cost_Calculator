@@ -13,6 +13,7 @@ import { AgreementSection } from './AgreementSection';
 import { ParticipantsSection } from './ParticipantsSection';
 import { compareLaborCost } from '../../engine/laborCost';
 import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../cards/projectTable';
+import { Secret } from '../components/Secret';
 import { TagList } from '../components/Tag';
 import { appStore, useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
@@ -628,14 +629,15 @@ function YearAmounts({ project }: { project: Project }) {
                 {y.start}~{y.end}
               </td>
               <td className={cx('text-right', y.overCap && 'font-semibold text-red-700')}>
-                {fmtNum(y.amount)}
+                <Secret kind="amount" text={fmtNum(y.amount)} label={`${y.year}차년도 계상액`} />
                 {y.overText && <span className="ml-1 text-[13px]">{y.overText}</span>}
               </td>
+              {/* 협약 인건비는 같은 패널의 입력칸에 보이므로 가리지 않음 */}
               <td className="text-right text-slate-600" title={agreedDetail(y)}>
                 {agreedText(y) ?? '미입력'}
               </td>
               <td className="text-right" data-testid={`allowance-${y.year}`}>
-                {fmtNum(y.allowance)}
+                <Secret kind="amount" text={fmtNum(y.allowance)} label={`${y.year}차년도 연구수당 한도`} />
               </td>
             </tr>
           ))}

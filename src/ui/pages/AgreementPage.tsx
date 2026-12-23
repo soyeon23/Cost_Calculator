@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { buildComparison, buildForm3, COMPANY_NAME_MISSING, FORM3_COLUMNS, FORM3_NOTES, FORM3_TITLE, hasCash, type Comparison, type Form3, type Form3Amounts } from '../../io/agreementForms';
 import { useApp } from '../../store';
 import { navStore } from '../nav';
+import { HIDE_NOTE, RevealAllButton, Secret } from '../components/Secret';
 import { btn, cx, fmtNum, getReport, inputCls } from '../util';
 
 const todayIso = () => {
@@ -196,6 +197,9 @@ function ComparisonView({ c }: { c: Comparison }) {
       <h2 className="text-base font-bold">
         당초·변경 비교 <span className="text-sm font-normal text-slate-600">(천 원 · 당초 = 협약 기준 '{c.agreement.label}', 변경 = 지금)</span>
       </h2>
+      <p className="flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
+        <RevealAllButton /> {HIDE_NOTE}
+      </p>
       {c.note && <p className="text-[13px] text-slate-600">{c.note}</p>}
       {c.years.map((y) => (
         <div key={y.projectYear} className="form-sheet overflow-x-auto">
@@ -222,7 +226,7 @@ function ComparisonView({ c }: { c: Comparison }) {
                           <td key={`${side}p`}>{x.position}</td>,
                           <td key={`${side}n`}>{x.name}</td>,
                           <td key={`${side}s`} className="text-right">
-                            {fmtNum(x.salary)}
+                            <Secret text={fmtNum(x.salary)} label={`${x.name} ${side === 0 ? '당초' : '변경'} 연봉`} />
                           </td>,
                           <td key={`${side}d`}>{x.period}</td>,
                           <td key={`${side}r`} className="text-right">

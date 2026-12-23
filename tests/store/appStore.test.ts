@@ -124,6 +124,17 @@ describe('자동저장 켜기/끄기', () => {
     expect(store.getState().dataset.persons).toHaveLength(SAMPLE_PERSONS - 1);
   });
 
+  it("'인건비 금액도 가리기'는 설정으로 저장, 모든 데이터 삭제 때 초기화 (D60)", async () => {
+    const { store, reopen } = setup();
+    await store.getState().init();
+    expect(store.getState().settings).toEqual({ autoSave: true });
+    await store.getState().setHideAmounts(true);
+    await store.getState().setAutoSave(false);
+    expect((await reopen()).getState().settings).toEqual({ autoSave: false, hideAmounts: true });
+    await store.getState().clearAllData();
+    expect((await reopen()).getState().settings).toEqual({ autoSave: true });
+  });
+
   it('다시 켜면 현재 데이터를 바로 저장한다', async () => {
     const { store, reopen } = setup();
     await store.getState().init();

@@ -5,6 +5,7 @@
 import type { Dataset } from '../../domain/types';
 import { missingText, type CostReport } from '../../engine/report';
 import { projectTags } from '../calculator/tags';
+import { MASK, Secret, useAmountsHidden } from '../components/Secret';
 import { TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
@@ -35,6 +36,7 @@ export function SummaryCards(props: {
 }) {
   const { d, r, sum } = props;
   const check = sum.errorPersons + sum.warningPersons;
+  const amountsHidden = useAmountsHidden();
   const missing = missingText(sum.missing);
   const rows = projectTable(d, r, props.today);
   const rates = [...new Set(d.projects.map((p) => allowanceRateOf(d, p)))];
@@ -100,20 +102,22 @@ export function SummaryCards(props: {
                       </td>
                       <td className={cx('py-1.5 pr-3 text-[13px] tabular-nums', row.state === 'current' ? 'text-slate-700' : 'text-slate-500')}>{yearLabel(row)}</td>
                       <td className="num py-1.5 pr-3 text-right" data-testid={`project-year-amount-${row.projectId}`}>
-                        {y ? fmtNum(y.amount) : '-'}
+                        {y ? <Secret kind="amount" text={fmtNum(y.amount)} label={`${row.name} 계상액`} /> : '-'}
                         {y?.missing && (
                           <span className="block text-[13px] text-orange-700" data-testid={`project-missing-${row.projectId}`}>
                             {y.missing}
                           </span>
                         )}
                       </td>
-                      <td className="num py-1.5 pr-3 text-right text-slate-600" title={y && agreedDetail(y)} data-testid={`project-agreed-${row.projectId}`}>{(y && agreedText(y)) ?? <span className="text-[13px] text-slate-400">미입력</span>}</td>
+                      <td className="num py-1.5 pr-3 text-right text-slate-600" title={y && !amountsHidden ? agreedDetail(y) : undefined} data-testid={`project-agreed-${row.projectId}`}>
+                        {y && agreedText(y) !== undefined ? <Secret kind="amount" text={agreedText(y)!} label={`${row.name} 협약 인건비`} /> : <span className="text-[13px] text-slate-400">미입력</span>}
+                      </td>
                       <td className={cx('num py-1.5 pr-3 text-right', y?.overCap ? 'font-semibold text-red-700' : 'text-slate-600')} data-testid={`project-cap-pct-${row.projectId}`}>
                         {y?.capPct !== undefined ? pct(y.capPct) : y?.overText ? '' : '-'}
                         {y?.overText && <span className="block whitespace-nowrap text-[13px]">{y.overText}</span>}
                       </td>
                       <td className="num py-1.5 text-right text-slate-600" data-testid={`project-allowance-${row.projectId}`}>
-                        {y ? fmtNum(y.allowance) : '-'}
+                        {y ? <Secret kind="amount" text={fmtNum(y.allowance)} label={`${row.name} 연구수당 한도`} /> : '-'}
                       </td>
                     </tr>
                   );
@@ -123,10 +127,10 @@ export function SummaryCards(props: {
           </div>
         )}
         <p className="num mt-3 border-t border-sage-100 pt-2 text-[13px] text-slate-600">
-          등록 과제 전체 기간 합계 <span data-testid="total">{fmtNum(r.total.total)}원</span>
+          등록 과제 전체 기간 합계 <span data-testid="total"><Secret kind="amount" text={`${fmtNum(r.total.total)}원`} label="전체 기간 합계" /></span>
           {' · '}
           <span data-testid="cash-inkind">
-            현금 {fmtNum(r.total.cash)} · 현물 {fmtNum(r.total.inKind)}
+            <Secret kind="amount" text={`현금 ${fmtNum(r.total.cash)} · 현물 ${fmtNum(r.total.inKind)}`} maskedText={`현금 ${MASK} · 현물 ${MASK}`} label="현금·현물 합계" />
           </span>
           {' · '}
           <Completeness r={r} sum={sum} hasAssignments={props.hasAssignments} />

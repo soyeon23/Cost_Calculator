@@ -12,6 +12,7 @@ import { navStore, scrollToElement, useNav } from '../nav';
 import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
 import { StartGuide } from './StartGuide';
 import { SummaryCards } from './SummaryCards';
+import { RevealAllButton } from '../components/Secret';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
 import { computeRemaining, remainingScope, scopeAmounts, scopeOptions } from '../../engine/yearView';
@@ -249,6 +250,7 @@ export function CalcPage() {
               {sortKey === 'problem' ? '문제가 있는 사람이 맨 위' : `${SORT_LABEL[sortKey]} · 배정 없음은 맨 아래`}
             </span>
           </div>
+          <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-1 text-[13px] text-slate-600" role="group" aria-label={`상태별 인원 (${stScope.label} 기준)`} data-testid="status-counts">
             <button
               type="button"
@@ -293,6 +295,8 @@ export function CalcPage() {
             <span className="ml-2 text-slate-500" data-testid="status-basis">
               {stScope.label} 기준{!stScope.thisMonth && ` (${fmtRange(stScope)} 중 한 달이라도 해당)`} · 누르면 그 상태만
             </span>
+          </div>
+          <RevealAllButton className="shrink-0" />
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-sage-200 bg-white">

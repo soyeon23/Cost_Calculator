@@ -66,6 +66,9 @@ describe('협약 비교 보기', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     fireEvent.click(screen.getByRole('button', { name: '인쇄 · PDF 저장' }));
     expect(print).toHaveBeenCalledOnce();
+    // 비교표의 연봉은 가림, 서식에는 연봉이 없어 가리지 않음 (D60)
+    expect(within(screen.getByTestId('comparison-1')).getAllByText('연봉 가림').length).toBeGreaterThan(0);
+    expect(form.textContent).not.toContain('●');
     expect(screen.getByTestId('comparison-before-1').textContent).toBe('24,779');
     expect(screen.getByTestId('comparison-after-1').textContent).toBe('27,779');
     expect(within(screen.getByTestId('comparison-1')).getByText('10.1~12.31 (3개월)')).toBeTruthy();

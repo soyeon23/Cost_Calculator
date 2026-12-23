@@ -245,6 +245,9 @@ describe('배정 없는 인원', () => {
     expect(rowIds()).toContain(p.id);
     const row = screen.getByTestId(`row-${p.id}`);
     expect(expanded(p.id)).toBe(true);
+    // 기본은 가림, 눈 버튼으로 보기 (D60)
+    expect(screen.getByTestId(`unit-price-${p.id}`).textContent).toBe('연봉 가림월 단가 ●●●●●● = 연봉 ●●●●●● ÷ 12');
+    fireEvent.click(screen.getByRole('button', { name: `${p.name} 월 단가·연봉 보기` }));
     expect(screen.getByTestId(`unit-price-${p.id}`).textContent).toBe('월 단가 4,000,000 = 연봉 48,000,000 ÷ 12');
     expect(screen.queryByTestId(`estimate-notice-${p.id}`)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: '+ 과제 배정' }));

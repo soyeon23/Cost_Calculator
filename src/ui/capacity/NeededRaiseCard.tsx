@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
 import type { CapacityResult } from '../../engine/capacity';
 import { computeNeededRaise } from '../../engine/raiseNeeded';
+import { MASK, RevealAllButton, Secret } from '../components/Secret';
 import { fmtNum, fmtWon } from '../util';
 import { excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT, UNDECIDED_TAG } from './model';
 
@@ -23,7 +24,10 @@ export function NeededRaiseCard({ dataset, draft, result }: { dataset: Dataset; 
   const excluded = excludedText(need.excluded);
   return (
     <section className="rounded-xl border border-sage-200 bg-white p-3" aria-label="필요 인상률">
-      <h3 className="mb-2 text-sm font-semibold">부족할 때 필요한 연봉 인상률 (참고치 · 자동으로 반영하지 않음)</h3>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">부족할 때 필요한 연봉 인상률 (참고치 · 자동으로 반영하지 않음)</h3>
+        <RevealAllButton className="py-0.5 text-xs" />
+      </div>
       <div className="space-y-4 text-sm">
         {need.sides.map((side) => (
           <div key={side.fund} data-testid={`raise-${side.fund}`}>
@@ -59,8 +63,8 @@ export function NeededRaiseCard({ dataset, draft, result }: { dataset: Dataset; 
                             {c.name}
                           </label>
                         </td>
-                        <td className="text-right">{p ? `${fmtNum(p.salaryBefore)} → ${fmtNum(p.salaryAfter)}` : '-'}</td>
-                        <td className="text-right">{p ? `+${fmtNum(p.salaryAfter - p.salaryBefore)}` : '-'}</td>
+                        <td className="text-right">{p ? <Secret text={`${fmtNum(p.salaryBefore)} → ${fmtNum(p.salaryAfter)}`} maskedText={`${MASK} → ${MASK}`} label={`${c.name} 연봉`} /> : '-'}</td>
+                        <td className="text-right">{p ? <Secret text={`+${fmtNum(p.salaryAfter - p.salaryBefore)}`} label={`${c.name} 인상액`} /> : '-'}</td>
                         <td className="text-right">{p ? `${fmtNum(p.amountBefore)} → ${fmtNum(p.amountAfter)}` : '-'}</td>
                       </tr>
                     );

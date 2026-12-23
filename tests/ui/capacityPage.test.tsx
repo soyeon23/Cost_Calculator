@@ -108,6 +108,10 @@ describe('추가 과제 여력 화면', () => {
     type('목표 현물', '15000000');
     // 현물 12,720,000 → 15,000,000: 2,280,000 ÷ 12,720,000 = 17.9245…%
     expect(text('raise-inKind')).toContain('현물 부족 2,280,000원 → 필요 인상률 17.93%');
+    // 연봉과 인상액은 기본으로 가림 (D60)
+    expect(screen.getByTestId('raise-person-B').innerHTML).not.toMatch(/48,000,000|56,606,400|8,606,400/);
+    expect(text('raise-person-B')).toContain('●●●●●● → ●●●●●●');
+    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
     expect(text('raise-person-B')).toContain('48,000,000 → 56,606,400+8,606,400');
     expect(text('raise-no-effect')).toBe('인상해도 추가 가능 금액 없음: 가상A, 가상C');
     expect(text('raise-excluded')).toBe('계산에서 뺀 인원: 연봉 미입력 1명');

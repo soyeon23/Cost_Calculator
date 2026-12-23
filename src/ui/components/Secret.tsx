@@ -16,11 +16,16 @@ const KIND_LABEL: Record<SecretKind, string> = { salary: '연봉', amount: '금�
 
 export const HIDE_NOTE = '가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다';
 
+export const GUESS_NOTE = '연봉을 가려도 인건비 금액으로 연봉을 짐작할 수 있음 · 필요하면 설정에서 금액도 가리기';
+
+/** 설정 '인건비 금액도 가리기'가 켜졌는지. 금액이 든 마우스 설명을 뺄 때 */
+export const useAmountsHidden = () => useApp((s) => s.settings.hideAmounts === true);
+
 /** 칸 하나의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
 function useReveal(kind: SecretKind): { hideable: boolean; shown: boolean; toggle: () => void } {
   const all = useNav((s) => s.showSecrets);
   const seq = useNav((s) => s.secretSeq);
-  const hideAmounts = useApp((s) => s.settings.hideAmounts === true);
+  const hideAmounts = useAmountsHidden();
   const [own, setOwn] = useState<{ seq: number; shown: boolean }>();
   const hideable = kind === 'salary' || hideAmounts;
   const shown = !hideable || (own?.seq === seq ? own.shown : all);
@@ -130,7 +135,7 @@ export function SecretInput(props: {
 /** 화면 위 '연봉 모두 보기 / 가리기' */
 export function RevealAllButton({ className }: { className?: string }) {
   const shown = useNav((s) => s.showSecrets);
-  const amounts = useApp((s) => s.settings.hideAmounts === true);
+  const amounts = useAmountsHidden();
   return (
     <button type="button" title={HIDE_NOTE} className={cx(btn.base, btn.secondary, 'whitespace-nowrap', className)} onClick={() => navStore.getState().setShowSecrets(!shown)}>
       {amounts ? '연봉·금액' : '연봉'} 모두 {shown ? '가리기' : '보기'}
