@@ -111,6 +111,7 @@ const projects: Project[] = [
     name: '예시 과제 A (가상 품질예측 AI)',
     businessName: '예시 AI 기술개발 사업',
     agency: '가상산업기술진흥원',
+    ministry: '예시부',
     periods: [
       { year: 1, start: '2026-04', end: '2026-12' },
       { year: 2, start: '2027-01', end: '2027-12' },
@@ -127,6 +128,7 @@ const projects: Project[] = [
     name: '예시 과제 B (가상 저전력 센서)',
     businessName: '예시 센서 기술개발 사업',
     agency: '예시연구재단',
+    ministry: '예시부',
     periods: [
       { year: 1, start: '2026-07', end: '2027-06' },
       { year: 2, start: '2027-07', end: '2028-06' },
@@ -144,6 +146,7 @@ const projects: Project[] = [
     name: '예시 과제 C (가상 데이터 플랫폼)',
     businessName: '예시 데이터 바우처 사업',
     agency: '샘플기술평가원',
+    ministry: '예시부',
     periods: [{ year: 1, start: '2027-01', end: '2027-12' }],
     rulePresetId: DEFAULT_PRESET.id,
     projectType: 'voucher',

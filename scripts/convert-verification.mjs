@@ -9,6 +9,7 @@
 //   3. presets: 앱의 기본 프리셋(src/rules/presets/default.json) 1개 추가
 //   4. 입력의 company 필드는 앱 형식이 아니므로 옮기지 않고, 대신 회사 설정(중소기업 · 전문연구사업자 신고 안 함 · 회사명)을 넣음
 //   5. 과제별 사업명(가상, 과제 유형에 맞춤 · 실제 사업명·기관명 아님) 추가 — 별지 제3호서식 머리 표용 (D43)
+//   6. 과제마다 중앙행정기관 '가상부'(가상) 추가 (D48)
 // 그 밖의 값(예: 바우처 과제의 countsTowardLimit)은 바꾸지 않는다.
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -30,6 +31,8 @@ if (src.projects.some((p) => p.rulePresetId !== preset.id)) {
 }
 
 const COMPANY_NAME = '주식회사 가상컴퍼니';
+/** 중앙행정기관 (가상, D48) */
+const MINISTRY = '가상부';
 /** 과제번호 → 가상 사업명 */
 const BUSINESS_NAMES = {
   'RS-2026-90000001': '가상 제조AI 기술개발 사업',
@@ -48,7 +51,7 @@ const dataset = {
   version: 4,
   company: { size: 'sme', specialistRegistered: false, name: COMPANY_NAME },
   persons: src.people,
-  projects: src.projects.map((p) => ({ ...p, businessName: BUSINESS_NAMES[p.code] })),
+  projects: src.projects.map((p) => ({ ...p, businessName: BUSINESS_NAMES[p.code], ministry: MINISTRY })),
   assignments: src.assignments,
   externalParticipations: src.externalParticipations,
   presets: [preset],

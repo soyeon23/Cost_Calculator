@@ -225,6 +225,19 @@ describe('월 중 계산 방식', () => {
   });
 });
 
+describe('과제 속성 (D48)', () => {
+  it("중앙행정기관·전문기관 저장, 이름표에는 정보성 항목을 빼고 계산·점검 설정만", () => {
+    render(<ProjectPanel projectId="old" />);
+    const summary = () => screen.getByTestId('project-advanced').querySelector('summary')!.textContent!;
+    for (const [label, value] of [['중앙행정기관', ' 예시부 '], ['전문기관', '예시평가원'], ['사업명', '예시 사업'], ['공고일', '2026-01-05']] as const) fill(label, value);
+    for (const t of ['예시부', '예시평가원', '예시 사업', '공고일', '전담기관']) expect(summary()).not.toContain(t);
+    fireEvent.click(screen.getByRole('checkbox', { name: /3책5공/ }));
+    expect(summary()).toContain('3책5공: 산입 안 함');
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.projects[0]).toMatchObject({ ministry: '예시부', agency: '예시평가원', businessName: '예시 사업', announceDate: '2026-01-05' });
+  });
+});
+
 describe('금액 반올림 (D38)', () => {
   it('기본은 프리셋 그대로(값 없음), 해제하면 천 원 · 구간 행별, 단위·위치를 바꿔 저장', () => {
     render(<ProjectPanel projectId="old" />);

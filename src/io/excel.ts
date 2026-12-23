@@ -128,7 +128,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
     ['인력 · 과제 · 배정', `${d.persons.length}명 · ${d.projects.length}개 · ${d.assignments.length}건`],
     ['금액 기준', '과제별 반올림 위치(아래 과제별 계산 방식)에서 1회 반올림, 셀(과제 × 인원 × 연차 × 재원) 위 합계는 단순 합 (계산기·계상표와 같은 값)'],
     [],
-    ['적용 프리셋', '수치는 해당 연도 연구개발비 사용 기준·전담기관 지침으로 확인 필요'],
+    ['적용 프리셋', '수치는 해당 연도 연구개발비 사용 기준·전문기관 지침으로 확인 필요'],
   ];
   for (const p of d.presets) {
     const used = d.projects.filter((x) => x.rulePresetId === p.id).map((x) => x.name);
@@ -150,6 +150,8 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
     const rule = effectiveRounding(pj, resolvePreset(d.presets, pj.rulePresetId));
     info.push(
       ['과제', pj.name || pj.code || pj.id],
+      ...(pj.ministry ? [['  중앙행정기관', pj.ministry]] : []),
+      ...(pj.agency ? [['  전문기관', pj.agency]] : []),
       ['  월 중 계산', PARTIAL_MONTH[partialMonthOf(pj)]],
       ['  표기 방식', pj.costMethod === 'finalRate' ? `최종 참여율${Object.keys(pj.finalRateAdjust ?? {}).length ? ' · 끝자리 조정 ' + Object.entries(pj.finalRateAdjust!).map(([y, a]) => `${y}차년도 목표 ${a.target.toLocaleString('ko-KR')}원 · ${d.persons.find((x) => x.id === a.personId)?.name ?? a.personId}`).join(', ') : ''}` : '구간별 분리'],
       ['  반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[rule.mode]} · ${ROUNDING_POSITION[rule.position]}${pj.roundingOverride ? '' : ' (프리셋)'}`],

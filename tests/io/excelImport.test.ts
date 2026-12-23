@@ -383,6 +383,17 @@ describe('회사 시트 · 사업명 (D43 보완)', () => {
     expect(r.dataset.projects.map((p) => p.code)).toEqual(['RS-0000-00000101', 'RS-0000-00000102']);
   });
 
+  it('중앙행정기관(선택): 과제마다 읽고, 비우면 없음, 같은 과제의 다른 값은 오류 (D48)', () => {
+    const rows = base();
+    rows['과제']![0]!.push(null, null, '가상부');
+    const r = run(rows);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.projects.map((p) => p.ministry)).toEqual(['가상부', undefined]);
+    rows['과제']![1]!.push(null, null, '다른부');
+    const bad = run(rows);
+    expect(!bad.ok && bad.errors.map((e) => e.col)).toEqual(['중앙행정기관']);
+  });
+
   it("이전 양식의 '연차별 한도'·'전체 기간 한도'는 기존 합계·전체 기간 협약 인건비로 읽음 (현금·현물로 나누지 않음, D46)", () => {
     const old = [
       ['과제번호*', '과제명*', '유형', '3책5공 산입', '연차*', '시작월*', '종료월*', '연차별 한도', '전담기관', '현금 비율 최소(%)', '전체 기간 한도', '월중계산', '사업명'],
@@ -391,9 +402,12 @@ describe('회사 시트 · 사업명 (D43 보완)', () => {
       ['RS-0000-00000101', null, null, null, 2, '2027-01', '2027-12', null, null, null, null, null, null],
       ['RS-0000-00000102', '가상 바우처', '바우처', 'N', 1, '2026-07', '2027-06', '50,000,000', null, null, null, null, null],
     ];
+    // 이전 '전담기관' 열도 전문기관으로 읽음 (D48)
+    old[2]![8] = '가상 이전기관';
     const r = run(base(), (wb) => {
       wb.Sheets['과제'] = XLSX.utils.aoa_to_sheet(old);
     });
+    if (r.ok) expect(r.dataset.projects.map((p) => p.agency)).toEqual(['가상 이전기관', '']);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(r.dataset.projects.map((p) => [p.code, p.laborCostCapByYear, p.laborCostCap, p.laborCostAgreedByYear])).toEqual([
       ['RS-0000-00000101', { 1: 200_000_000 }, 500_000_000, undefined],

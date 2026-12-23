@@ -120,6 +120,12 @@ describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
     expect(info['  월 중 계산']).toBe('한 달');
     expect(info['  반올림']).toBe('1,000원 미만 절사 · 사람·연차 셀별 (프리셋)');
   });
+
+  it('정보: 과제마다 중앙행정기관·전문기관 (D48)', () => {
+    const { rows } = roundTrip(createSampleDataset());
+    const info = rows('정보').filter((x) => ['  중앙행정기관', '  전문기관'].includes(x[0] as string)).map((x) => x[1]);
+    expect(info).toEqual(['예시부', '가상산업기술진흥원', '예시부', '예시연구재단', '예시부', '샘플기술평가원']);
+  });
 });
 
 describe('엑셀: 미완성', () => {

@@ -1427,7 +1427,8 @@
         "2": 254000000
       },
       "cashRatioMin": 10,
-      "businessName": "가상 제조AI 기술개발 사업"
+      "businessName": "가상 제조AI 기술개발 사업",
+      "ministry": "가상부"
     },
     {
       "id": "P2",
@@ -1453,7 +1454,8 @@
         "1": 491000000
       },
       "cashRatioMin": 30,
-      "businessName": "가상 자율제조 기술개발 사업"
+      "businessName": "가상 자율제조 기술개발 사업",
+      "ministry": "가상부"
     },
     {
       "id": "P3",
@@ -1479,7 +1481,8 @@
         "1": 172000000,
         "2": 342000000
       },
-      "businessName": "가상 산업AI 경량화 기술개발 사업"
+      "businessName": "가상 산업AI 경량화 기술개발 사업",
+      "ministry": "가상부"
     },
     {
       "id": "P4",
@@ -1500,7 +1503,8 @@
         "1": 170000000
       },
       "cashRatioMin": 40,
-      "businessName": "가상 산업안전 기술실증 사업"
+      "businessName": "가상 산업안전 기술실증 사업",
+      "ministry": "가상부"
     },
     {
       "id": "V1",
@@ -1520,7 +1524,8 @@
       "laborCostCapByYear": {
         "1": 107000000
       },
-      "businessName": "가상 AX 전환 바우처 사업"
+      "businessName": "가상 AX 전환 바우처 사업",
+      "ministry": "가상부"
     }
   ],
   "assignments": [
@@ -2083,7 +2088,12 @@
         "mode": "floor"
       },
       "salaryStaleMonths": 12,
-      "insuranceEmployerRate": 0.105
+      "insuranceEmployerRate": 0.105,
+      "finalRateRounding": {
+        "decimals": 2,
+        "mode": "round"
+      },
+      "researchAllowanceRate": 0.2
     }
   ]
 }

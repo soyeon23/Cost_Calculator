@@ -196,7 +196,7 @@ export function SettingsPage() {
       <section className={section}>
         <h3 className="font-medium">규정 프리셋 (읽기 전용)</h3>
         <p className="rounded border border-orange-300 bg-orange-50 px-2 py-1 text-orange-900">
-          수치는 해당 연도 연구개발비 사용 기준·전담기관 지침으로 확인 필요
+          수치는 해당 연도 연구개발비 사용 기준·전문기관 지침으로 확인 필요
         </p>
         {presets.map((p) => (
           <dl key={p.id} className="grid grid-cols-[13rem_1fr] gap-y-1">
@@ -217,7 +217,7 @@ export function SettingsPage() {
             <dt className="text-slate-500">금액 처리</dt>
             <dd>
               {p.rounding.unit.toLocaleString('ko-KR')}원 미만 {ROUNDING_MODE[p.rounding.mode]}
-              <Basis>기본값(이전 과제) · 새 과제는 과제마다 '천 원 · 구간 행별' · 전담기관 지침 확인</Basis>
+              <Basis>기본값(이전 과제) · 새 과제는 과제마다 '천 원 · 구간 행별' · 전문기관 지침 확인</Basis>
             </dd>
             <dt className="text-slate-500">최종 참여율 자릿수</dt>
             <dd>
@@ -225,7 +225,7 @@ export function SettingsPage() {
                 const f = p.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
                 return `소수 ${f.decimals}자리 ${ROUNDING_MODE[f.mode]}`;
               })()}
-              <Basis>최종 참여율 방식 과제에만 사용 · 임시 기본값 · 전담기관 지침 확인</Basis>
+              <Basis>최종 참여율 방식 과제에만 사용 · 임시 기본값 · 전문기관 지침 확인</Basis>
             </dd>
             <dt className="text-slate-500">연구수당 계상 한도</dt>
             <dd>

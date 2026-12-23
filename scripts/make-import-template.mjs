@@ -77,6 +77,7 @@ function rowsFrom(d) {
         v(p.laborCostCap),
         label('과제', 'partialMonth', p.partialMonth),
         p.businessName || null,
+        p.ministry || null,
         v(p.laborCostCapByYear?.[y.year]), // 이전 양식의 열 (기존 합계가 있을 때만 열을 만듦)
       ]),
     ),

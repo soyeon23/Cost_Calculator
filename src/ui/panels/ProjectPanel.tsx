@@ -25,7 +25,8 @@ export const NEW_PROJECT = '__new__';
 const FIELD_LABELS: Record<string, string> = {
   code: '과제번호',
   name: '과제명',
-  agency: '전담기관',
+  agency: '전문기관',
+  ministry: '중앙행정기관',
   periods: '연차',
   start: '시작월',
   end: '종료월',
@@ -206,6 +207,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       code: p.code.trim(),
       name: p.name.trim(),
       agency: p.agency.trim(),
+      ...(p.ministry?.trim() ? { ministry: p.ministry.trim() } : {}),
       periods: rows.map(({ year, start, end }) => ({ year, start, end })),
       rulePresetId: p.rulePresetId,
       projectType: p.projectType,
@@ -437,8 +439,11 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         <div className="mt-3 space-y-5">
           <Section title="과제 속성">
             <div className="grid grid-cols-2 gap-2">
-              <Field label="전담기관">
-                <input className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
+              <Field label="중앙행정기관 (선택)" hint="예: 산업통상자원부">
+                <input aria-label="중앙행정기관" className={inputCls} value={p.ministry ?? ''} onChange={(e) => set({ ministry: e.target.value })} />
+              </Field>
+              <Field label="전문기관 (선택)" hint="별지 제3호서식의 수신">
+                <input aria-label="전문기관" className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
               </Field>
               <Field label="사업명 (선택)" hint="별지 제3호서식 머리 표">
                 <input aria-label="사업명" className={inputCls} value={p.businessName ?? ''} onChange={(e) => set({ businessName: e.target.value })} />
@@ -536,16 +541,16 @@ const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
   full: '월 중 시작·종료도 그 달 전체 (입사월·퇴사월 전체 계상)',
 };
 
-/** '추가 설정' 접힘 제목에 보일 이름표: 계산 방식(projectTags) + 기본값과 다른 과제 속성 */
+/**
+ * '추가 설정' 접힘 제목에 보일 이름표: 계산·점검에 영향을 주는 설정 중 기본값과 다른 것만 (D48).
+ * 정보성 항목(중앙행정기관·전문기관·사업명·공고일)은 넣지 않는다.
+ */
 function advancedTags(p: Project, persons: Person[], cashRatioText: string): Tag[] {
   const tags: Tag[] = [];
-  if (p.agency.trim()) tags.push({ label: '전담기관', value: p.agency.trim() });
   if (p.projectType !== 'rnd') tags.push({ label: '과제 유형', value: PROJECT_TYPE_LABEL[p.projectType] });
   if (!p.countsTowardLimit) tags.push({ label: '3책5공', value: '산입 안 함' });
   if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
   if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 협약 인건비', value: `${fmtNum(p.laborCostCap)}원` });
-  if (p.announceDate) tags.push({ label: '공고일', value: p.announceDate });
-  if (p.businessName?.trim()) tags.push({ label: '사업명', value: p.businessName.trim() });
   if (p.stages && p.stages.length > 0) tags.push({ label: '단계', value: `${p.stages.length}개` });
   return [...tags, ...projectTags(p, persons)];
 }

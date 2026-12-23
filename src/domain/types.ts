@@ -87,7 +87,10 @@ export interface Project {
   id: string;
   code: string;
   name: string;
+  /** 전문기관 (이전 이름: 전담기관). 내부 키는 이전 데이터와 같게 유지 (D48) */
   agency: string;
+  /** 중앙행정기관 (선택, 예: 산업통상자원부, D48) */
+  ministry?: string;
   periods: ProjectPeriod[];
   rulePresetId: string;
   projectType: ProjectType;

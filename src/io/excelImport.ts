@@ -60,6 +60,8 @@ export interface ColumnSpec {
   values?: Record<string, string>;
   /** 이전 양식의 머리글 이름 (같은 열로 읽음) */
   aliases?: string[];
+  /** 이전 양식 2행의 예시 값 (예시 행으로 알아보고 건너뜀) */
+  oldExamples?: string[];
 }
 export interface SheetSpec {
   name: string;
@@ -244,7 +246,11 @@ function readSheet(X: XLSXModule, ws: WorkSheet, spec: SheetSpec, errors: Import
     const cells = sheet.columns.map((col) => cellOf(r, col));
     if (cells.every(isEmptyCell)) continue;
     // 2행이 양식의 입력 예시와 같으면 건너뜀 (이전 양식에 없던 열은 비교하지 않음)
-    if (r === 1 && sheet.columns.every((col, i) => missing.includes(col) || text(cells[i]).replace(/,/g, '') === (sheet.example[i] ?? '').replace(/,/g, ''))) continue;
+    const isExample = (col: ColumnSpec, i: number) => {
+      const given = text(cells[i]).replace(/,/g, '');
+      return [sheet.example[i] ?? '', ...(col.oldExamples ?? [])].some((e) => e.replace(/,/g, '') === given);
+    };
+    if (r === 1 && sheet.columns.every((col, i) => missing.includes(col) || isExample(col, i))) continue;
     const values: Record<string, unknown> = {};
     const blank = new Set(sheet.columns.filter((_, i) => isEmptyCell(cells[i])).map((c) => c.key));
     sheet.columns.forEach((col, i) => {
@@ -392,6 +398,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         code,
         name: str(v.name),
         agency: str(v.agency),
+        ...(str(v.ministry) ? { ministry: str(v.ministry) } : {}),
         periods: [],
         rulePresetId: DEFAULT_PRESET.id,
         projectType: v.projectType as Project['projectType'],
@@ -410,7 +417,8 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
         ['name', '과제명', v.name, p.name],
         ['projectType', '유형', v.projectType, p.projectType],
         ['countsTowardLimit', '3책5공 산입', v.countsTowardLimit, p.countsTowardLimit],
-        ['agency', '전담기관', v.agency, p.agency],
+        ['agency', '전문기관', v.agency, p.agency],
+        ['ministry', '중앙행정기관', str(v.ministry), p.ministry ?? ''],
         ['cashRatioMin', '현금 비율 최소(%)', v.cashRatioMin, p.cashRatioMin],
         ['capTotal', '전체 기간 협약 인건비', v.capTotal, p.laborCostCap],
         ['partialMonth', '월중계산', v.partialMonth, p.partialMonth],

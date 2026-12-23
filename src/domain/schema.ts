@@ -144,6 +144,7 @@ export const projectSchema: z.ZodType<Project> = z.object({
   code: z.string(),
   name: z.string(),
   agency: z.string(),
+  ministry: z.string().optional(),
   periods: z.array(projectPeriodSchema),
   rulePresetId: id,
   projectType: z.enum(['rnd', 'voucher', 'other']),
