@@ -14,7 +14,7 @@ import { navStore } from '../../src/ui/nav';
 import { ResultsPage } from '../../src/ui/pages/ResultsPage';
 import { NEW_PROJECT } from '../../src/ui/panels/ProjectPanel';
 import { fmtNum, todayDate } from '../../src/ui/util';
-import { dataset, person, project, salary } from '../engine/fixtures';
+import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
 const load = (d: Dataset) => appStore.getState().replaceDataset(d);
 const current = () => appStore.getState().dataset;
@@ -244,11 +244,14 @@ describe('배정 없는 인원', () => {
     expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 고르기만 해서는 저장 안 함
     const pop = screen.getByRole('dialog', { name: '홍가상 × 과제 배정' });
     fireEvent.change(within(pop).getByLabelText('참여율'), { target: { value: '20' } });
-    // 기간 없이 적용 → 오류, 저장 안 함
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
-    expect(within(pop).getByText('참여 시작월을 정하세요')).toBeTruthy();
-    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]);
+    // 기간을 정하지 않으면 자동 (A3). '기간 직접 정하기'에서 한쪽만 정하면 오류
+    expect(within(pop).getByTestId('period-text').textContent).toBe('2026-01~2026-12 (자동)');
+    expect(within(pop).queryByRole('button', { name: /^과제 시작부터/ })).toBeNull();
+    fireEvent.click(within(pop).getByRole('button', { name: '기간 직접 정하기' }));
     fireEvent.click(within(pop).getByRole('button', { name: /^과제 시작부터/ }));
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    expect(within(pop).getByText('참여 종료월을 정하세요')).toBeTruthy();
+    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]);
     fireEvent.click(within(pop).getByRole('button', { name: /^과제 종료까지/ }));
     // 공고일 없는 과제: 재원 제안은 현물 + 판정 불가 안내
     expect((within(pop).getByLabelText('재원') as HTMLSelectElement).value).toBe('inKind');
@@ -258,7 +261,29 @@ describe('배정 없는 인원', () => {
   });
 });
 
-describe('배정 지우기', () => {
+describe('기간을 정하지 않은 새 배정 (A3, D53)', () => {
+  it('연차마다 자동 기간으로 한 줄씩, 입사 전 연차는 만들지 않음', () => {
+    const periods = [2025, 2026, 2027].map((y, i) => ({ year: i + 1, start: `${y}-01`, end: `${y}-12` }));
+    load(
+      dataset({
+        persons: [person({ id: 'p1', name: '가나다', hireDate: '2026-03-16', salaryByYear: { 2026: salary(48_000_000) } })],
+        projects: [project({ id: 'pj', name: '과제', periods }), project({ id: 'pk', name: '다른 과제', periods })],
+        assignments: [assignment({ personId: 'p1', projectId: 'pk', start: '2027-01', end: '2027-12', rate: 10 })],
+      }),
+    );
+    render(<CalcPage />);
+    fireEvent.click(screen.getByLabelText('가나다 펼치기'));
+    fireEvent.click(screen.getByRole('button', { name: '+ 과제 배정' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '배정할 과제 선택' })).getByRole('button', { name: /^과제/ }));
+    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
+    expect(within(pop).getByTestId('period-text').textContent).toBe('2026-03-16~2027-12 (자동 · 연차 2개에 같은 참여율)');
+    fireEvent.change(within(pop).getByLabelText('참여율'), { target: { value: '20' } });
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.autoYear, a.start, a.end, a.rate])).toEqual([[2, '2026-03-16', '2026-12', 20], [3, '2027-01', '2027-12', 20]]);
+  });
+});
+
+describe('참여율 비우기', () => {
   const base = (a: Partial<Dataset['assignments'][number]>) =>
     dataset({
       persons: [person({ id: 'p1', name: '가나다', salaryByYear: { 2026: salary(36_000_000) } })],
@@ -273,15 +298,20 @@ describe('배정 지우기', () => {
     return input;
   };
 
-  it('기본값 배정은 확인 없이 삭제', () => {
+  it('비우면 삭제하지 않고 참여율 미정, 삭제는 설정 창에서', () => {
     load(base({}));
     render(<CalcPage />);
-    clear();
+    expect(clear().placeholder).toBe('미정');
     expect(window.confirm).not.toHaveBeenCalled();
+    expect(current().assignments).toMatchObject([{ id: 'a', rate: null }]);
+    fireEvent.click(screen.getByLabelText('가나다 과제 배정 설정'));
+    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
+    fireEvent.click(within(pop).getByRole('button', { name: '삭제' }));
+    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
     expect(current().assignments).toEqual([]);
   });
 
-  it('기본값이 아닌 배정은 이름표(줄임 없이), 설정 버튼, 지울 때 확인창', () => {
+  it('기본값이 아닌 배정은 이름표(줄임 없이), 설정 버튼, 비워도 기간·역할은 그대로', () => {
     load(base({ start: '2026-03', end: '2026-08', role: 'PI' }));
     render(<CalcPage />);
     fireEvent.click(screen.getByLabelText('가나다 펼치기'));
@@ -290,36 +320,45 @@ describe('배정 지우기', () => {
     expect(screen.getByLabelText('가나다 과제 배정 설정').textContent).toBe('설정');
     expect(document.body.textContent).not.toMatch(/⋯|└|만 ·/);
     fireEvent.click(screen.getByLabelText('가나다 접기'));
-    vi.mocked(window.confirm).mockReturnValue(false);
-    const input = clear();
-    expect(window.confirm).toHaveBeenCalledTimes(1);
-    expect(current().assignments).toHaveLength(1);
-    expect(input.value).toBe('30');
+    expect(clear().value).toBe('');
+    expect(current().assignments).toMatchObject([{ start: '2026-03', end: '2026-08', role: 'PI', rate: null }]);
   });
 });
 
 describe('빈 화면', () => {
-  it('과제 0개: 안내 + [+ 과제] + 예시 데이터로 둘러보기, 요약은 0원·0명·과제 없음', () => {
+  const guide = () => within(screen.getByTestId('start-guide'));
+  const step = () => screen.getByTestId('start-guide').querySelector('[aria-current=step]')!.textContent;
+
+  it('처음: 조직 인원 등록부터 안내 + 예시 데이터로 둘러보기, 요약은 0원·0명·과제 없음', () => {
     load(dataset({}));
     render(<CalcPage />);
-    expect(screen.getByText('먼저 과제를 추가하세요')).toBeTruthy();
+    expect(step()).toContain('조직 인원 등록');
+    expect((guide().getByRole('button', { name: '과제 열기' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(guide().getByRole('button', { name: '조직 인원 등록' }));
+    expect(navStore.getState().tab).toBe('people');
     expect(screen.getByTestId('total').textContent).toBe('0원');
     expect(screen.getByTestId('check-count').textContent).toBe('0명');
     expect(screen.getByTestId('project-summary').textContent).toBe('과제 없음');
     expect(screen.getByTestId('completeness').textContent).toBe('입력 전');
-    fireEvent.click(within(screen.getByTestId('empty')).getByRole('button', { name: '+ 과제' }));
+    fireEvent.click(guide().getByRole('button', { name: '+ 과제' }));
     expect(navStore.getState().panel).toEqual({ kind: 'project', id: NEW_PROJECT });
     fireEvent.click(screen.getByRole('button', { name: '예시 데이터로 둘러보기' }));
     expect(current().persons.length).toBe(createSampleDataset().persons.length);
   });
 
-  it('과제는 있고 연구원 0명: 안내 + [+ 연구원]', () => {
-    load(dataset({ projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })] }));
+  it('과제만 있으면 조직 인원 등록, 둘 다 있고 배정이 없으면 과제에서 인원 불러오기 + 목록', () => {
+    const projects = [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })];
+    load(dataset({ projects }));
     render(<CalcPage />);
-    expect(screen.getByText('연구원을 추가하고 과제별 참여율을 입력하세요')).toBeTruthy();
+    expect(step()).toContain('조직 인원 등록');
     expect(screen.getByTestId('check-count').textContent).toBe('0명');
-    fireEvent.click(within(screen.getByTestId('empty')).getByRole('button', { name: '+ 연구원' }));
-    expect(navStore.getState().addPersonOpen).toBe(true);
+    cleanup();
+    load(dataset({ projects, persons: [person({ id: 'p1', name: '가나다' })] }));
+    render(<CalcPage />);
+    expect(step()).toContain('과제에서 인원 불러오기');
+    fireEvent.click(guide().getByRole('button', { name: '과제 열기' }));
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: 'pj' });
+    expect(screen.getByTestId('row-p1')).toBeTruthy();
   });
 });
 
@@ -430,7 +469,7 @@ describe('예시 데이터 안내 (C1)', () => {
     fireEvent.click(screen.getByRole('button', { name: '예시 지우고 시작하기' }));
     expect(window.confirm).not.toHaveBeenCalled();
     expect(current().projects).toEqual([]);
-    expect(screen.getByText('먼저 과제를 추가하세요')).toBeTruthy();
+    expect(screen.getByTestId('start-guide')).toBeTruthy();
     expect(screen.queryByTestId('sample-banner')).toBeNull();
   });
 

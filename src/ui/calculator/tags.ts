@@ -22,7 +22,9 @@ export const fullRange = (r: { start: string; end: string }) => (r.start === r.e
 export function assignmentTags(a: Assignment, pj: Project): Tag[] {
   const span = projectSpan(pj);
   const tags: Tag[] = [];
-  if (a.start !== span?.start || a.end !== span?.end) tags.push({ label: '기간', value: fullRange(a) });
+  // 연차 칸에서 만든 배정은 '1차'로 표시하므로 그 연차 전체면 기간을 숨김 (D53)
+  const usual = a.autoYear === undefined ? span : pj.periods.find((x) => x.year === a.autoYear);
+  if (a.start !== usual?.start || a.end !== usual?.end) tags.push({ label: '기간', value: fullRange(a) });
   if (a.role === 'PI') tags.push({ label: '역할', value: '연구책임자' });
   if (a.fundSource !== 'inKind') tags.push({ label: '재원', value: FUND_SOURCE_LABEL[a.fundSource] });
   return tags;

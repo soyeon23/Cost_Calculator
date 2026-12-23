@@ -1,6 +1,7 @@
 /**
  * 배정 팝오버: 참여 기간·참여율·역할·재원 입력, 한 칸에 배정 여러 건 (D35)
- * - 새 배정은 참여 기간을 비워 두고 빠른 선택([과제 시작부터] [입사월부터] [이번 달부터] / [과제 종료까지] [퇴사월까지]) 또는 직접 입력으로 정한다.
+ * - 새 배정은 참여 기간을 정하지 않아도 된다: 연차마다 과제 연차·재직 기간에 맞춘 배정을 만든다 (A3, D53).
+ *   '기간 직접 정하기'를 펼치면 빠른 선택([과제 시작부터] [입사월부터] [이번 달부터] / [과제 종료까지] [퇴사월까지]) 또는 직접 입력.
  * - 재원은 제안값(engine/suggest.ts)으로 시작하고 근거를 보여 준다. 사용자가 고른 값이 저장된다.
  * - 기간 나누기(C4): 나눌 날을 고르면 그 배정이 두 줄로 나뉘고 참여율은 복사된다.
  * - 초과 기간만 나누기(C5): overRanges를 받으면 초과 구간 앞뒤로 나눈 상태로 연다. 참여율은 사용자가 정하고, '적용' 전에는 저장하지 않는다.
@@ -9,6 +10,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { Assignment, CompanySettings, FundSource, Issue, Person, Project, Role } from '../../domain/types';
 import { assignmentSchema } from '../../domain/schema';
 import { FUND_SOURCE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE, selectableFundSources, suggestFundSource } from '../../engine/suggest';
+import { autoPeriod } from '../../engine/yearRates';
 import { useApp } from '../../store';
 import { DATE_HINT, readDate } from '../../domain/dateInput';
 import { ErrorList, unreadableDates, useDismiss, YmInput } from '../components/inputs';
@@ -19,6 +21,10 @@ import { canSplitAt, cutsForRanges, overlapsRanges, splitAt, splitByCuts } from 
 import { fullRange } from './tags';
 
 type Row = Omit<Assignment, 'rate'> & { rateText: string };
+
+/** 새 배정에서 기간을 정하지 않음 = 과제 연차·재직 기간에 자동으로 맞춤 */
+const isAuto = (r: Pick<Row, 'start' | 'end'>) => r.start === '' && r.end === '';
+const NO_AUTO = '재직 기간이 과제 기간과 겹치지 않음 · 입사일·퇴사일을 확인하거나 기간을 직접 정하세요';
 
 const FIELD_LABELS: Record<string, string> = { start: '참여 시작월', end: '참여 종료월', rate: '참여율', role: '역할', fundSource: '재원' };
 
@@ -66,6 +72,15 @@ export function AssignmentPopover(props: {
   const setPeriod = (i: number, patch: { start?: string; end?: string }) => setRow(i, { ...patch, autoYear: undefined });
   const starts = quickStarts(person, project);
   const ends = quickEnds(person, project);
+  /** '기간 직접 정하기'를 펼친 배정 */
+  const [manual, setManual] = useState<Set<string>>(new Set());
+  const autoSpans = [...project.periods]
+    .sort((a, b) => a.year - b.year)
+    .flatMap(({ year }) => {
+      const span = autoPeriod(project, person, year);
+      return span ? [{ year, ...span }] : [];
+    });
+  const autoText = autoSpans.length === 0 ? NO_AUTO : `${autoSpans[0]!.start}~${autoSpans.at(-1)!.end} (자동${autoSpans.length > 1 ? ` · 연차 ${autoSpans.length}개에 같은 참여율` : ''})`;
 
   const apply = () => {
     const errs: string[] = [];
@@ -74,6 +89,12 @@ export function AssignmentPopover(props: {
       const n = rows.length > 1 ? `${i + 1}번째 배정 ` : '';
       const rate = parseRate(rateText); // 빈칸(null) = 참여율 미정 (D50)
       if (rate === undefined) errs.push(`${n}참여율: 0~100, 소수 둘째 자리까지`);
+      if (isAuto(r)) {
+        // 기간을 정하지 않은 새 배정: 연차마다 자동 기간으로 한 줄씩 (D53)
+        if (autoSpans.length === 0) errs.push(`${n}${NO_AUTO}`);
+        else if (rate !== undefined) parsed.push(...autoSpans.map(({ year, ...span }, k) => ({ ...r, ...span, id: k === 0 ? r.id : newId('asg'), rate, autoYear: year })));
+        return;
+      }
       if (!r.start) errs.push(`${n}참여 시작월을 정하세요`);
       if (!r.end) errs.push(`${n}참여 종료월을 정하세요`);
       const bad = unreadableDates([['참여 시작월', r.start], ['참여 종료월', r.end]]);
@@ -183,8 +204,27 @@ export function AssignmentPopover(props: {
                 {splitting.error && <span className="w-full text-red-700">{splitting.error}</span>}
               </div>
             )}
-            <PeriodPicker label="참여 시작" ariaLabel="참여 시작월" value={r.start} picks={starts} onChange={(v) => setPeriod(i, { start: v })} />
-            <PeriodPicker label="참여 종료" ariaLabel="참여 종료월" value={r.end} picks={ends} onChange={(v) => setPeriod(i, { end: v })} />
+            <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+              <span className="text-slate-500">참여 기간</span>
+              <span className={cx('tabular-nums', isAuto(r) && autoSpans.length === 0 && 'text-red-700')} data-testid="period-text">
+                {isAuto(r) ? autoText : `${r.start || '?'}~${r.end || '?'}`}
+                {r.autoYear !== undefined && ` (${r.autoYear}차 · 자동)`}
+              </span>
+              <button
+                type="button"
+                className="text-xs text-brand-700 hover:underline"
+                aria-expanded={manual.has(r.id)}
+                onClick={() => setManual((s) => (s.has(r.id) ? new Set([...s].filter((x) => x !== r.id)) : new Set(s).add(r.id)))}
+              >
+                {manual.has(r.id) ? '접기' : '기간 직접 정하기'}
+              </button>
+            </div>
+            {manual.has(r.id) && (
+              <>
+                <PeriodPicker label="참여 시작" ariaLabel="참여 시작월" value={r.start} picks={starts} onChange={(v) => setPeriod(i, { start: v })} />
+                <PeriodPicker label="참여 종료" ariaLabel="참여 종료월" value={r.end} picks={ends} onChange={(v) => setPeriod(i, { end: v })} />
+              </>
+            )}
             <FundNote row={r} suggestion={suggestion} />
           </fieldset>
         );
@@ -255,7 +295,6 @@ function PeriodPicker(props: { label: string; ariaLabel: string; value: string; 
         직접 입력
       </button>
       {showInput && <YmInput allowDate ariaLabel={props.ariaLabel} value={props.value} onChange={props.onChange} />}
-      {props.value === '' && <span className="text-orange-700">필수</span>}
     </div>
   );
 }

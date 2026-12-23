@@ -209,7 +209,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
                 );
               })}
             </ul>
-            <p className="mt-1 text-slate-500">고르면 참여 기간·재원을 정하는 창이 열려요</p>
+            <p className="mt-1 text-slate-500">고르면 참여율·재원을 정하는 창이 열려요</p>
           </div>
         )}
         {status.reasons.length > 1 && (
@@ -282,7 +282,8 @@ function ProjectLine(props: {
         return (
           <div key={a?.id ?? 'new'} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-1">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cx('truncate', k > 0 && 'text-[13px] text-slate-500')}>{k === 0 ? pj.name || '(과제명 없음)' : `기간 ${k + 1}`}</span>
+              <span className={cx('truncate', k > 0 && 'text-[13px] text-slate-500')}>{k === 0 ? pj.name || '(과제명 없음)' : a?.autoYear !== undefined ? `${a.autoYear}차` : `기간 ${k + 1}`}</span>
+              {k === 0 && a?.autoYear !== undefined && rows.length > 1 && <span className="shrink-0 text-[13px] text-slate-500">{a.autoYear}차</span>}
               {custom && (
                 <span className="flex shrink-0 flex-wrap gap-1" aria-label={`${p.name} ${pj.name} 기본값과 다른 항목`}>
                   {tags.map((t) => (
@@ -306,7 +307,7 @@ function ProjectLine(props: {
                 <span className={cx('shrink-0 text-[13px]', level === 'error' ? 'text-red-700' : 'text-orange-700')}>계상 제외 {props.excludedMonths}개월</span>
               )}
             </span>
-            <RateControl person={p} project={pj} assignment={a} isDefault={!custom} onNew={(rate) => open(rate)} />
+            <RateControl person={p} project={pj} assignment={a} onNew={(rate) => open(rate)} />
             <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined}>
               {k > 0 ? '' : hasNoSalary(p) && amount.total === 0 ? <NoAmount /> : fmtNum(amount.total)}
             </span>
@@ -318,13 +319,12 @@ function ProjectLine(props: {
 }
 
 /**
- * [−] 숫자(소수 둘째 자리) [+]. 비우면 삭제.
- * 배정이 없는 과제는 0보다 큰 값을 넣으면(또는 +) 그 참여율로 배정 입력 팝오버를 연다 — 참여 기간·재원을 정해야 저장 (D35)
+ * [−] 숫자(소수 둘째 자리) [+]. 비우면 참여율 미정 (A3, D50).
+ * 배정이 없는 과제는 0보다 큰 값을 넣으면(또는 +) 그 참여율로 배정 입력 팝오버를 연다
  */
-function RateControl(props: { person: Person; project: Project; assignment?: Assignment; isDefault: boolean; onNew: (rate: number) => void }) {
+function RateControl(props: { person: Person; project: Project; assignment?: Assignment; onNew: (rate: number) => void }) {
   const { person: p, project: pj, assignment: a } = props;
   const upsertAssignment = useApp((s) => s.upsertAssignment);
-  const deleteAssignment = useApp((s) => s.deleteAssignment);
   const [text, setText] = useState<string | null>(null);
   // 참여율 미정(null)은 빈칸 (D50)
   const undecided = a?.rate === null;
@@ -346,9 +346,7 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
       if (typeof v === 'number' && v > 0) props.onNew(v);
       return;
     }
-    if (v !== null || undecided) return;
-    if (!props.isDefault && !window.confirm(`${p.name} · ${pj.name}: 기간·역할·재원을 따로 정한 배정입니다.\n(${a.start}~${a.end}, ${a.rate}%)\n삭제할까요?`)) return;
-    deleteAssignment(a.id);
+    if (v === null && !undecided) upsertAssignment({ ...a, rate: null }); // 빈칸 = 미정. 삭제는 '설정' 창에서
   };
 
   return (

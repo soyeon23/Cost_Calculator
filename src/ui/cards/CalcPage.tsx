@@ -2,16 +2,15 @@
  * 계산기: 두 질문에만 답한다 — 전체 기간 총 인건비는 얼마인가 / 확인이 필요한 사람은 누구인가.
  * 금액은 모두 전체 기간 엔진 값(computeReport). 목록은 오류 → 경고 → 정상 순, 정상은 처음 1명만.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CostReport } from '../../engine/report';
 import { appStore, emptyDataset, useApp } from '../../store';
 import { isSampleView, isUnmodifiedSample } from '../sampleState';
 import { AssignmentPopover } from '../calculator/AssignmentPopover';
 import { buildGrid, thisMonth, type GridRow } from '../calculator/model';
 import { navStore, scrollToElement, useNav } from '../nav';
-import { NEW_PROJECT } from '../panels/ProjectPanel';
-import { loadSample } from '../pages/SettingsPage';
 import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
+import { StartGuide } from './StartGuide';
 import { SummaryCards } from './SummaryCards';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
@@ -143,30 +142,8 @@ export function CalcPage() {
         }}
       />
 
-      {dataset.projects.length === 0 ? (
-        <Empty
-          title="먼저 과제를 추가하세요"
-          action={
-            <button type="button" className={primaryBtn} onClick={() => navStore.getState().openPanel({ kind: 'project', id: NEW_PROJECT })}>
-              + 과제
-            </button>
-          }
-          extra={
-            <button type="button" className="text-[13px] text-slate-500 underline underline-offset-2 hover:text-brand-700" onClick={loadSample}>
-              예시 데이터로 둘러보기
-            </button>
-          }
-        />
-      ) : dataset.persons.length === 0 ? (
-        <Empty
-          title="연구원을 추가하고 과제별 참여율을 입력하세요"
-          action={
-            <button type="button" className={primaryBtn} onClick={() => navStore.getState().setAddPerson(true)}>
-              + 연구원
-            </button>
-          }
-        />
-      ) : (
+      {(dataset.projects.length === 0 || dataset.persons.length === 0 || dataset.assignments.length === 0) && <StartGuide d={dataset} />}
+      {dataset.projects.length > 0 && dataset.persons.length > 0 && (
         <>
           <div ref={listRef} className="flex scroll-mt-20 flex-wrap items-center gap-3">
             <label className="relative">
@@ -345,18 +322,6 @@ export function CalcPage() {
         />
       )}
       <AddPersonDialog />
-    </div>
-  );
-}
-
-const primaryBtn = 'rounded-full bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800';
-
-function Empty(props: { title: string; action: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-sage-300 bg-white px-6 py-14 text-center" data-testid="empty">
-      <p className="text-base font-semibold text-slate-800">{props.title}</p>
-      {props.action}
-      {props.extra}
     </div>
   );
 }
