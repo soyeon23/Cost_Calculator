@@ -142,7 +142,7 @@ const NoMonths = () => (
   </span>
 );
 
-const LimitTag = ({ value: v }: { value: Remaining }) => (v.limit ? <HintTag text="3책5공 상한" hint={limitHint(v.limit)} tone="warning" /> : null);
+export const LimitTag = ({ value: v }: { value: Remaining }) => (v.limit ? <HintTag text="3책5공 상한" hint={limitHint(v.limit)} tone="warning" /> : null);
 
 const remainingNotes = (v: Remaining) =>
   [

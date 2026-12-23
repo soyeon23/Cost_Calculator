@@ -26,6 +26,13 @@ export function moveByKey(e: KeyboardEvent, move: Move | undefined, editing: boo
   return true;
 }
 
+/** 칸으로 포커스. 그 줄에 그 열이 없으면(과제마다 연차 수가 다름) 줄의 마지막 칸 */
+export function focusCell(area: HTMLElement | null, row: number, col: number) {
+  if (col < 0) return;
+  const cell = area?.querySelector(`[data-cell="${row}-${col}"]`) ?? [...(area?.querySelectorAll(`[data-cell^="${row}-"]`) ?? [])].at(-1);
+  cell?.querySelector<HTMLElement>('input, button')?.focus();
+}
+
 export function RateCell(props: {
   cell: YearCell;
   /** 화면 낭독용 이름: '가상A 제조안전 3차 2027년 참여율' */
@@ -205,6 +212,7 @@ export function CellPopup(props: { label: string; anchor: Element | null; role?:
   return (
     <div
       ref={ref}
+      data-cell-popup
       role={props.role ?? 'dialog'}
       aria-label={props.label}
       className="fixed z-[60] rounded-lg border border-sage-300 bg-white p-2.5 text-left text-[13px] font-normal text-slate-700 shadow-lg"

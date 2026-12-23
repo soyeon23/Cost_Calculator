@@ -9,6 +9,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { GoalSeekDialog } from './panels/GoalSeekDialog';
 import { PersonPanel } from './panels/PersonPanel';
 import { NEW_PROJECT, ProjectPanel } from './panels/ProjectPanel';
+import { PersonAssignDialog } from './sheet/PersonAssignDialog';
 import { RateSheetPage } from './sheet/RateSheetPage';
 import { cx } from './util';
 
@@ -95,6 +96,7 @@ export function App() {
       {ready && panel?.kind === 'person' && <PersonPanel personId={panel.id} section={panel.section} />}
       {ready && panel?.kind === 'project' && <ProjectPanel projectId={panel.id} />}
       {ready && <GoalSeekDialog />}
+      {ready && <PersonAssignDialog />}
     </div>
   );
 }

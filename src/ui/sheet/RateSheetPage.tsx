@@ -26,7 +26,7 @@ import { OPTIONAL_COLUMNS, rateLabel, ROLE_LABEL, visibleColumns, type RateColum
 import { hiddenColumnsIn, looksLikeRatio } from './paste';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
-import { CellMarks, RateCell } from './RateCell';
+import { CellMarks, focusCell, RateCell } from './RateCell';
 import { useUndo } from './useUndo';
 
 const BASIS = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '그 해 전체 기준' } as const;
@@ -77,8 +77,10 @@ export function RateSheetPage() {
       externalParticipations: x.externalParticipations.filter(others),
     }));
   };
+  /** 사람별 배정 창에서 그 칸의 기간 나누기 */
+  const openSplit = (p: Person, c: RateColumn) => navStore.getState().openAssign({ personId: p.id, projectId: c.projectId, year: c.projectYear, split: true });
   const personMenu = (p: Person): MenuGroup[] => [
-    { items: [{ label: '인력 상세', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) }] },
+    { items: [{ label: '모든 과제 배정', onSelect: () => navStore.getState().openAssign({ personId: p.id }) }, { label: '인력 상세', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) }] },
     { items: [{ label: '사람 삭제', danger: true, onSelect: () => removePerson(p) }] },
   ];
   const openMenu = (e: MouseEvent<HTMLElement>, label: string, groups: MenuGroup[]) => {
@@ -201,7 +203,7 @@ export function RateSheetPage() {
                     title: `역할 (${c.projectYear}차만)`,
                     items: (['member', 'PI'] as const).map((r) => ({ label: ROLE_LABEL[r], checked: all('role', r), onSelect: attrs(ROLE_LABEL[r], { role: r }) })),
                   },
-                  { items: [...(cell.kind === 'single' && cell.rate !== null ? [undecide] : []), { label: '이 해 참여 빼기', danger: true, onSelect: () => change(p, c, '참여 빼기', removeYear) }] },
+                  { items: [...(cell.kind === 'single' && cell.rate !== null ? [undecide] : []), { label: '기간 나누기', onSelect: () => openSplit(p, c) }, { label: '이 해 참여 빼기', danger: true, onSelect: () => change(p, c, '참여 빼기', removeYear) }] },
                 ];
               };
               const cells = new Map(d.projects.map((pj) => [pj.id, yearCells(d, p.id, pj.id)]));
@@ -222,7 +224,7 @@ export function RateSheetPage() {
                           over={total.overProjects.has(c.projectId)}
                           onRate={(rate) => change(p, c, rateLabel(rate), (x, ref) => setYearRate(x, { ...ref, rate }))}
                           onRemove={() => change(p, c, '참여 빼기', removeYear)}
-                          onMixed={() => navStore.getState().focus({ kind: 'cell', personId: p.id, projectId: c.projectId })}
+                          onMixed={() => openSplit(p, c)}
                           onMove={(dx, dy) => move(i, k, dx, dy)}
                           onPaste={(ev) => pasteAt(ev, i, k)}
                         />
@@ -295,10 +297,6 @@ export function RateSheetPage() {
       )}
     </div>
   );
-}
-
-function focusCell(area: HTMLElement | null, row: number, col: number) {
-  area?.querySelector(`[data-cell="${row}-${col}"]`)?.querySelector<HTMLElement>('input, button')?.focus();
 }
 
 function HeadCell({ col }: { col: SheetCol }) {

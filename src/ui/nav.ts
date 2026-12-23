@@ -26,6 +26,18 @@ export interface SheetView {
   shown: OptionalColumn[];
 }
 
+/** 사람별 배정 창을 열 때 (D63) */
+export interface AssignRequest {
+  personId: string;
+  /** 처음 포커스할 과제·연차 */
+  projectId?: string;
+  year?: number;
+  /** 그 칸의 '기간 나누기'를 펼친 채로 */
+  split?: boolean;
+  /** 초과 기간만 나누기(C5): 이 구간 앞뒤로 나눈 줄을 펼친 채로. [적용] 전에는 저장하지 않음 */
+  overRanges?: { start: string; end: string }[];
+}
+
 /** 계산기 표에서 강조할 대상 */
 export type Highlight =
   | { kind: 'cell'; personId: string; projectId: string }
@@ -45,6 +57,9 @@ interface NavState {
   /** 목표 금액 역산 도우미 창 (B2) */
   goalSeek?: GoalSeekRequest;
   openGoalSeek(req: GoalSeekRequest | undefined): void;
+  /** 사람별 배정 창 */
+  assign?: AssignRequest;
+  openAssign(req: AssignRequest | undefined): void;
   /** '연봉 모두 보기 / 가리기' (D60). 저장하지 않음 (새로고침하면 다시 가림) */
   showSecrets: boolean;
   /** 모두 보기·가리기를 누를 때마다 늘어남: 그 전의 칸별 보기 상태를 버리는 데 씀 */
@@ -69,6 +84,7 @@ export const navStore = createStore<NavState>()((set) => ({
   setShowSecrets: (showSecrets) => set((s) => ({ showSecrets, secretSeq: s.secretSeq + 1 })),
   setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
   openGoalSeek: (goalSeek) => set({ goalSeek }),
+  openAssign: (assign) => set({ assign }),
   sheet: { shown: [] },
   setSheet: (patch) => set((s) => ({ sheet: { ...s.sheet, ...patch } })),
   setTab: (tab) => set({ tab }),
