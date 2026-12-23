@@ -68,6 +68,14 @@ describe('지정한 사람에게 배분 (같은 폭 %p)', () => {
     expect(yearCash({ ...before(), assignments: r.assignments })).toBe(27_779_000);
   });
 
+  it('반올림 방법이 반올림이어도 목표 이하 + 잔액 최소 (D47)', () => {
+    const d = before({ roundingOverride: { unit: 1000, position: 'row', mode: 'round' } });
+    const r = seek(d, { target: 28_000_000, designated: ['A', 'B'] });
+    expect(r.proposedTotal).toBeLessThanOrEqual(28_000_000);
+    const bump = r.assignments.map((x) => (x.personId === r.adjustPersonId && x.start === '2026-10-01' ? { ...x, rate: x.rate + 0.01 } : x));
+    expect(yearCash({ ...d, assignments: bump })).toBeGreaterThan(28_000_000);
+  });
+
   it('목표 이하 + 잔액 최소: 조정 인원을 0.01%만 더 올리면 목표 초과', () => {
     const d = before();
     const r = seek(d, { target: 28_000_000, designated: ['A', 'B'] });

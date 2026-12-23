@@ -39,7 +39,7 @@ export function projectTags(pj: Project, persons: readonly Person[]): Tag[] {
   const tags: Tag[] = [];
   if (pj.partialMonth && pj.partialMonth !== 'full') tags.push({ label: '월 중 계산', value: PARTIAL[pj.partialMonth] });
   if (pj.roundingOverride) {
-    tags.push({ label: '반올림', value: `${pj.roundingOverride.unit === 1000 ? '천 원' : '원'} · ${POSITION[pj.roundingOverride.position]}` });
+    tags.push({ label: '반올림', value: `${pj.roundingOverride.unit === 1000 ? '천 원' : '원'} · ${POSITION[pj.roundingOverride.position]}${pj.roundingOverride.mode === 'round' ? ' · 반올림' : ''}` });
   }
   if (pj.costMethod === 'finalRate') {
     tags.push({ label: '표기', value: '최종 참여율' });

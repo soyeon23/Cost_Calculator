@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Assignment, Dataset, Project, RoundingPosition } from '../../src/domain/types';
 import { datasetSchema } from '../../src/domain/schema';
 import { computeRows } from '../../src/engine/aggregate';
-import { computeCostLines, effectiveRounding } from '../../src/engine/cost';
+import { applyRounding, computeCostLines, effectiveRounding, maxRawFor } from '../../src/engine/cost';
 import { computeReport } from '../../src/engine/report';
 import { DEFAULT_PRESET } from '../../src/rules';
 import { assignment, dataset, person, project, salary } from './fixtures';
@@ -32,6 +32,40 @@ describe('적용 규칙', () => {
   });
   it('과제 설정이 있으면 그 단위·위치, 방법은 절사', () => {
     expect(effectiveRounding(pj({ unit: 1, position: 'row' }), DEFAULT_PRESET)).toEqual({ unit: 1, mode: 'floor', position: 'row' });
+  });
+});
+
+describe('반올림 방법: 버림 / 반올림 (A8, D47)', () => {
+  // 연봉 40,795,920 × 50% × 12개월 = 20,397,960원
+  const d = (rounding: Project['roundingOverride']) =>
+    dataset({
+      persons: [person({ id: 'A', salaryByYear: { 2026: salary(40_795_920) } })],
+      projects: [project({ id: 'pj', periods: [{ year: 1, start: '2026-01', end: '2026-12' }], roundingOverride: rounding })],
+      assignments: [assignment({ id: 'a', personId: 'A', projectId: 'pj', start: '2026-01', end: '2026-12', rate: 50 })],
+    });
+  const total = (r: Project['roundingOverride']) => computeReport(d(r)).total.total;
+  it('20,397,960원 → 천 원 버림 20,397,000 / 천 원 반올림 20,398,000', () => {
+    expect(total({ unit: 1, position: 'cell' })).toBe(20_397_960);
+    expect(total({ unit: 1000, position: 'cell' })).toBe(20_397_000); // 방법이 없으면 버림
+    expect(total({ unit: 1000, position: 'cell', mode: 'floor' })).toBe(20_397_000);
+    expect(total({ unit: 1000, position: 'cell', mode: 'round' })).toBe(20_398_000);
+    expect(total({ unit: 1000, position: 'row', mode: 'round' })).toBe(20_398_000);
+    // 월 1,699,830원 → 1,700,000 × 12
+    expect(total({ unit: 1000, position: 'month', mode: 'round' })).toBe(20_400_000);
+  });
+  it('스키마: 버림·반올림만, 저장 후에도 유지', () => {
+    const ok = datasetSchema.safeParse(d({ unit: 1000, position: 'row', mode: 'round' }));
+    expect(ok.success && ok.data.projects[0]!.roundingOverride).toEqual({ unit: 1000, position: 'row', mode: 'round' });
+    expect(datasetSchema.safeParse(d({ unit: 1000, position: 'row', mode: 'ceil' as 'round' })).success).toBe(false);
+  });
+  it('역산용 최대 정확값: 그 값은 needed 이하, 1만 더하면 초과 (방법 3가지)', () => {
+    for (const mode of ['floor', 'round', 'ceil'] as const)
+      for (const unit of [1, 10, 1000])
+        for (const needed of [0, 999, 1000, 12_345_678]) {
+          const raw = maxRawFor(needed, { unit, mode });
+          expect(applyRounding(raw, { unit, mode })).toBeLessThanOrEqual(needed);
+          expect(applyRounding(raw + 1n, { unit, mode })).toBeGreaterThan(needed);
+        }
   });
 });
 

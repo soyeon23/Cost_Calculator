@@ -15,7 +15,7 @@
  */
 import type { Dataset, FundSource, FundType } from '../domain/types';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
-import { applyRounding, computeCostLines, effectiveRounding, FINE_SCALE, RAW_DENOMINATOR, type CostLine, type RawAmount } from './cost';
+import { applyRounding, computeCostLines, effectiveRounding, FINE_SCALE, maxRawFor, type CostLine, type RawAmount } from './cost';
 import { compareYm, ymToIndex } from '../domain/yearMonth';
 import type { RoundingRule, YearMonth } from '../domain/types';
 
@@ -221,10 +221,7 @@ function applyFinalRate(
       const preset = resolvePreset(data.presets, p.rulePresetId);
       const fr = preset.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
       const tickToBp = 10n ** BigInt(2 - fr.decimals);
-      const unit = BigInt(rule.unit);
-      // 절사 금액 ≤ needed ⇔ 정확값 < (needed를 단위로 내린 값 + 단위)
-      const limit = ((BigInt(needed) / unit) * unit + unit) * RAW_DENOMINATOR;
-      let ticks = (limit - 1n) / (x.s * tickToBp);
+      let ticks = maxRawFor(needed, rule) / (x.s * tickToBp);
       const maxTicks = (BigInt(preset.maxTotalRate) * 100n) / tickToBp;
       if (ticks > maxTicks) ticks = maxTicks;
       target.raw = x.s * ticks * tickToBp;

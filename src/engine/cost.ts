@@ -54,10 +54,10 @@ export function monthFraction(mode: PartialMonthMode, startDay: number, endDay: 
   }
 }
 
-/** 과제에 적용할 반올림 (D38): 과제 설정이 있으면 그 단위·위치 + 절사, 없으면 프리셋 규칙 · 셀별 */
+/** 과제에 적용할 반올림 (D38·D47): 과제 설정이 있으면 그 단위·위치·방법(없으면 버림), 없으면 프리셋 규칙 · 셀별 */
 export function effectiveRounding(project: Pick<Project, 'roundingOverride'>, preset: { rounding: RoundingRule }): Required<RoundingRule> {
   const o = project.roundingOverride;
-  if (o) return { unit: o.unit, mode: 'floor', position: o.position };
+  if (o) return { unit: o.unit, mode: o.mode ?? 'floor', position: o.position };
   return { unit: preset.rounding.unit, mode: preset.rounding.mode, position: preset.rounding.position ?? 'cell' };
 }
 
@@ -154,6 +154,23 @@ export function applyRounding(raw: RawAmount, rule: RoundingRule): number {
       break;
   }
   return Number(units * unit);
+}
+
+/**
+ * 반올림한 금액이 needed(원) 이하가 되는 가장 큰 정확값 (역산용, D39·D47).
+ * u = 단위, N = needed를 단위로 내린 값. 버림: 정확값 < N + u / 올림: ≤ N / 반올림(0.5 이상 올림): < N + u/2
+ */
+export function maxRawFor(needed: number, rule: Pick<RoundingRule, 'unit' | 'mode'>): RawAmount {
+  const unit = BigInt(rule.unit);
+  const n = (BigInt(needed) / unit) * unit;
+  switch (rule.mode) {
+    case 'floor':
+      return (n + unit) * RAW_DENOMINATOR - 1n;
+    case 'ceil':
+      return n * RAW_DENOMINATOR;
+    case 'round':
+      return ((2n * n + unit) * RAW_DENOMINATOR) / 2n - 1n;
+  }
 }
 
 /** 재원 → 현금/현물 구분 */

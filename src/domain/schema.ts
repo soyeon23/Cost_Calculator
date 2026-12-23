@@ -37,6 +37,8 @@ const orderedDays = (start: string, end: string) => !isYmOrDate(start) || !isYmO
 
 export const FUND_SOURCES = ['inKind', 'cashNewHire', 'cashSpecialist', 'cashMinistry'] as const;
 const id = z.string().min(1, '비어 있을 수 없습니다');
+/** 과제별 반올림 방법 (D47). 없으면 버림 */
+const roundingMode = z.enum(['floor', 'round'], { error: '반올림 방법은 버림·반올림 중 하나' });
 
 /** 0~100, 소수점 둘째 자리(basis point)까지 허용 */
 const percent = z
@@ -162,6 +164,7 @@ export const projectSchema: z.ZodType<Project> = z.object({
     .object({
       unit: z.union([z.literal(1), z.literal(1000)], { error: '반올림 단위는 원(1)·천 원(1000) 중 하나' }),
       position: z.enum(['month', 'row', 'cell'], { error: '반올림 위치는 월별·구간 행별·셀별 중 하나' }),
+      mode: roundingMode.optional(),
     })
     .optional(),
   costMethod: z.enum(['segment', 'finalRate'], { error: '계상 표기 방식은 구간별 분리·최종 참여율 중 하나' }).optional(),
@@ -254,6 +257,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
       .object({
         unit: z.union([z.literal(1), z.literal(1000)], { error: '반올림 단위는 원(1)·천 원(1000) 중 하나' }),
         position: z.enum(['month', 'row', 'cell'], { error: '반올림 위치는 월별·구간 행별·셀별 중 하나' }),
+        mode: roundingMode.optional(),
       })
       .optional(),
     personIds: z.array(id).optional(),

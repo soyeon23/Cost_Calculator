@@ -345,7 +345,7 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
   rows.push(['3책5공 산입', s.countsTowardLimit ? '산입' : '미산입']);
   rows.push(['월 중 계산', PARTIAL_MONTH[cap.project.partialMonth ?? 'full']]);
   const rule = cap.project.roundingOverride!;
-  rows.push(['반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 절사 · ${ROUNDING_POSITION[rule.position]}`]);
+  rows.push(['반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[rule.mode ?? 'floor']} · ${ROUNDING_POSITION[rule.position]}`]);
   if (s.announceDate) rows.push(['공고일', s.announceDate]);
   if (s.minRate !== undefined) rows.push(['최소 참여율', `${s.minRate}%`]);
 

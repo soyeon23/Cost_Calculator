@@ -65,6 +65,16 @@ describe('부록 예시 2: 최종 참여율', () => {
     expect(r.isComplete).toBe(true);
   });
 
+  it('반올림 방법이 반올림이어도 끝자리 조정은 목표 이하 최대 (D47)', () => {
+    const roundingOverride = { unit: 1000, position: 'cell', mode: 'round' } as const;
+    const r = computeReport(ex2({ roundingOverride, finalRateAdjust: { 1: { target: 26_500_000, personId: 'B' } } }));
+    const b = cellOf(r, 'B').finalRate!.finalBp;
+    expect(r.total.total).toBeLessThanOrEqual(26_500_000);
+    // 반영 연봉 22,000,000 × (참여율 + 0.01%)이면 목표 초과
+    const others = r.total.total - cellOf(r, 'B').amount;
+    expect(others + Math.round((22_000_000 * (b + 1)) / 10000 / 1000) * 1000).toBeGreaterThan(26_500_000);
+  });
+
   it('월 100%·과제 수 점검은 구간별 실제 참여율 (가상B 40%)', () => {
     const r = computeReport(ex2({ finalRateAdjust: { 1: { target: 26_500_000, personId: 'B' } } }));
     // 금액 기준(D37): 7월은 반월 0.5라 40 × 0.5 = 20%, 8~12월 40%. 조정된 40.69%가 아님

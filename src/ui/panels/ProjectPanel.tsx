@@ -734,7 +734,7 @@ function CostMethodField(props: {
 
 const POSITION_LABEL: Record<RoundingPosition, string> = { cell: '사람·연차 셀별 (기존)', row: '구간 행별', month: '월별' };
 
-/** 금액 반올림 (D38): 프리셋 그대로 또는 단위(원·천 원) × 위치, 절사 */
+/** 금액 반올림 (D38·D47): 프리셋 그대로 또는 단위(원·천 원) × 위치 × 방법(버림·반올림) */
 function RoundingField(props: { value: Project['roundingOverride']; presetText: string; onChange: (v: Project['roundingOverride']) => void }) {
   const v = props.value;
   return (
@@ -756,14 +756,23 @@ function RoundingField(props: { value: Project['roundingOverride']; presetText: 
               </option>
             ))}
           </select>
-          <span className="text-[13px] text-slate-600">미만 절사</span>
+          <span className="text-[13px] text-slate-600">미만</span>
+          <select
+            aria-label="반올림 방법"
+            className={inputCls}
+            value={v.mode ?? 'floor'}
+            onChange={(e) => props.onChange({ unit: v.unit, position: v.position, ...(e.target.value === 'round' ? { mode: 'round' as const } : {}) })}
+          >
+            <option value="floor">버림</option>
+            <option value="round">반올림</option>
+          </select>
         </span>
       )}
       <ul className="list-disc pl-4 text-xs text-slate-500">
         <li>계획서·협약 표는 '천 원 · 구간 행별', 월 집행액은 '원 · 월별'</li>
-        <li>구간 행별: 행 지급액 = 연봉 × 구간 개월 ÷ 12 × 참여율을 행마다 절사 (참여율·급여가 바뀌면 행이 나뉨)</li>
-        <li>월별: 월 계상액마다 절사 · 셀별: 사람 × 연차 × 재원 합계에서 1회 절사</li>
-        <li>합계는 어느 방식이든 절사된 금액의 단순 합</li>
+        <li>구간 행별: 행 지급액 = 연봉 × 구간 개월 ÷ 12 × 참여율을 행마다 처리 (참여율·급여가 바뀌면 행이 나뉨)</li>
+        <li>월별: 월 계상액마다 처리 · 셀별: 사람 × 연차 × 재원 합계에서 1회 처리</li>
+        <li>합계는 어느 방식이든 처리된 금액의 단순 합 · 별지 제3호서식은 항상 천 원 미만 버림</li>
       </ul>
     </div>
   );

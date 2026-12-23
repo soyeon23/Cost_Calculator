@@ -113,8 +113,8 @@ export interface Project {
   newHireUntil?: string;
   /** 월 중 시작·종료 달 계산 방식 (D37). 없으면 'full'(한 달, 이전 데이터와 같은 결과). 새 과제는 'daily' */
   partialMonth?: PartialMonthMode;
-  /** 과제별 금액 반올림 (D38): 단위(1 = 원, 1000 = 천 원) × 위치, 방법은 절사. 없으면 프리셋 규칙 · 셀별 */
-  roundingOverride?: { unit: number; position: RoundingPosition };
+  /** 과제별 금액 반올림 (D38): 단위(1 = 원, 1000 = 천 원) × 위치 × 방법(버림·반올림, 없으면 버림, D47). 없으면 프리셋 규칙 · 셀별 */
+  roundingOverride?: { unit: number; position: RoundingPosition; mode?: 'floor' | 'round' };
   /** 계상 표기 방식 (D39): 구간별 분리(없음, 기본) / 최종 참여율(기간 가중 평균) */
   costMethod?: CostMethod;
   /** 최종 참여율 방식의 끝자리 조정 (키 = 연차): 목표 금액(원) 이하 최대가 되도록 조정 인원의 최종 참여율을 역산 */

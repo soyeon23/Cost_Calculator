@@ -237,6 +237,15 @@ describe('금액 반올림 (D38)', () => {
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     expect(appStore.getState().dataset.projects[0]!.roundingOverride).toEqual({ unit: 1, position: 'month' });
   });
+
+  it('방법: 기본 버림(값 없음), 반올림을 고르면 저장 (D47)', () => {
+    render(<ProjectPanel projectId="old" />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /^프리셋 그대로/ }));
+    expect((screen.getByLabelText('반올림 방법') as HTMLSelectElement).value).toBe('floor');
+    fireEvent.change(screen.getByLabelText('반올림 방법'), { target: { value: 'round' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.projects[0]!.roundingOverride).toEqual({ unit: 1000, position: 'row', mode: 'round' });
+  });
 });
 
 describe('계상 표기 방식 (D39)', () => {

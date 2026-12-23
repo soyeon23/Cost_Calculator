@@ -163,7 +163,11 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
   const tags = scenarioTags(draft, persons);
   const chosen = new Set(draft.personIds ?? persons.map((p) => p.id));
   const positions = [...new Set(persons.map((p) => p.position))];
-  const rounding = draft.roundingOverride ?? CAPACITY_DEFAULTS.roundingOverride;
+  const rounding: NonNullable<CapacityScenario['roundingOverride']> = draft.roundingOverride ?? CAPACITY_DEFAULTS.roundingOverride;
+  const setRounding = (v: NonNullable<CapacityScenario['roundingOverride']>) => {
+    const def = CAPACITY_DEFAULTS.roundingOverride;
+    set({ roundingOverride: v.unit === def.unit && v.position === def.position && !v.mode ? undefined : v });
+  };
   const togglePerson = (id: string, on: boolean) => {
     const next = persons.map((p) => p.id).filter((x) => (x === id ? on : chosen.has(x)));
     set({ personIds: next.length === persons.length ? undefined : next });
@@ -218,16 +222,25 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
               ))}
             </select>
           </Field>
-          <Field label="금액 반올림(절사)" hint="계획서·협약 표는 '천 원 · 구간 행별', 월 집행액은 '원 · 월별'">
+          <Field label="금액 반올림 방법">
+            <select
+              aria-label="금액 반올림 방법"
+              className={inputCls}
+              value={rounding.mode ?? 'floor'}
+              onChange={(e) => setRounding({ unit: rounding.unit, position: rounding.position, ...(e.target.value === 'round' ? { mode: 'round' } : {}) })}
+            >
+              <option value="floor">버림</option>
+              <option value="round">반올림</option>
+            </select>
+          </Field>
+          <Field label="금액 반올림 단위 · 위치" hint="계획서·협약 표는 '천 원 · 구간 행별', 월 집행액은 '원 · 월별'">
             <select
               aria-label="금액 반올림"
               className={inputCls}
               value={`${rounding.unit}|${rounding.position}`}
               onChange={(e) => {
                 const [u, pos] = e.target.value.split('|');
-                const v = { unit: Number(u) as 1 | 1000, position: pos as RoundingPosition };
-                const isDefault = v.unit === CAPACITY_DEFAULTS.roundingOverride.unit && v.position === CAPACITY_DEFAULTS.roundingOverride.position;
-                set({ roundingOverride: isDefault ? undefined : v });
+                setRounding({ ...rounding, unit: Number(u), position: pos as RoundingPosition });
               }}
             >
               {ROUNDING_CHOICES.map((c) => (
