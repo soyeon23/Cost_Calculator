@@ -1,0 +1,215 @@
+/**
+ * 인원·참여율 (수정 묶음 3, D61): 사람 × 과제 표 한 화면에서 연봉과 연차별 참여율을 본다.
+ * 합계·잔여·상태는 엔진 값과 계산기 목록의 함수를 그대로 쓴다.
+ */
+import { useMemo } from 'react';
+import type { Person } from '../../domain/types';
+import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
+import { yearCells } from '../../engine/yearRates';
+import { computeRemaining, remainingScope, scopeOptions, type Scope } from '../../engine/yearView';
+import { useApp } from '../../store';
+import { thisMonth } from '../calculator/model';
+import { fullRange } from '../calculator/tags';
+import { employmentOf, employmentReason, statusScope, UNDECIDED_RATE_TAG } from '../cards/employment';
+import { fmtRange } from '../cards/model';
+import { NoAmount, RemainingAmount, RemainingRate } from '../cards/PersonRow';
+import { HintTag } from '../components/HintTag';
+import { HIDE_NOTE, RevealAllButton, Secret } from '../components/Secret';
+import { navStore, useNav } from '../nav';
+import { COLUMN_LABEL, currentAnnual } from '../people/model';
+import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
+import { cellText, OPTIONAL_COLUMNS, visibleColumns, type SheetCol } from './model';
+
+const BASIS = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '그 해 전체 기준' } as const;
+/** 고정 열·머리줄은 뒤 칸이 비치지 않게 바탕색이 있어야 한다 */
+const TH = 'sticky top-0 z-10 border-b border-sage-200 bg-sage-50 px-2 py-2 text-[13px] font-normal text-slate-600';
+const TD = 'border-b border-sage-100 px-2 py-1';
+const FIRST = 'sticky left-0 border-r border-sage-200';
+
+export function RateSheetPage() {
+  const d = useApp((s) => s.dataset);
+  const { projectId, year, shown } = useNav((s) => s.sheet);
+  const setSheet = navStore.getState().setSheet;
+  const result = getReport(d);
+
+  const project = d.projects.find((p) => p.id === projectId);
+  const scopes = useMemo(() => scopeOptions(d, undefined, todayDate()), [d]);
+  const years = scopes.options.filter((o): o is Scope & { year: number } => o.year !== undefined);
+  const scope = years.find((o) => o.year === year) ?? years.find((o) => o.key === scopes.defaultKey);
+  const columns = useMemo(() => visibleColumns(d, scope?.year, project?.id, new Set(shown)), [d, scope?.year, project?.id, shown]);
+  const totals = useMemo(() => (result.ok && scope ? yearTotals(result.report, scope.year) : undefined), [result, scope]);
+  const rest = scope && remainingScope(scope, thisMonth());
+  const remaining = useMemo(() => (rest ? computeRemaining(d, rest) : undefined), [d, rest?.start, rest?.end]); // eslint-disable-line react-hooks/exhaustive-deps
+  const status = statusScope(scope, thisMonth());
+  if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
+
+  return (
+    <div className="mx-auto max-w-[1600px] space-y-2">
+      <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600">
+        <h2 className="text-base font-bold text-slate-900">인원·참여율</h2>
+        {scope && (
+          <label className="flex items-center gap-1">
+            기준 연도
+            <select aria-label="기준 연도" className={cx(inputCls, 'h-8')} value={scope.year} onChange={(e) => setSheet({ year: Number(e.target.value) })}>
+              {years.map((o) => (
+                <option key={o.key} value={o.year}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {d.projects.length > 0 && (
+          <label className="flex items-center gap-1">
+            과제
+            <select aria-label="과제로 거르기" className={cx(inputCls, 'h-8 max-w-56')} value={project?.id ?? ''} onChange={(e) => setSheet({ projectId: e.target.value || undefined })}>
+              <option value="">전체</option>
+              {d.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name || p.code || '(과제명 없음)'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <RevealAllButton />
+          <ColumnSettings />
+        </span>
+      </div>
+      {scope && (
+        <p className="text-[13px] text-slate-600" data-testid="sheet-note">
+          합계 = {scope.label} 중 가장 높은 달(외부 과제 포함) · 잔여 = {BASIS[rest!.basis]} ({fmtRange(rest!)}){rest!.basis === 'rest' && ' · 기간이 달라 합계와 더해 100%가 아닐 수 있음'}
+        </p>
+      )}
+
+      <div className="max-h-[calc(100vh-13rem)] min-h-60 overflow-auto rounded-2xl border border-sage-200 bg-white" data-testid="sheet-scroll">
+        <table className="w-full border-separate border-spacing-0 text-sm" data-testid="rate-sheet">
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <HeadCell key={c.key} col={c} />
+              ))}
+              {scope && (
+                <>
+                  <th scope="col" className={cx(TH, 'text-right')}>
+                    합계
+                  </th>
+                  <th scope="col" className={cx(TH, 'text-right')}>
+                    잔여
+                  </th>
+                  <th scope="col" className={cx(TH, 'text-right whitespace-nowrap')}>
+                    잔여 금액
+                  </th>
+                </>
+              )}
+              <th scope="col" className={cx(TH, 'text-left')}>
+                상태
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.persons.map((p, i) => {
+              const total = totals?.get(p.id) ?? NO_TOTAL;
+              const left = remaining?.get(p.id);
+              const e = employmentOf(d, p, status);
+              const cells = new Map(d.projects.map((pj) => [pj.id, yearCells(d, p.id, pj.id)]));
+              return (
+                <tr key={p.id} data-testid={`sheet-row-${p.id}`}>
+                  {columns.map((c, k) => (
+                    <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
+                      {c.kind === 'rate' ? (
+                        <span className={cx(total.overProjects.has(c.projectId) && 'font-semibold text-red-700')}>{cellText(cells.get(c.projectId)!.find((x) => x.year === c.projectYear)!) || <Dot />}</span>
+                      ) : (
+                        <PersonField person={p} col={c.kind} />
+                      )}
+                    </td>
+                  ))}
+                  {scope && (
+                    <>
+                      <td
+                        className={cx(TD, 'text-right font-semibold tabular-nums', total.overMonths.length > 0 && 'text-red-700')}
+                        data-testid={`total-${p.id}`}
+                        title={[total.month && `가장 높은 달 ${total.month}`, total.undecided && '참여율 미정은 0%로 보고 합계', total.overMonths.length > 0 && `상한 초과 ${total.overMonths.length}개월`].filter(Boolean).join('\n') || undefined}
+                      >
+                        {totalText(total)}
+                      </td>
+                      <td className={cx(TD, 'text-right')} data-testid={`left-${p.id}`}>
+                        <RemainingRate value={left} />
+                      </td>
+                      <td className={cx(TD, 'text-right')} data-testid={`left-amount-${p.id}`}>
+                        <RemainingAmount name={p.name} value={left} />
+                      </td>
+                    </>
+                  )}
+                  <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
+                    <HintTag text={e.status} hint={employmentReason(d, p, status)} /> {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, status)} />}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {d.persons.length === 0 && <p className="px-5 py-6 text-center text-[13px] text-slate-500">인원 없음</p>}
+      </div>
+      <p className="text-[13px] text-slate-500">
+        빈칸(·) = 그 연차 미참여 · 미정 = 참여하지만 참여율 모름 · 0% = 불참 · {HIDE_NOTE}
+      </p>
+    </div>
+  );
+}
+
+const Dot = () => (
+  <span className="text-slate-300">
+    <span aria-hidden>·</span>
+    <span className="sr-only">미참여</span>
+  </span>
+);
+
+function HeadCell({ col }: { col: SheetCol }) {
+  if (col.kind !== 'rate')
+    return (
+      <th scope="col" className={cx(TH, col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'name' && cx(FIRST, 'z-20'))}>
+        {col.label}
+      </th>
+    );
+  const i = col.label.lastIndexOf(' ');
+  return (
+    <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom')} title={`${col.label} · ${fullRange(col)}${col.crosses ? '\n연차가 해를 걸쳐 다른 해에도 같은 칸이 보임 · 고치면 함께 바뀜' : ''}`}>
+      <span className="ml-auto block max-w-36 truncate">{col.label.slice(0, i)}</span>
+      <span className="block font-semibold text-slate-800">{col.label.slice(i + 1)}</span>
+      {col.crosses && <span className="block text-xs whitespace-nowrap">{fullRange(col)}</span>}
+    </th>
+  );
+}
+
+function PersonField({ person: p, col }: { person: Person; col: Exclude<SheetCol['kind'], 'rate'> }) {
+  if (col === 'name')
+    return (
+      <button type="button" className="max-w-40 truncate text-left font-semibold hover:text-brand-700 hover:underline" title="인력 상세" onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })}>
+        {p.name || '(이름 없음)'}
+      </button>
+    );
+  if (col === 'annual') {
+    const annual = currentAnnual(p, thisMonth());
+    return annual === undefined ? <NoAmount /> : <Secret text={fmtNum(annual)} label={`${p.name} 연봉`} />;
+  }
+  return <>{p[col] ?? ''}</>;
+}
+
+function ColumnSettings() {
+  const shown = useNav((s) => s.sheet.shown);
+  return (
+    <details className="relative">
+      <summary className="cursor-pointer list-none rounded-full border border-sage-300 bg-white px-3 py-1 text-sm font-medium text-slate-700 hover:bg-sage-100">열 설정</summary>
+      <div className="absolute right-0 z-30 mt-1 w-36 space-y-1 rounded-lg border border-sage-300 bg-white p-2 shadow-md">
+        {OPTIONAL_COLUMNS.map((c) => (
+          <label key={c} className="flex items-center gap-1.5">
+            <input type="checkbox" checked={shown.includes(c)} onChange={(e) => navStore.getState().setSheet({ shown: e.target.checked ? [...shown, c] : shown.filter((x) => x !== c) })} />
+            {COLUMN_LABEL[c]}
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}

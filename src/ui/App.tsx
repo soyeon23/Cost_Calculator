@@ -10,9 +10,11 @@ import { SettingsPage } from './pages/SettingsPage';
 import { GoalSeekDialog } from './panels/GoalSeekDialog';
 import { PersonPanel } from './panels/PersonPanel';
 import { NEW_PROJECT, ProjectPanel } from './panels/ProjectPanel';
+import { RateSheetPage } from './sheet/RateSheetPage';
 import { cx } from './util';
 
 const TABS = [
+  { id: 'sheet', label: '인원·참여율', Page: RateSheetPage },
   { id: 'calc', label: '계산기', Page: CalcPage },
   { id: 'people', label: '조직 인원', Page: PeoplePage },
   { id: 'detail', label: '상세 결과', Page: DetailPage },

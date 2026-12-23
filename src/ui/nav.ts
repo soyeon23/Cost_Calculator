@@ -2,8 +2,9 @@
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { Issue, IssueLevel } from '../domain/types';
+import type { OptionalColumn } from './sheet/model';
 
-export type TabId = 'calc' | 'people' | 'detail' | 'capacity' | 'settings';
+export type TabId = 'sheet' | 'calc' | 'people' | 'detail' | 'capacity' | 'settings';
 export type DetailView = 'table' | 'heatmap' | 'issues' | 'agreement';
 
 export type Panel = { kind: 'person'; id: string; section?: 'salary' | 'externals' } | { kind: 'project'; id: string };
@@ -14,6 +15,15 @@ export interface GoalSeekRequest {
   projectYear: number;
   /** 목표 금액(원). 없으면 지금 금액 */
   target?: number;
+}
+
+/** '인원·참여율' 표의 보기 설정 (저장하지 않음, 탭을 옮겨도 유지) */
+export interface SheetView {
+  projectId?: string;
+  /** 없으면 올해 */
+  year?: number;
+  /** [열 설정]으로 켠 열 */
+  shown: OptionalColumn[];
 }
 
 /** 계산기 표에서 강조할 대상 */
@@ -40,6 +50,8 @@ interface NavState {
   /** 모두 보기·가리기를 누를 때마다 늘어남: 그 전의 칸별 보기 상태를 버리는 데 씀 */
   secretSeq: number;
   setShowSecrets(on: boolean): void;
+  sheet: SheetView;
+  setSheet(patch: Partial<SheetView>): void;
   setTab(tab: TabId): void;
   showDetail(view: DetailView, opts?: { issueLevel?: IssueLevel }): void;
   openPanel(panel: Panel | undefined): void;
@@ -57,6 +69,8 @@ export const navStore = createStore<NavState>()((set) => ({
   setShowSecrets: (showSecrets) => set((s) => ({ showSecrets, secretSeq: s.secretSeq + 1 })),
   setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
   openGoalSeek: (goalSeek) => set({ goalSeek }),
+  sheet: { shown: [] },
+  setSheet: (patch) => set((s) => ({ sheet: { ...s.sheet, ...patch } })),
   setTab: (tab) => set({ tab }),
   showDetail: (detailView, opts) => set({ tab: 'detail', detailView, issueLevel: opts?.issueLevel }),
   openPanel: (panel) => set({ panel }),
