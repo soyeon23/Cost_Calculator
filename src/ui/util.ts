@@ -32,6 +32,8 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   AFTER_RESIGN: '퇴사 후 배정',
   ON_LEAVE: '휴직 중 배정',
   ZERO_RATE: '참여율 0% 배정',
+  RATE_UNDECIDED: '참여율 미정',
+  HIRE_DATE_MISSING: '입사일 확인 필요',
   SALARY_STALE: '급여 갱신 누락',
   ESTIMATED_INPUT: '추정값 확인 필요',
   ANNOUNCE_DATE_MISSING: '공고일 미입력',

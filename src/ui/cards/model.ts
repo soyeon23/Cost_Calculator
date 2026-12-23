@@ -176,7 +176,7 @@ function reasonFor(d: Dataset, r: CostReport, p: Person, s: RateSummary, code: I
     const text = `참여율 초과${s.overWithExternal ? '(외부 과제 포함)' : ''} · ${fmtRanges(s.overRanges, 1)}`;
     const g = worstExceed(r, p.id);
     if (!g) return { code, level, text, hint: fallback };
-    const items = g.items.filter((i) => i.rateBp > 0);
+    const items = g.items.filter((i) => i.rateBp > 0); // 0%·미정은 합계에 영향 없음
     const ext = items.filter((i) => i.kind === 'external').length;
     const what = `${countWord(items.length)} 과제${ext > 0 ? `(외부 과제 ${ext}개 포함)` : ''}`;
     const others = r.personMonths.some(
@@ -234,7 +234,7 @@ function reasonFor(d: Dataset, r: CostReport, p: Person, s: RateSummary, code: I
     case 'LEAVE_PAY_MISSING':
       return { code, level, text, hint: `${subject} 출산전후휴가 월 지급액이 없어 계상에서 빠졌어요. 인력 상세에서 회사가 지급할 월 금액을 입력하세요.` };
     case 'BEFORE_HIRE':
-      return { code, level, text, hint: `${subject} 입사(${p.hireDate}) 전이라 계상에서 빠졌어요. 배정 시작월을 ${euroRo(dateToYm(p.hireDate))} 바꾸세요.` };
+      return { code, level, text, hint: `${subject} 입사(${p.hireDate}) 전이라 계상에서 빠졌어요. 배정 시작월을 ${euroRo(dateToYm(p.hireDate!))} 바꾸세요.` };
     case 'OUT_OF_PERIOD': {
       const names = [...new Set(ex.map((e) => d.projects.find((x) => x.id === e.projectId)?.name ?? e.projectId))].join(', ');
       return { code, level, text, hint: `${subject} '${names}' 과제 기간 밖이라 계상에서 빠졌어요. 배정 기간을 과제 기간 안으로 맞추세요.` };

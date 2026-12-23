@@ -68,6 +68,7 @@ export const salaryRecordSchema: z.ZodType<SalaryRecord> = z.object({
     .array(z.enum(['insuranceEmployer', 'severanceReserve'], { error: '추정 항목은 4대보험·퇴직급여충당금만 가능합니다' }))
     .refine((a) => new Set(a).size === a.length, '추정 항목이 중복되었습니다')
     .optional(),
+  openStart: z.literal(true).optional(),
 });
 
 export const leaveSchema: z.ZodType<Leave> = z
@@ -86,18 +87,22 @@ export const personSchema: z.ZodType<Person> = z
     id,
     name: z.string(),
     position: z.string(),
-    hireDate: date,
+    hireDate: date.optional(),
     resignDate: date.optional(),
     hireDateEstimated: z.boolean().optional(),
     salaryHistory: z.array(salaryRecordSchema),
     leaves: z.array(leaveSchema),
   })
-  .refine((p) => p.resignDate === undefined || p.resignDate >= p.hireDate, {
+  .refine((p) => p.resignDate === undefined || p.hireDate === undefined || p.resignDate >= p.hireDate, {
     message: '퇴사일이 입사일보다 앞섭니다',
     path: ['resignDate'],
   })
   .refine((p) => new Set(p.salaryHistory.map((r) => r.effectiveFrom)).size === p.salaryHistory.length, {
     message: '같은 적용 시작월의 급여가 2건 이상입니다',
+    path: ['salaryHistory'],
+  })
+  .refine((p) => p.salaryHistory.filter((r) => r.openStart).length <= 1, {
+    message: '적용 시작을 정하지 않은 연봉이 2건 이상입니다',
     path: ['salaryHistory'],
   });
 
@@ -196,8 +201,9 @@ export const assignmentSchema: z.ZodType<Assignment> = z
     role: z.enum(['PI', 'member']),
     start: ymOrDate,
     end: ymOrDate,
-    rate: percent,
+    rate: percent.nullable(),
     fundSource: z.enum(FUND_SOURCES, { error: '재원은 현물·현금-신규채용·현금-전문연구사업자·현금-중앙행정기관 인정 중 하나' }),
+    autoYear: yearNo.optional(),
   })
   .refine((a) => orderedDays(a.start, a.end), { message: '배정 시작이 종료보다 늦습니다', path: ['end'] });
 

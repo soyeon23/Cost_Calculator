@@ -15,7 +15,7 @@ describe('예시 데이터 안내', () => {
   });
   it('참여율 하나만 바꿔도 고친 것 있음, 안내는 그대로', () => {
     const s = createSampleDataset();
-    const changed = { ...s, assignments: s.assignments.map((a, i) => (i === 0 ? { ...a, rate: a.rate + 1 } : a)) };
+    const changed = { ...s, assignments: s.assignments.map((a, i) => (i === 0 ? { ...a, rate: a.rate! + 1 } : a)) };
     expect(isSampleView(changed)).toBe(true);
     expect(isUnmodifiedSample(changed)).toBe(false);
   });

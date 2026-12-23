@@ -40,6 +40,11 @@ export interface SalaryRecord {
   components: SalaryComponents;
   /** 자동 추정값으로 들어간 항목 (사용자가 직접 고치면 빠짐). ESTIMATED_INPUT(info) 대상 */
   estimated?: EstimatedField[];
+  /**
+   * 적용 시작을 정하지 않은 연봉 (조직 인원 표에서 넣은 값, D50). effectiveFrom 이전 달에도 앞선 이력이 없으면 이 연봉을 쓴다.
+   * 언제부터의 급여인지 모르므로 급여 갱신 누락(SALARY_STALE)은 판정하지 않는다. 사람마다 1건까지
+   */
+  openStart?: true;
 }
 
 export type LeaveType = '출산전후휴가' | '육아휴직' | '병가' | '기타';
@@ -62,8 +67,8 @@ export interface Person {
   id: string;
   name: string;
   position: string;
-  /** YYYY-MM-DD */
-  hireDate: string;
+  /** YYYY-MM-DD. 비우면 입사 전 판정을 하지 않고 HIRE_DATE_MISSING(info)으로 안내 (D50) */
+  hireDate?: string;
   /** YYYY-MM-DD. 퇴사월까지 계상 */
   resignDate?: string;
   /** 입사일이 기본값으로 들어감 (직접 입력 전까지 ESTIMATED_INPUT 대상) */
@@ -181,10 +186,15 @@ export interface Assignment {
   /** 참여 시작·종료: YYYY-MM 또는 YYYY-MM-DD (일 단위, D37) */
   start: YearMonth;
   end: YearMonth;
-  /** 참여율(%, 0~100, 소수점 둘째 자리까지 = basis point 정밀도) */
-  rate: number;
+  /**
+   * 참여율(%, 0~100, 소수점 둘째 자리까지 = basis point 정밀도).
+   * null = 참여율 미정(D50): 금액을 계산하지 않고 참여율 합계에도 넣지 않지만 3책5공 과제 수에는 넣는다. 0 = 불참(과제 수 제외)
+   */
+  rate: number | null;
   /** 재원 (필수). 화면은 제안만 하고, 저장되는 값은 사용자가 확인한 값 */
   fundSource: FundSource;
+  /** 연차별 참여율 칸에서 만든 배정의 연차 (D50). 과제 연차·입사일·퇴사일이 바뀌면 기간을 다시 맞춘다. 직접 정한 기간에는 없음 */
+  autoYear?: number;
 }
 
 /** 다른 기관 과제 참여 (금액 계산 없음, 참여율·과제 수 검증에만 사용) */
@@ -314,6 +324,8 @@ export type IssueCode =
   | 'AFTER_RESIGN'
   | 'ON_LEAVE'
   | 'ZERO_RATE'
+  | 'RATE_UNDECIDED'
+  | 'HIRE_DATE_MISSING'
   | 'SALARY_STALE'
   | 'ESTIMATED_INPUT'
   | 'ANNOUNCE_DATE_MISSING'

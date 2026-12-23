@@ -37,7 +37,7 @@ describe('예시 데이터의 의도된 상황 (computeReport)', () => {
     const id = byName('김가상').id;
     const mine = data.assignments.filter((a) => a.personId === id);
     for (const month of monthRange('2026-07', '2027-06')) {
-      const sum = mine.filter((a) => a.start <= month && month <= a.end).reduce((s, a) => s + a.rate, 0);
+      const sum = mine.filter((a) => a.start <= month && month <= a.end).reduce((s, a) => s + a.rate!, 0);
       expect(sum).toBe(100);
     }
     expect(report.issues.filter((i) => i.personId === id)).toEqual([]);

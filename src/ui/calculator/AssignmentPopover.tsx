@@ -47,7 +47,7 @@ export function AssignmentPopover(props: {
   const over = props.overRanges ?? [];
   const [rows, setRows] = useState<Row[]>(() => {
     if (props.assignments.length === 0) return [newRow(props.initialRate)];
-    const base = props.assignments.map(({ rate, ...a }) => ({ ...a, rateText: String(rate) }));
+    const base = props.assignments.map(({ rate, ...a }) => ({ ...a, rateText: rate === null ? '' : String(rate) }));
     return over.length === 0 ? base : base.flatMap((r) => splitByCuts(r, cutsForRanges(r, over), () => newId('asg')));
   });
   const [splitting, setSplitting] = useState<{ index: number; at: string; error?: string } | null>(null);
@@ -62,6 +62,8 @@ export function AssignmentPopover(props: {
   };
   const [errors, setErrors] = useState<string[]>([]);
   const setRow = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  /** 기간을 직접 바꾸면 연차 칸의 자동 기간(autoYear)을 풂 (D50) */
+  const setPeriod = (i: number, patch: { start?: string; end?: string }) => setRow(i, { ...patch, autoYear: undefined });
   const starts = quickStarts(person, project);
   const ends = quickEnds(person, project);
 
@@ -70,13 +72,13 @@ export function AssignmentPopover(props: {
     const parsed: Assignment[] = [];
     rows.forEach(({ rateText, ...r }, i) => {
       const n = rows.length > 1 ? `${i + 1}번째 배정 ` : '';
-      const rate = parseRate(rateText);
-      if (rate === null || rate === undefined) errs.push(`${n}참여율: 0~100, 소수 둘째 자리까지`);
+      const rate = parseRate(rateText); // 빈칸(null) = 참여율 미정 (D50)
+      if (rate === undefined) errs.push(`${n}참여율: 0~100, 소수 둘째 자리까지`);
       if (!r.start) errs.push(`${n}참여 시작월을 정하세요`);
       if (!r.end) errs.push(`${n}참여 종료월을 정하세요`);
       const bad = unreadableDates([['참여 시작월', r.start], ['참여 종료월', r.end]]);
       errs.push(...bad.map((m) => `${n}${m}`));
-      if (typeof rate !== 'number' || !r.start || !r.end || bad.length > 0) return;
+      if (rate === undefined || !r.start || !r.end || bad.length > 0) return;
       const res = assignmentSchema.safeParse({ ...r, rate });
       if (res.success) parsed.push(res.data);
       else errs.push(...zodMessages(res.error, FIELD_LABELS).map((m) => `${n}${m}`));
@@ -130,6 +132,8 @@ export function AssignmentPopover(props: {
                 <input
                   aria-label="참여율"
                   inputMode="decimal"
+                  placeholder="미정"
+                  title="비우면 참여율 미정 (금액 계산 안 함) · 0은 불참"
                   className={cx(inputCls, 'w-16 text-right tabular-nums', parseRate(r.rateText) === undefined && 'border-red-500')}
                   value={r.rateText}
                   onChange={(e) => setRow(i, { rateText: e.target.value })}
@@ -179,8 +183,8 @@ export function AssignmentPopover(props: {
                 {splitting.error && <span className="w-full text-red-700">{splitting.error}</span>}
               </div>
             )}
-            <PeriodPicker label="참여 시작" ariaLabel="참여 시작월" value={r.start} picks={starts} onChange={(v) => setRow(i, { start: v })} />
-            <PeriodPicker label="참여 종료" ariaLabel="참여 종료월" value={r.end} picks={ends} onChange={(v) => setRow(i, { end: v })} />
+            <PeriodPicker label="참여 시작" ariaLabel="참여 시작월" value={r.start} picks={starts} onChange={(v) => setPeriod(i, { start: v })} />
+            <PeriodPicker label="참여 종료" ariaLabel="참여 종료월" value={r.end} picks={ends} onChange={(v) => setPeriod(i, { end: v })} />
             <FundNote row={r} suggestion={suggestion} />
           </fieldset>
         );

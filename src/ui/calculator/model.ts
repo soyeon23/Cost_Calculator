@@ -38,6 +38,12 @@ export const insuranceRate = (d: Pick<Dataset, 'presets'>) => resolvePreset(d.pr
 export const thisMonth = (now = new Date()): YearMonth =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
+/** 입사월. 입사일이 비어 있거나 형식이 틀리면 undefined */
+export const hireYmOf = (p: Pick<Person, 'hireDate'>): YearMonth | undefined => {
+  const ym = p.hireDate?.slice(0, 7);
+  return ym && isYearMonth(ym) ? ym : undefined;
+};
+
 /** 연구원 추가 창(C12): 이름 · 직급 · 기본급 · 입사일(필수) · 퇴사일(선택). 4대보험·퇴직급여충당금은 추정 */
 export function createQuickPerson(
   id: string,
@@ -81,7 +87,7 @@ export function quickPersonDateErrors(hireDate: string, resignDate: string): str
 export function setLatestBaseSalary(p: Person, baseSalary: number, rate: number): Person {
   const latest = latestRecord(p);
   if (!latest) {
-    const ym = /^\d{4}-\d{2}/.test(p.hireDate) ? p.hireDate.slice(0, 7) : thisMonth();
+    const ym = hireYmOf(p) ?? thisMonth();
     return { ...p, salaryHistory: [estimatedRecord(baseSalary, ym, rate)] };
   }
   const updated = applyEstimates({ ...latest, components: { ...latest.components, baseSalary } }, rate);
@@ -123,10 +129,10 @@ export interface QuickPick {
 /** 참여 시작 빠른 선택: [과제 시작부터] [입사월부터] [이번 달부터] (+ 직접 입력은 화면에서) */
 export function quickStarts(person: Person, project: Project, now = new Date()): QuickPick[] {
   const span = projectSpan(project);
-  const hire = person.hireDate.slice(0, 7);
+  const hire = hireYmOf(person);
   return [
     ...(span ? [{ label: '과제 시작부터', value: span.start }] : []),
-    ...(isYearMonth(hire) ? [{ label: '입사월부터', value: hire }] : []),
+    ...(hire ? [{ label: '입사월부터', value: hire }] : []),
     { label: '이번 달부터', value: thisMonth(now) },
   ];
 }

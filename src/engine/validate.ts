@@ -4,7 +4,8 @@
  * 인력×월 단위 규정(RATE_OVER, CONCURRENT_OVER, PI_OVER)
  * - 내부 배정과 외부 참여 과제를 함께 본다. 외부 참여 과제는 금액 계산 없이 이 검증에만 쓴다.
  * - 참여율 합계: 모든 배정·외부 과제 포함 (3책5공 미산입 과제, 0% 배정 포함).
- * - 과제 수(동시수행·책임자): 3책5공 미산입 과제(countsTowardLimit=false)와 참여율 0%는 제외.
+ * - 과제 수(동시수행·책임자): 3책5공 미산입 과제(countsTowardLimit=false)와 참여율 0%(불참)는 제외.
+ * - 참여율 미정(rate=null): 참여율 합계에는 0%로, 과제 수에는 참여로 넣는다 (D50).
  * - 상한은 그 달 참여한 내부 과제들의 프리셋 중 가장 엄격한 값(최솟값). 외부 과제는 기본 프리셋으로 본다.
  */
 import type { Assignment, Dataset, Issue, IssueCode, IssueLevel, Person, Project, RulePreset, YearMonth } from '../domain/types';
@@ -44,8 +45,10 @@ export interface RateItem {
   rateBp: number;
   /** 그 달 계상 비율 (0~1, 표시용). 일 단위 배정이 아니면 1 */
   fraction: number;
-  /** 동시수행·책임자 과제 수에 산입 (3책5공 산입 과제이고 0%가 아님) */
+  /** 동시수행·책임자 과제 수에 산입 (3책5공 산입 과제이고 0%가 아님. 참여율 미정은 산입) */
   counted: boolean;
+  /** 참여율 미정: rateBp는 0 (D50) */
+  undecided?: true;
 }
 
 /**
@@ -116,7 +119,8 @@ function buildPersonMonthTable(data: Dataset): Map<string, Map<YearMonth, Person
   for (const a of data.assignments) {
     const project = projects.get(a.projectId);
     if (!project || !persons.has(a.personId)) continue;
-    const rateBp = rateToBp(a.rate);
+    const undecided = a.rate === null;
+    const rateBp = rateToBp(a.rate ?? 0);
     const mode = partialMonthOf(project);
     add(
       a.personId,
@@ -130,7 +134,8 @@ function buildPersonMonthTable(data: Dataset): Map<string, Map<YearMonth, Person
           role: a.role,
           rateBp,
           fraction: 1,
-          counted: project.countsTowardLimit && rateBp > 0,
+          counted: project.countsTowardLimit && (undecided || rateBp > 0),
+          ...(undecided ? { undecided: true as const } : {}),
         },
         preset: resolvePreset(data.presets, project.rulePresetId),
       },
@@ -249,6 +254,10 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issu
   return issues;
 }
 
+/** 참여율 미정 안내 문구. 3책5공 미산입 과제는 과제 수에 넣지 않으므로 뒷부분이 다름 (D50) */
+export const undecidedNotice = (countsTowardLimit: boolean) =>
+  `참여율 미정 — 금액 제외, 3책5공 과제 수에${countsTowardLimit ? '는 포함' : '도 미산입(산입 안 하는 과제)'}`;
+
 function validateAssignment(a: Assignment, person: Person, project: Project): Issue[] {
   const issues: Issue[] = [];
   const base = { personId: person.id, projectId: project.id, assignmentId: a.id };
@@ -266,8 +275,7 @@ function validateAssignment(a: Assignment, person: Person, project: Project): Is
     });
   }
 
-  const hireYm = dateToYm(person.hireDate);
-  if (compareYm(a.start, hireYm) < 0) {
+  if (person.hireDate && compareYm(a.start, dateToYm(person.hireDate)) < 0) {
     issues.push({
       level: 'error',
       code: 'BEFORE_HIRE',
@@ -335,7 +343,14 @@ function validateAssignment(a: Assignment, person: Person, project: Project): Is
     });
   }
 
-  if (rateToBp(a.rate) === 0) {
+  if (a.rate === null) {
+    issues.push({
+      level: 'info',
+      code: 'RATE_UNDECIDED',
+      message: `${tag} ${a.start}~${a.end} ${undecidedNotice(project.countsTowardLimit)}`,
+      ...base,
+    });
+  } else if (rateToBp(a.rate) === 0) {
     issues.push({
       level: 'info',
       code: 'ZERO_RATE',
@@ -353,10 +368,12 @@ function validateAssignment(a: Assignment, person: Person, project: Project): Is
  */
 function validateSalaryStale(data: Dataset, persons: Map<string, Person>, lines: readonly CostLine[]): Issue[] {
   const projectPreset = new Map(data.projects.map((p) => [p.id, resolvePreset(data.presets, p.rulePresetId)]));
+  const openStart = new Set(data.persons.flatMap((p) => p.salaryHistory.filter((r) => r.openStart).map((r) => `${p.id}|${r.effectiveFrom}`)));
   // personId|month → 최소 기준 개월 수, 적용 급여 시작월
   const months = new Map<string, { personId: string; month: YearMonth; salaryFrom: YearMonth; threshold: number }>();
   for (const l of lines) {
     if (l.leavePay) continue; // 출산전후휴가 달은 급여 이력이 아니라 휴가의 월 지급액으로 계산
+    if (openStart.has(`${l.personId}|${l.salaryFrom}`)) continue; // 언제부터의 급여인지 모르는 연봉 (D50)
     const threshold = projectPreset.get(l.projectId)!.salaryStaleMonths;
     const key = `${l.personId}|${l.month}`;
     const cur = months.get(key);
@@ -393,12 +410,20 @@ function validateSalaryStale(data: Dataset, persons: Map<string, Person>, lines:
 }
 
 /**
- * 추정·기본값 입력 (ESTIMATED_INPUT, info). 사람별 1건.
+ * 입사일 미입력 (HIRE_DATE_MISSING, info)과 추정·기본값 입력 (ESTIMATED_INPUT, info). 각각 사람별 1건.
  * 입사일 기본값(hireDateEstimated)과 급여 이력의 추정 항목(estimated)을 함께 알린다.
  */
 function validateEstimatedInputs(data: Dataset): Issue[] {
   const issues: Issue[] = [];
   for (const p of data.persons) {
+    if (!p.hireDate) {
+      issues.push({
+        level: 'info',
+        code: 'HIRE_DATE_MISSING',
+        message: `${p.name || p.id}: 입사일 확인 필요 (비어 있음 · 입사 전 배정과 신규채용은 판정하지 않음)`,
+        personId: p.id,
+      });
+    }
     const parts: string[] = [];
     if (p.hireDateEstimated) parts.push(`입사일 기본값(${p.hireDate})`);
     for (const r of p.salaryHistory) {
@@ -454,7 +479,7 @@ function validateFundSources(data: Dataset, persons: Map<string, Person>, projec
         });
       } else {
         const w = newHireWindow(project);
-        if (w && !hiredInWindow(person, w)) {
+        if (w && person.hireDate && !hiredInWindow(person, w)) {
           issues.push({
             level: 'warning',
             code: 'NEW_HIRE_OUT_OF_WINDOW',
@@ -486,6 +511,7 @@ function validateUnassignedRecentHires(data: Dataset, asOf: string | undefined):
   return data.persons
     .filter(
       (p) =>
+        p.hireDate !== undefined &&
         p.hireDate <= asOf &&
         p.hireDate >= since &&
         (p.resignDate === undefined || p.resignDate >= asOf) &&

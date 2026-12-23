@@ -240,7 +240,7 @@ function Tooltip(props: {
                   {i.role === 'PI' && ' · 책임'}
                   {!i.counted && <span className="text-slate-500"> · 과제 수 제외</span>}
                 </span>
-                <span className="tabular-nums">{fmtRate(i.rateBp)}%</span>
+                <span className="tabular-nums">{i.undecided ? '미정' : `${fmtRate(i.rateBp)}%`}</span>
               </li>
             ))}
           </ul>

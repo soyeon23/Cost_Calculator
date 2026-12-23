@@ -149,7 +149,7 @@ export function seekParticipants(data: Dataset, projectId: string, projectYear: 
         const others = m.items.filter((it) => !(it.assignmentId && ids.has(it.assignmentId))).reduce((s, it) => s + Math.ceil(it.rateBp * it.fraction), 0);
         headroom = Math.min(headroom, maxBp - others);
       }
-      return { personId: p.id, name: p.name, currentBp: rateToBp(mine[0]!.rate), headroomBp: Math.max(0, headroom) };
+      return { personId: p.id, name: p.name, currentBp: rateToBp(mine[0]!.rate ?? 0), headroomBp: Math.max(0, headroom) };
     });
 }
 
@@ -169,8 +169,8 @@ export function goalSeek(data: Dataset, input: SeekInput, newId: () => string): 
     pieces.flatMap(({ a, pieces: ps }) => {
       const bp = rates.get(a.personId);
       if (ps.length === 1 && !ps[0]!.inWindow) return [a];
-      // 이 배정의 참여율이 이미 그 값이면 나누지 않음
-      if (bp === undefined || rateToBp(a.rate) === bp) return [a];
+      // 이 배정의 참여율이 이미 그 값이면 나누지 않음 (미정은 0%로 보고, 0%를 제안하면 미정 그대로 둠)
+      if (bp === undefined || rateToBp(a.rate ?? 0) === bp) return [a];
       return ps.map((x) => (x.inWindow ? { ...x.a, rate: bp / 100 } : x.a));
     });
   const amounts = (rates: Map<string, number> | 'original') => {

@@ -72,7 +72,7 @@ describe('지정한 사람에게 배분 (같은 폭 %p)', () => {
     const d = before({ roundingOverride: { unit: 1000, position: 'row', mode: 'round' } });
     const r = seek(d, { target: 28_000_000, designated: ['A', 'B'] });
     expect(r.proposedTotal).toBeLessThanOrEqual(28_000_000);
-    const bump = r.assignments.map((x) => (x.personId === r.adjustPersonId && x.start === '2026-10-01' ? { ...x, rate: x.rate + 0.01 } : x));
+    const bump = r.assignments.map((x) => (x.personId === r.adjustPersonId && x.start === '2026-10-01' ? { ...x, rate: x.rate! + 0.01 } : x));
     expect(yearCash({ ...d, assignments: bump })).toBeGreaterThan(28_000_000);
   });
 
@@ -80,7 +80,7 @@ describe('지정한 사람에게 배분 (같은 폭 %p)', () => {
     const d = before();
     const r = seek(d, { target: 28_000_000, designated: ['A', 'B'] });
     expect(r.proposedTotal).toBeLessThanOrEqual(28_000_000);
-    const bump = r.assignments.map((x) => (x.personId === r.adjustPersonId && x.start === '2026-10-01' ? { ...x, rate: x.rate + 0.01 } : x));
+    const bump = r.assignments.map((x) => (x.personId === r.adjustPersonId && x.start === '2026-10-01' ? { ...x, rate: x.rate! + 0.01 } : x));
     expect(yearCash({ ...d, assignments: bump })).toBeGreaterThan(28_000_000);
   });
 

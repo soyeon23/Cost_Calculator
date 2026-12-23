@@ -166,7 +166,7 @@ describe('일 단위 입력이 없으면 지금과 같은 결과 (일할 = 반�
       ...base,
       persons: base.persons.map((p) => ({
         ...p,
-        hireDate: `${p.hireDate.slice(0, 7)}-01`,
+        hireDate: `${p.hireDate!.slice(0, 7)}-01`,
         ...(p.resignDate ? { resignDate: `${p.resignDate.slice(0, 7)}-${last(p.resignDate.slice(0, 7))}` } : {}),
       })),
     };

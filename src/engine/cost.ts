@@ -86,7 +86,10 @@ export function annualTotal(s: SalaryComponents): number {
   return total;
 }
 
-/** 그 월에 적용되는 급여: effectiveFrom ≤ month 인 이력 중 가장 최근 것 (입력 순서 무관) */
+/**
+ * 그 월에 적용되는 급여: effectiveFrom ≤ month 인 이력 중 가장 최근 것 (입력 순서 무관).
+ * 그런 이력이 없으면 적용 시작을 정하지 않은 연봉(openStart, D50)
+ */
 export function salaryForMonth(person: Person, month: YearMonth): SalaryRecord | undefined {
   const idx = ymToIndex(month);
   let best: SalaryRecord | undefined;
@@ -98,7 +101,7 @@ export function salaryForMonth(person: Person, month: YearMonth): SalaryRecord |
       bestIdx = i;
     }
   }
-  return best;
+  return best ?? person.salaryHistory.find((r) => r.openStart);
 }
 
 /** 월 기준단가(원, 표시용 — 소수 포함 가능). 적용할 급여가 없으면 undefined */
@@ -114,9 +117,9 @@ export function monthlyCostRaw(person: Person, month: YearMonth, rate: number): 
   return BigInt(annualTotal(r.components)) * BigInt(rateToBp(rate)) * FINE_SCALE;
 }
 
-/** 입사월 이전 */
+/** 입사월 이전. 입사일이 비어 있으면 판정하지 않음 (HIRE_DATE_MISSING 안내, D50) */
 export function isBeforeHire(person: Person, month: YearMonth): boolean {
-  return ymToIndex(month) < ymToIndex(dateToYm(person.hireDate));
+  return person.hireDate !== undefined && ymToIndex(month) < ymToIndex(dateToYm(person.hireDate));
 }
 
 /** 퇴사월 다음 달 이후 (퇴사월은 재직으로 본다) */
@@ -198,7 +201,7 @@ export function costFraction(mode: PartialMonthMode, month: YearMonth, a: Pick<A
   const pb = dayBounds(month, period.start, period.end);
   let startDay = Math.max(ab.startDay, pb.startDay);
   let endDay = Math.min(ab.endDay, pb.endDay);
-  if (dateToYm(person.hireDate) === month) startDay = Math.max(startDay, startDayOf(person.hireDate));
+  if (person.hireDate && dateToYm(person.hireDate) === month) startDay = Math.max(startDay, startDayOf(person.hireDate));
   if (person.resignDate && dateToYm(person.resignDate) === month) endDay = Math.min(endDay, endDayOf(person.resignDate));
   return monthFraction(mode, startDay, endDay, daysInMonth(month));
 }
@@ -248,11 +251,21 @@ export interface ExcludedMonth {
   reason: ExcludeReason;
 }
 
+/** 참여율 미정(rate = null)이라 금액을 계산하지 않은 배정 월 1건. 제외 사유가 있는 달은 ExcludedMonth로 본다 (D50) */
+export interface UndecidedMonth {
+  assignmentId: string;
+  personId: string;
+  projectId: string;
+  month: YearMonth;
+  projectYear: number;
+}
+
 type MonthOutcome =
   | { kind: 'line'; line: CostLine }
+  | { kind: 'undecided'; undecided: UndecidedMonth }
   | { kind: 'excluded'; excluded: ExcludedMonth };
 
-/** 배정의 각 월을 '계상' 또는 '제외(사유)'로 분류. computeCostLines와 computeExcludedMonths가 공유 */
+/** 배정의 각 월을 '계상'·'제외(사유)'·'참여율 미정'으로 분류. computeCostLines·computeExcludedMonths·computeUndecidedMonths가 공유 */
 function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): MonthOutcome[] {
   const persons = new Map(data.persons.map((p) => [p.id, p]));
   const projects = new Map(data.projects.map((p) => [p.id, p]));
@@ -264,7 +277,7 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
     if (!person || !project) continue;
     const fundType = resolveFundType(a);
     const fundSource = a.fundSource;
-    const rateBp = rateToBp(a.rate);
+    const rateBp = a.rate === null ? undefined : rateToBp(a.rate);
     const ids = { assignmentId: a.id, personId: person.id, projectId: project.id };
     const mode = partialMonthOf(project);
 
@@ -292,6 +305,10 @@ function classifyMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignment
           kind: 'excluded',
           excluded: { ...ids, month, ...(period ? { projectYear: period.year } : {}), reason: reason ?? 'NO_SALARY' },
         });
+        continue;
+      }
+      if (rateBp === undefined) {
+        out.push({ kind: 'undecided', undecided: { ...ids, month, projectYear: period.year } });
         continue;
       }
       const fraction = costFraction(mode, month, a, period, person);
@@ -329,7 +346,12 @@ export function computeCostLines(data: Pick<Dataset, 'persons' | 'projects' | 'a
   return classifyMonths(data).flatMap((o) => (o.kind === 'line' ? [o.line] : []));
 }
 
-/** 계상에서 빠진 배정 월 목록 (사유 포함). 계상 월 + 제외 월 = 배정 전체 월 */
+/** 참여율 미정이라 금액을 계산하지 않은 배정 월 목록 (D50) */
+export function computeUndecidedMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): UndecidedMonth[] {
+  return classifyMonths(data).flatMap((o) => (o.kind === 'undecided' ? [o.undecided] : []));
+}
+
+/** 계상에서 빠진 배정 월 목록 (사유 포함). 계상 월 + 제외 월 + 참여율 미정 월 = 배정 전체 월 */
 export function computeExcludedMonths(data: Pick<Dataset, 'persons' | 'projects' | 'assignments'>): ExcludedMonth[] {
   return classifyMonths(data).flatMap((o) => (o.kind === 'excluded' ? [o.excluded] : []));
 }

@@ -6,7 +6,7 @@
  * 이 상태의 금액을 확정값으로 다루면 안 된다.
  */
 import type { Dataset, Issue } from '../domain/types';
-import { computeCostLines, computeExcludedMonths, type ExcludedMonth } from './cost';
+import { computeCostLines, computeExcludedMonths, computeUndecidedMonths, type ExcludedMonth, type UndecidedMonth } from './cost';
 import {
   aggregateByPerson,
   aggregateByProject,
@@ -34,6 +34,8 @@ export interface CostReport {
   cells: CostCell[];
   /** 오류 등으로 계상에서 빠진 배정 월 (사유 포함) */
   excluded: ExcludedMonth[];
+  /** 참여율 미정이라 금액을 계산하지 않은 배정 월 (오류 아님, D50) */
+  undecided: UndecidedMonth[];
   /** 인력·월별 참여율 합계 (외부 과제 포함) */
   personMonths: PersonMonthRate[];
 }
@@ -54,6 +56,7 @@ export function computeReport(data: Dataset, options: ValidateOptions = {}): Cos
     persons: aggregateByPerson(cells),
     cells,
     excluded: computeExcludedMonths(data),
+    undecided: computeUndecidedMonths(data),
     personMonths: computePersonMonthRates(data),
   };
 }

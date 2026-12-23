@@ -15,7 +15,7 @@ import { annualTotal } from '../../engine/cost';
 import { applyEstimates, ESTIMATED_FIELD_LABEL } from '../../engine/estimate';
 import { useApp } from '../../store';
 import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
-import { addMonths, insuranceRate, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
+import { addMonths, hireYmOf, insuranceRate, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
@@ -102,9 +102,11 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
 
   const addRecord = () => {
     const latest = sortedHistory(p.salaryHistory).filter((r) => isYearMonth(r.effectiveFrom)).at(-1);
-    const effectiveFrom = latest ? addMonths(latest.effectiveFrom, 1) : /^\d{4}-\d{2}/.test(p.hireDate) ? p.hireDate.slice(0, 7) : thisMonth();
+    // 적용 시작을 정하지 않은 연봉(openStart) 다음 이력은 이번 달부터를 기본값으로
+    const effectiveFrom = latest ? (latest.openStart && latest.effectiveFrom < thisMonth() ? thisMonth() : addMonths(latest.effectiveFrom, 1)) : (hireYmOf(p) ?? thisMonth());
+    const { openStart: _open, ...latestCopy } = latest ? structuredClone(latest) : ({} as SalaryRecord);
     const copy: SalaryRecord = latest
-      ? { ...structuredClone(latest), effectiveFrom }
+      ? { ...latestCopy, effectiveFrom }
       : {
           effectiveFrom,
           components: {
@@ -132,14 +134,15 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
     if (p.name.trim() === '') errs.push('이름: 입력 필요');
     if (p.salaryHistory.length === 0) errs.push('급여 이력: 1건 이상 필요 (없으면 모든 배정이 급여 미입력 오류)');
     errs.push(...unreadableDates([['입사일', p.hireDate], ['퇴사일', p.resignDate]]));
-    const { resignDate, hireDateEstimated, ...rest } = p;
+    const { hireDate, resignDate, hireDateEstimated, ...rest } = p;
+    const hire = hireDate?.trim() ? normalizeDateInput(hireDate, 'start') : '';
     const resign = resignDate ? normalizeDateInput(resignDate, 'end') : '';
     const candidate: Person = {
       ...rest,
       name: p.name.trim(),
       position: p.position.trim(),
-      hireDate: normalizeDateInput(p.hireDate, 'start'),
-      ...(hireDateEstimated ? { hireDateEstimated: true } : {}),
+      ...(hire ? { hireDate: hire } : {}),
+      ...(hire && hireDateEstimated ? { hireDateEstimated: true } : {}),
       ...(resign ? { resignDate: resign } : {}),
       salaryHistory: sortedHistory(p.salaryHistory).map(({ estimated, ...r }) =>
         estimated && estimated.length > 0 ? { ...r, estimated } : r,
@@ -218,9 +221,9 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
                 )}
               </span>
             }
-            hint={p.hireDateEstimated ? '입사일 확인 필요' : undefined}
+            hint={p.hireDateEstimated || !p.hireDate ? '입사일 확인 필요 (비우면 입사 전 배정·신규채용을 판정하지 않음)' : undefined}
           >
-            <DateTextInput ariaLabel="입사일" value={p.hireDate} onChange={(v) => setP({ ...p, hireDate: v, hireDateEstimated: false })} />
+            <DateTextInput ariaLabel="입사일" value={p.hireDate ?? ''} onChange={(v) => setP({ ...p, hireDate: v || undefined, hireDateEstimated: false })} />
           </Field>
           <Field label="퇴사일 (선택)" hint="퇴사월까지 계상 · YYYY-MM이면 말일">
             <DateTextInput ariaLabel="퇴사일" placeholder="재직 중" value={p.resignDate ?? ''} onChange={(v) => setP({ ...p, resignDate: v || undefined })} />

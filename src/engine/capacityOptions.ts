@@ -171,7 +171,7 @@ export function computeCapacityOptions(data: Dataset, s: CapacityScenario, base:
     const short = base.targets?.cash && base.targets.cash.diff < 0 ? -base.targets.cash.diff : 0;
     out.newHire = {
       monthlyPay: s.newHire.monthlyPay,
-      hireDate: hire!.hireDate,
+      hireDate: hire!.hireDate!,
       perPerson,
       fundSource,
       cash,

@@ -19,7 +19,7 @@ function rowBounds(month: string, kind: 'start' | 'end', a: { start: string; end
   let day: number;
   if (kind === 'start') {
     day = Math.max(ymOf(a.start) === month ? startDayOf(a.start) : 1, ymOf(period.start) === month ? startDayOf(period.start) : 1);
-    if (dayBased && person && ymOf(person.hireDate) === month) day = Math.max(day, startDayOf(person.hireDate));
+    if (dayBased && person?.hireDate && ymOf(person.hireDate) === month) day = Math.max(day, startDayOf(person.hireDate));
     return day === 1 ? month : `${month}-${String(day).padStart(2, '0')}`;
   }
   day = Math.min(ymOf(a.end) === month ? endDayOf(a.end) : dim, ymOf(period.end) === month ? endDayOf(period.end) : dim);

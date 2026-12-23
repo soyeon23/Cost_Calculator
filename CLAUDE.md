@@ -81,7 +81,7 @@ interface Person {
   id: string;
   name: string;
   position: string;          // 직급
-  hireDate: string;          // YYYY-MM-DD
+  hireDate?: string;         // YYYY-MM-DD. 비우면 입사 전·신규채용을 판정하지 않고 HIRE_DATE_MISSING (D50)
   resignDate?: string;       // YYYY-MM-DD. 퇴사월까지 계상
   // 고용 구분(hireType)은 없음 — 재원은 배정마다 (D35)
   hireDateEstimated?: boolean; // 이전 버전 빠른 추가의 입사일 기본값 (직접 입력 전까지 ESTIMATED_INPUT). 새로 만들지 않음 (C12)
@@ -93,6 +93,7 @@ interface SalaryRecord {
   effectiveFrom: YearMonth;  // 이 달부터 다음 이력 전까지 적용
   components: SalaryComponents;
   estimated?: ('insuranceEmployer' | 'severanceReserve')[]; // 자동 추정값 항목 (직접 고치면 빠짐)
+  openStart?: true;          // 적용 시작을 정하지 않은 연봉: 앞선 이력이 없는 달에도 적용, SALARY_STALE 판정 안 함 (D50)
 }
 
 interface Leave {
@@ -147,8 +148,9 @@ interface Assignment {
   role: 'PI' | 'member';     // 연구책임자 / 참여연구원
   start: YearMonth;          // YYYY-MM 또는 YYYY-MM-DD (D37)
   end: YearMonth;
-  rate: number;              // 참여율 (0~100, 소수 둘째 자리까지)
+  rate: number | null;       // 참여율 (0~100, 소수 둘째 자리까지). null = 미정(금액 제외, 3책5공 과제 수 포함), 0 = 불참 (D50)
   fundSource: 'inKind' | 'cashNewHire' | 'cashSpecialist' | 'cashMinistry'; // 재원 (필수). 현금 3가지 = 현금 (제65조④)
+  autoYear?: number;         // 연차별 참여율 칸에서 만든 배정의 연차. 기간을 직접 정하거나 나누면 없음 (D50)
 }
 
 // 다른 기관 과제 참여. 금액 계산 없음, 참여율·과제 수 검증에만 사용
@@ -222,6 +224,8 @@ interface ExternalParticipation {
 | CAP_NOT_SET | 협약 인건비가 비어 있는 연차, 또는 한쪽 재원만 넣었는데 빈 재원에 계상액이 있는 연차 (`projectYear` 포함) | info |
 | LABOR_COST_REVIEW | 연차를 다시 나눠 기간이 바뀐 연차에 협약 인건비 값이 남아 있음(`laborCostReviewYears`). 값을 고치거나 '확인'을 누르면 사라짐 (과제 × 연차 1건, D40) | info |
 | ZERO_RATE | 참여율 0% 배정·외부 과제 (과제 수 산정 제외 안내) | info |
+| RATE_UNDECIDED | 참여율 미정 배정 (금액 제외, 3책5공 과제 수에는 포함. 미산입 과제는 제외) (배정 1건, D50) | info |
+| HIRE_DATE_MISSING | 입사일이 비어 있음 (사람별 1건, D50) | info |
 | ESTIMATED_INPUT | 입사일 기본값(`hireDateEstimated`) 또는 급여 이력의 추정 항목(`estimated`)이 남아 있음 (사람별 1건) | info |
 | ANNOUNCE_DATE_MISSING | 배정이 있는 과제에 공고일·신규채용 인정 시작이 없음 (대기업 제외) | info |
 | NEW_HIRE_OUT_OF_WINDOW | 현금-신규채용 배정인데 입사일이 인정 기간 밖이거나 대기업 (공고일 없으면 판정 안 함) | warning |

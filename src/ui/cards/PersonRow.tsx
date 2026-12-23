@@ -297,7 +297,9 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const deleteAssignment = useApp((s) => s.deleteAssignment);
   const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (a ? String(a.rate) : '');
+  // 참여율 미정(null)은 빈칸 (D50)
+  const undecided = a?.rate === null;
+  const shown = text ?? (a && a.rate !== null ? String(a.rate) : '');
   const current = a?.rate ?? 0;
 
   const setRate = (v: number) => {
@@ -315,7 +317,7 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
       if (typeof v === 'number' && v > 0) props.onNew(v);
       return;
     }
-    if (v !== null) return;
+    if (v !== null || undecided) return;
     if (!props.isDefault && !window.confirm(`${p.name} · ${pj.name}: 기간·역할·재원을 따로 정한 배정입니다.\n(${a.start}~${a.end}, ${a.rate}%)\n삭제할까요?`)) return;
     deleteAssignment(a.id);
   };
@@ -330,7 +332,7 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
         aria-label={`${p.name} ${pj.name} 참여율`}
         className={cx('num h-7 w-0 flex-1 bg-transparent text-right font-semibold outline-none', parseRate(shown) === undefined && 'text-red-700')}
         value={shown}
-        placeholder="0"
+        placeholder={undecided ? '미정' : '0'}
         onChange={(e) => {
           setText(e.target.value);
           const v = parseRate(e.target.value);

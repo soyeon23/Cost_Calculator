@@ -56,7 +56,7 @@ export function newHireWindow(project: Pick<Project, 'newHireFrom' | 'announceDa
 
 /** 입사일이 인정 시작일 이후인지 (당일 포함) */
 export function hiredInWindow(person: Person, w: NewHireWindow): boolean {
-  return person.hireDate >= w.from;
+  return person.hireDate !== undefined && person.hireDate >= w.from;
 }
 
 export interface FundSuggestion {
@@ -74,6 +74,7 @@ export function suggestFundSource(person: Person, project: Project, company: Com
   if (company.size === 'large') return { source: 'inKind', notes: ['대기업: 신규채용 현금은 제안하지 않음'] };
   const w = newHireWindow(project);
   if (!w) return { source: 'inKind', notes: ['공고일 미입력: 신규채용 판정 불가'] };
+  if (!person.hireDate) return { source: 'inKind', notes: ['입사일 미입력: 신규채용 판정 불가'] };
   if (hiredInWindow(person, w)) {
     const base = w.fromIsDefault ? `공고일 ${project.announceDate} 기준 6개월 전(${w.from})` : `신규채용 인정 시작 ${w.from}`;
     return { source: 'cashNewHire', reason: `${base} 이후 입사 · ${FUND_SOURCE_BASIS.cashNewHire}`, notes: [] };
