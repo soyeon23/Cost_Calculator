@@ -3,6 +3,7 @@ import { useApp } from '../store';
 import { CalcPage } from './cards/CalcPage';
 import { SaveStatus } from './components/SaveStatus';
 import { navStore, useNav, type TabId } from './nav';
+import { CapacityPage } from './pages/CapacityPage';
 import { DetailPage } from './pages/DetailPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { GoalSeekDialog } from './panels/GoalSeekDialog';
@@ -13,6 +14,7 @@ import { cx } from './util';
 const TABS = [
   { id: 'calc', label: '계산기', Page: CalcPage },
   { id: 'detail', label: '상세 결과', Page: DetailPage },
+  { id: 'capacity', label: '추가 과제 여력', Page: CapacityPage },
   { id: 'settings', label: '설정', Page: SettingsPage },
 ] as const satisfies readonly { id: TabId; label: string; Page: ComponentType }[];
 

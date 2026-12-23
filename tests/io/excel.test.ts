@@ -3,12 +3,14 @@
  */
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
+import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
 import type { Dataset } from '../../src/domain/types';
 import { computeReport } from '../../src/engine/report';
 import { buildExcelSheets, writeXlsx } from '../../src/io/excel';
 import { backupFileName } from '../../src/io/fileName';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { dataset, person, project, salary } from '../engine/fixtures';
+import { appendixData, appendixScenario } from '../engine/capacityFixture';
 
 const NOW = new Date(2026, 11, 21, 9, 5); // 2026-12-21 09:05 (현지 시각)
 
@@ -109,7 +111,7 @@ describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
     const { rows } = roundTrip(complete());
     const info = Object.fromEntries(rows('정보').slice(1).map((x) => [x[0], x[1]]));
     expect(info['생성 일시']).toBe('2026-12-21 09:05');
-    expect(info['데이터 버전']).toBe(6);
+    expect(info['데이터 버전']).toBe(CURRENT_DATASET_VERSION);
     expect(info['완성 여부']).toBe('확정');
     expect(info['  월 참여율 합계 상한']).toBe('100%');
     expect(info['  금액 처리']).toBe('1,000원 미만 절사');
@@ -153,5 +155,37 @@ describe('엑셀: 미완성', () => {
     expect(n).toBeGreaterThan(0);
     const t = records(rows('계상표'), 2).filter((x) => x['이름'] === p.name && x['비고']);
     expect(t.reduce((s, x) => s + Number(/(\d+)개월/.exec(String(x['비고']))![1]), 0)).toBe(n);
+  });
+});
+
+describe("추가 과제 여력 시트 (fix-batch-2 F5, D44)", () => {
+  const scenario = appendixScenario({ targetCash: 15_000_000, targetInKind: 12_000_000, newHire: { monthlyPay: 3_500_000, hireDate: '2027-01-01', count: 1 }, raise: { rate: 5, target: 'all' } });
+
+  it('가상 과제가 없으면 시트 없음', () => {
+    const { wb } = roundTrip(appendixData());
+    expect(wb.SheetNames.some((n) => n.startsWith('추가 과제 여력'))).toBe(false);
+  });
+
+  it('가상 과제마다 시트 1개(정보 앞), 다시 읽은 값 = 엔진 값 (부록 예시)', () => {
+    const d = { ...appendixData(), capacityScenarios: [scenario, { ...scenario, id: 'cs2', name: '두 번째 검토' }] };
+    const { wb, rows, r } = roundTrip(d);
+    expect(wb.SheetNames.slice(-3)).toEqual(['추가 과제 여력_2027 신규 가상 과제(검토)', '추가 과제 여력_두 번째 검토', '정보']);
+    const x = rows('추가 과제 여력_2027 신규 가상 과제(검토)');
+    const row = (label: string) => x.find((y) => y[0] === label)!;
+    expect(row('최대 편성 가능 인건비').slice(1, 4)).toEqual([9_000_000, 12_720_000, 21_720_000]);
+    expect(row('현금').slice(1, 5)).toEqual([15_000_000, 9_000_000, 6_000_000, '부족']);
+    expect(row('현물').slice(1, 5)).toEqual([12_000_000, 12_720_000, 720_000, '남음']);
+    expect(row('가상B').slice(0, 11)).toEqual(['가상B', '선임연구원', 2, '20%', '20%', '20%', '50%', '50%', '50%', 8_400_000, '현물']);
+    expect(row('가상C')[3]).toBe('[3책5공]');
+    expect(row('월별 여력').slice(3, 10)).toEqual([1_520_000, 1_520_000, 1_520_000, 5_720_000, 5_720_000, 5_720_000, 21_720_000]);
+    expect(row('입사 전').slice(0, 3)).toEqual(['입사 전', '1명', '가상E(3개월)']);
+    expect(x.some((y) => y[0] === '  현금 부족을 메우는 필요 인원: 1명 (올림)')).toBe(true);
+    expect(row('연봉 인상 5% (전체) 늘어나는 금액').slice(1, 4)).toEqual([450_000, 636_000, 1_086_000]);
+    expect(row('가정 반영 (신규 채용 1명 · 연봉 인상 5%)').slice(1, 4)).toEqual([30_450_000, 13_356_000, 43_806_000]);
+    // 금액 칸은 숫자 형식, 실제 계상표 합계는 가상 과제와 무관
+    const ws = wb.Sheets['추가 과제 여력_2027 신규 가상 과제(검토)']!;
+    const cellOf = (rIdx: number, c: number) => ws[XLSX.utils.encode_cell({ r: rIdx, c })];
+    expect(cellOf(x.indexOf(row('최대 편성 가능 인건비')), 3).z).toBe('#,##0');
+    expect(r.total).toEqual(computeReport(appendixData()).total);
   });
 });

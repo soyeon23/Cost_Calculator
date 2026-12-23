@@ -150,6 +150,22 @@ try {
         if (await ev(`(() => { const b = document.querySelector('button[aria-label="1차년도 목표 금액 맞추기"]'); b?.click(); return !!b; })()`)) await shot('7-goal-seek');
       }
     }
+    // 추가 과제 여력 (fix-batch-2, D44): 창을 닫으려고 새로고침(데이터는 그대로) → 가상 과제 입력 → 결과 전체
+    await send('Page.reload');
+    await sleep(1500);
+    await ev('window.confirm = () => true');
+    if (await click('추가 과제 여력')) {
+      const type = (label, value) =>
+        ev(`(() => { const el = document.querySelector('[aria-label=${JSON.stringify(label)}]'); if (!el) return false;
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, ${JSON.stringify(value)});
+          el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      await type('가상 과제명', '2027 신규 가상 과제(검토)');
+      await type('과제 기간 시작', '2027-01-01');
+      await type('과제 기간 종료', '2027-12-31');
+      await type('목표 현금', '60000000');
+      await type('목표 현물', '150000000');
+      await shot('8-capacity', true);
+    }
   }
   ws.close();
   }

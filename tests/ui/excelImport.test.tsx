@@ -88,6 +88,28 @@ describe('설정 › 엑셀 불러오기', () => {
     expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('- 협약 기준 2건도 지워집니다 (엑셀 양식에 없음). JSON 백업을 먼저 받으세요.');
   });
 
+  it('가상 과제(추가 과제 여력)가 있으면 확인창에 건수 (D44)', async () => {
+    const scenario = { id: 'cs1', name: '가상 검토 과제', start: '2027-01', end: '2027-06', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-22T10:00' };
+    act(() => appStore.getState().replaceDataset({ ...createSampleDataset(), capacityScenarios: [scenario, { ...scenario, id: 'cs2' }] }));
+    render(<SettingsPage />);
+    fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile(rows())] } });
+    fireEvent.click(within(await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 })).getByRole('button', { name: '불러오기' }));
+    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('- 추가 과제 여력의 가상 과제 2건도 지워집니다 (엑셀 양식에 없음).');
+    expect(appStore.getState().dataset.capacityScenarios).toBeUndefined();
+  });
+
+  it("'회사' 시트에 행이 있으면 그 값으로, 없으면 지금 회사 설정 유지", async () => {
+    const cur = appStore.getState().dataset.company;
+    render(<SettingsPage />);
+    fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile(rows(), '회사없음.xlsx')] } });
+    fireEvent.click(within(await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 })).getByRole('button', { name: '불러오기' }));
+    expect(appStore.getState().dataset.company).toEqual(cur);
+
+    fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile({ ...rows(), 회사: [['가상 상사', '중견기업', 'Y']] }, '회사있음.xlsx')] } });
+    fireEvent.click(within(await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 })).getByRole('button', { name: '불러오기' }));
+    expect(appStore.getState().dataset.company).toEqual({ size: 'midsize', specialistRegistered: true, name: '가상 상사' });
+  });
+
   it('확인창에서 취소하면 그대로', async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     render(<SettingsPage />);

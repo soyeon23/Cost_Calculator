@@ -165,6 +165,25 @@ export function computePersonMonthRates(data: Dataset): PersonMonthRate[] {
   return out;
 }
 
+/**
+ * 그 달 적용할 상한: 참여한 과제들의 프리셋 중 가장 엄격한 값(최솟값). 내부 과제가 없으면 넘긴 프리셋(외부 과제 = 기본 프리셋).
+ * 검증(RATE_OVER·CONCURRENT_OVER·PI_OVER)과 추가 과제 여력(D44)이 함께 쓴다.
+ */
+export function strictestLimits(presets: readonly Pick<RulePreset, 'maxTotalRate' | 'maxConcurrentProjects' | 'maxPIProjects'>[]) {
+  return {
+    maxRate: Math.min(...presets.map((p) => p.maxTotalRate)),
+    maxConcurrent: Math.min(...presets.map((p) => p.maxConcurrentProjects)),
+    maxPI: Math.min(...presets.map((p) => p.maxPIProjects)),
+  };
+}
+
+/** 3책5공 산정: 그 달 산입 항목(미산입 과제·0% 제외, 외부 과제 포함)의 과제 수와 책임자 과제 수 */
+export function countLimitedProjects(items: readonly RateItem[]): { concurrent: number; pi: number } {
+  const keyOf = (i: RateItem) => `${i.kind}:${i.id}`;
+  const counted = items.filter((i) => i.counted);
+  return { concurrent: new Set(counted.map(keyOf)).size, pi: new Set(counted.filter((i) => i.role === 'PI').map(keyOf)).size };
+}
+
 function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issue[] {
   const issues: Issue[] = [];
   const table = buildPersonMonthTable(data);
@@ -175,10 +194,7 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issu
     for (const month of months) {
       const entries = byMonth.get(month)!;
       const internal = entries.filter((e) => e.item.kind === 'project');
-      const presets = (internal.length > 0 ? internal : entries).map((e) => e.preset);
-      const maxRate = Math.min(...presets.map((p) => p.maxTotalRate));
-      const maxConcurrent = Math.min(...presets.map((p) => p.maxConcurrentProjects));
-      const maxPI = Math.min(...presets.map((p) => p.maxPIProjects));
+      const { maxRate, maxConcurrent, maxPI } = strictestLimits((internal.length > 0 ? internal : entries).map((e) => e.preset));
       const extNote = entries.some((e) => e.item.kind === 'external') ? ', 외부 과제 포함' : '';
 
       // 금액 기준: Σ 참여율 × 그 달 계상 비율 (일 단위 배정이 없으면 단순 합과 같음)
@@ -207,25 +223,22 @@ function validatePersonMonths(data: Dataset, persons: Map<string, Person>): Issu
         }
       }
 
-      const keyOf = (i: RateItem) => `${i.kind}:${i.id}`;
-      const counted = entries.filter((e) => e.item.counted).map((e) => e.item);
-      const projectKeys = new Set(counted.map(keyOf));
-      if (projectKeys.size > maxConcurrent) {
+      const counts = countLimitedProjects(entries.map((e) => e.item));
+      if (counts.concurrent > maxConcurrent) {
         issues.push({
           level: 'warning',
           code: 'CONCURRENT_OVER',
-          message: `${name}: ${month} 동시수행 과제 ${projectKeys.size}개 (상한 ${maxConcurrent}개${extNote})`,
+          message: `${name}: ${month} 동시수행 과제 ${counts.concurrent}개 (상한 ${maxConcurrent}개${extNote})`,
           personId,
           month,
         });
       }
 
-      const piKeys = new Set(counted.filter((i) => i.role === 'PI').map(keyOf));
-      if (piKeys.size > maxPI) {
+      if (counts.pi > maxPI) {
         issues.push({
           level: 'warning',
           code: 'PI_OVER',
-          message: `${name}: ${month} 책임자 과제 ${piKeys.size}개 (상한 ${maxPI}개${extNote})`,
+          message: `${name}: ${month} 책임자 과제 ${counts.pi}개 (상한 ${maxPI}개${extNote})`,
           personId,
           month,
         });
