@@ -4,7 +4,7 @@
  * 단계 C 원칙: 필수 항목만 먼저, 나머지는 '추가 설정'에 접고 기본값과 다른 항목은 이름표로.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import type { CapacityScenario, PartialMonthMode, Person, RaiseTarget, RoundingPosition } from '../../domain/types';
+import type { CapacityScenario, Dataset, PartialMonthMode, Person, RaiseTarget, RoundingPosition } from '../../domain/types';
 import { CAPACITY_DEFAULTS, CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, scenarioToProject, type CapacityResult } from '../../engine/capacity';
 import { computeCapacityOptions, RAISE_TARGET_LABEL, RATE_READJUST_NOTICE, type CapacityOptions } from '../../engine/capacityOptions';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
@@ -13,6 +13,7 @@ import { TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { btn, cx, fmtNum, fmtWon, inputCls, newId } from '../util';
+import { NeededRaiseCard } from '../capacity/NeededRaiseCard';
 import { diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags } from '../capacity/model';
 
 type Patch = { [K in keyof CapacityScenario]?: CapacityScenario[K] | undefined };
@@ -150,7 +151,7 @@ export function CapacityPage() {
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{pe}</p>
         ) : (
           <>
-            <Results draft={draft} result={result} options={options!} />
+            <Results dataset={dataset} draft={draft} result={result} options={options!} />
             <CreateProject key={draft.id} draft={draft} result={result} />
           </>
         )}
@@ -545,7 +546,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Results({ draft, result: r, options: o }: { draft: CapacityScenario; result: CapacityResult; options: CapacityOptions }) {
+function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; draft: CapacityScenario; result: CapacityResult; options: CapacityOptions }) {
   const short = !!r.targets && ((r.targets.cash?.diff ?? 0) < 0 || (r.targets.inKind?.diff ?? 0) < 0);
   const cashShort = (r.targets?.cash?.diff ?? 0) < 0;
   const inKindShort = (r.targets?.inKind?.diff ?? 0) < 0;
@@ -723,6 +724,8 @@ function Results({ draft, result: r, options: o }: { draft: CapacityScenario; re
           </ul>
         )}
       </Card>
+
+      {short && <NeededRaiseCard key={draft.id} dataset={dataset} draft={draft} result={r} />}
 
       {short && (
         <Card title="부족할 때 선택지 (참고치 · 자동으로 반영하지 않음)">

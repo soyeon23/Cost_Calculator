@@ -2,7 +2,8 @@
  * 추가 과제 여력 화면용 순수 함수 (fix-batch-2, D44). 계산은 engine/capacity*.ts가 하고, 여기서는 입력 점검·이름표·표시만.
  */
 import { DATE_HINT, readDate } from '../../domain/dateInput';
-import type { CapacityScenario, Person } from '../../domain/types';
+import type { CapacityScenario, FundType, Person } from '../../domain/types';
+import type { ExistingImpact, NeededRaise } from '../../engine/raiseNeeded';
 import { isYmOrDate, startDateOf, endDateOf, DATE_RE } from '../../domain/yearMonth';
 import { CAPACITY_REASON_LABEL, scenarioProject, type CapacityReason } from '../../engine/capacity';
 import { RAISE_TARGET_LABEL } from '../../engine/capacityOptions';
@@ -59,6 +60,23 @@ export const fmtBp = (bp: number) => `${Number((bp / 100).toFixed(2))}%`;
 
 /** 제외 사유 이름표 글자 (예: '[3책5공]') */
 export const reasonTag = (r: CapacityReason) => `[${CAPACITY_REASON_LABEL[r]}]`;
+
+/** 필요 인상률 문구 (D56). 화면과 엑셀이 함께 쓴다 */
+export const FUND_LABEL: Record<FundType, string> = { cash: '현금', inKind: '현물' };
+export const NO_RAISE_TEXT = '연봉 인상으로 메울 수 없음 (추가 가능 금액이 있는 대상이 없거나 부족액이 너무 큼)';
+
+export function excludedText(x: NeededRaise['excluded']): string {
+  return [x.noSalary > 0 && `연봉 미입력 ${x.noSalary}명`, x.undecided > 0 && `참여율 미정 ${x.undecided}명`].filter(Boolean).join(' · ');
+}
+
+/** 기존 과제의 연차별 증가분과 협약 인건비 초과 */
+export function impactYearTexts(e: ExistingImpact): { text: string; over: boolean }[] {
+  const out = e.years.map((y) => ({
+    text: `${y.year}차 +${fmtNum(y.delta)}원 ${y.over ? `협약 인건비 초과(${y.over}${y.wasOver ? ', 인상 전부터' : ''})` : '협약 인건비 초과 없음'}`,
+    over: y.over !== undefined,
+  }));
+  return e.overTotal ? [...out, { text: '전체 기간 협약 인건비 초과', over: true }] : out;
+}
 
 /** 저장 시각 YYYY-MM-DDTHH:mm */
 export const savedAtOf = (now = new Date()) =>

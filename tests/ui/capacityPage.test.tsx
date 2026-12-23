@@ -95,6 +95,30 @@ describe('추가 과제 여력 화면', () => {
     expect(text('option-specialist')).toContain('12,720,000원');
   });
 
+  it('필요 인상률 (A7): 충분하면 없음, 부족하면 인상률·연봉·기존 과제 영향, 대상을 빼면 다시 계산. 실제 데이터는 그대로', () => {
+    const d = appendixData();
+    d.projects.find((p) => p.id === 'PB2')!.laborCostAgreedByYear = { 1: { inKind: 48_000_000 } }; // 지금 계상액과 같음
+    d.persons.push({ ...d.persons[0]!, id: 'N', name: '무연봉', salaryHistory: [] });
+    act(() => appStore.getState().replaceDataset(d));
+    render(<CapacityPage />);
+    fillAppendix();
+    type('목표 현금', '9000000');
+    expect(screen.queryByLabelText('필요 인상률')).toBeNull();
+    type('목표 현물', '15000000');
+    // 현물 12,720,000 → 15,000,000: 2,280,000 ÷ 12,720,000 = 17.9245…%
+    expect(text('raise-inKind')).toContain('현물 부족 2,280,000원 → 필요 인상률 17.93%');
+    expect(text('raise-person-B')).toContain('48,000,000 → 56,606,400+8,606,400');
+    expect(text('raise-no-effect')).toBe('인상해도 추가 가능 금액 없음: 가상A, 가상C');
+    expect(text('raise-excluded')).toBe('계산에서 뺀 인원: 연봉 미입력 1명');
+    expect(text('raise-existing')).toContain('협약 인건비 초과(현물)');
+    fireEvent.click(screen.getByLabelText('가상D 인상 대상'));
+    expect(text('raise-inKind')).toContain('필요 인상률 27.15%'); // 2,280,000 ÷ 8,400,000 = 27.142…%
+    expect(text('raise-person-D')).toBe('가상D---');
+    fireEvent.click(screen.getByLabelText('가상B 인상 대상'));
+    expect(text('raise-inKind')).toContain('연봉 인상으로 메울 수 없음');
+    expect(appStore.getState().dataset.persons).toEqual(d.persons);
+  });
+
   it('저장 → 목록 → 다시 열기 → 삭제. 실제 과제·배정은 그대로', () => {
     const before = appStore.getState().dataset;
     render(<CapacityPage />);

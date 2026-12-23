@@ -7,7 +7,9 @@ import type { CapacityScenario, Dataset, Issue, IssueLevel } from '../domain/typ
 import type { CostSummary } from '../engine/aggregate';
 import { CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, type CapacityResult } from '../engine/capacity';
 import { computeCapacityOptions, RAISE_TARGET_LABEL, RATE_READJUST_NOTICE, type CapacityOptions } from '../engine/capacityOptions';
+import { computeNeededRaise, type NeededRaise } from '../engine/raiseNeeded';
 import { FUND_SOURCE_LABEL } from '../engine/suggest';
+import { excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT } from '../ui/capacity/model';
 import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
@@ -178,7 +180,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
   // 6) 추가 과제 여력 (fix-batch-2, D44): 저장한 가상 과제마다 시트 1개. 시뮬레이션이라 위 시트의 금액에는 들어가지 않음
   for (const s of d.capacityScenarios ?? []) {
     const cap = computeCapacity(d, s);
-    forms.push(capacitySheet(r, s, cap, computeCapacityOptions(d, s, cap), uniqueSheetName(`${CAPACITY_SHEET}_${s.name}`, used)));
+    forms.push(capacitySheet(r, s, cap, computeCapacityOptions(d, s, cap), computeNeededRaise(d, s, cap), uniqueSheetName(`${CAPACITY_SHEET}_${s.name}`, used)));
   }
   if (d.capacityScenarios?.length) info.push([], ['추가 과제 여력', '저장한 가상 과제마다 시트 1개 (시뮬레이션, 계상표·인원별·서식 금액에는 들어가지 않음)']);
 
@@ -335,9 +337,9 @@ const diffLabel = (diff: number) => (diff < 0 ? '부족' : diff > 0 ? '남음' :
 
 /**
  * 요약 · 사람별 월별 표 · 제외 사유 · 선택지. 금액은 숫자(#,##0), 참여율·제외 사유는 글자.
- * 모든 값은 computeCapacity·computeCapacityOptions 결과 그대로(다시 계산하지 않음).
+ * 모든 값은 computeCapacity·computeCapacityOptions·computeNeededRaise(추가 가능 금액이 있는 사람 모두 대상) 결과 그대로(다시 계산하지 않음).
  */
-export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityResult, o: CapacityOptions, name: string): SheetData {
+export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityResult, o: CapacityOptions, need: NeededRaise | undefined, name: string): SheetData {
   const rows: CellValue[][] = [];
   const amountCols = new Set<number>();
   const money = (...cols: number[]) => cols.forEach((c) => amountCols.add(c));
@@ -389,6 +391,24 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
   rows.push([], ['제외 사유', '인원', '이름 (해당 개월)']);
   if (cap.excluded.length === 0) rows.push(['없음']);
   for (const g of cap.excluded) rows.push([CAPACITY_REASON_LABEL[g.reason], `${g.persons.length}명`, g.persons.map((p) => `${p.name}(${p.months.length}개월)`).join(', ')]);
+
+  if (need) {
+    for (const side of need.sides) {
+      rows.push([], [`필요 인상률 · ${FUND_LABEL[side.fund]} (참고치)`, '부족', '인상 후 가능액', '인상률']);
+      rows.push(side.rate !== undefined ? ['목표를 채우는 최소 인상률', side.shortage, side.after!, `${side.rate.toFixed(2)}%`] : [NO_RAISE_TEXT, side.shortage]);
+      if (side.persons.length > 0) {
+        rows.push(['인상 대상', '현재 연봉', '인상 후 연봉', '인상액']);
+        for (const p of side.persons) rows.push([`  ${p.name}`, p.salaryBefore, p.salaryAfter, p.salaryAfter - p.salaryBefore]);
+      }
+    }
+    if (need.noEffect.length) rows.push([`인상해도 추가 가능 금액 없음: ${need.noEffect.map((p) => p.name).join(', ')}`]);
+    const out = excludedText(need.excluded);
+    if (out) rows.push([`계산에서 뺀 인원: ${out}`]);
+    if (need.existing.length) {
+      rows.push([`기존 과제 영향 (${cap.months[0]}부터 인상)`, '인상 전', '인상 후', '증가분', '협약 인건비']);
+      for (const e of need.existing) rows.push([`  ${e.name}`, e.before, e.after, e.after - e.before, impactYearTexts(e).map((t) => t.text).join(' · ')]);
+    }
+  }
 
   rows.push([], ['선택지 (참고치 · 자동으로 반영하지 않음)', '현금', '현물', '전체']);
   if (o.newHire) {

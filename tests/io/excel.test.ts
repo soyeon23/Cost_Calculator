@@ -188,6 +188,10 @@ describe("추가 과제 여력 시트 (fix-batch-2 F5, D44)", () => {
     expect(x.some((y) => y[0] === '  현금 부족을 메우는 필요 인원: 1명 (올림)')).toBe(true);
     expect(row('연봉 인상 5% (전체) 늘어나는 금액').slice(1, 4)).toEqual([450_000, 636_000, 1_086_000]);
     expect(row('가정 반영 (신규 채용 1명 · 연봉 인상 5%)').slice(1, 4)).toEqual([30_450_000, 13_356_000, 43_806_000]);
+    // 필요 인상률 (D56): 현금 9,000,000 → 15,000,000 = 66.67% (가상E 36,000,000 → 60,001,200)
+    expect(row('목표를 채우는 최소 인상률').slice(1, 4)).toEqual([6_000_000, 15_000_300, '66.67%']);
+    expect(row('  가상E').slice(1, 4)).toEqual([36_000_000, 60_001_200, 24_001_200]);
+    expect(x.some((y) => y[0] === '인상해도 추가 가능 금액 없음: 가상A, 가상C')).toBe(true);
     // 금액 칸은 숫자 형식, 실제 계상표 합계는 가상 과제와 무관
     const ws = wb.Sheets['추가 과제 여력_2027 신규 가상 과제(검토)']!;
     const cellOf = (rIdx: number, c: number) => ws[XLSX.utils.encode_cell({ r: rIdx, c })];
