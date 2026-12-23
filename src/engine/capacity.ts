@@ -4,6 +4,7 @@
  *
  * 사람 × 달마다 (명세 F2)
  * 1. 제외 판정(한 달에 사유 1개, 이 순서): 입사 전·퇴사 후 → 휴직(계상 제외 휴직, 출산전후휴가는 월 지급액이 있으면 계산)
+ *    → 참여율 미정(기간 중 미정 배정이 하나라도 있으면 그 사람 전체 달. 여유를 알 수 없음, D56)
  *    → 3책5공(산입일 때만: 가상 과제를 더하면 동시수행·책임 과제 상한 초과) → 여유 0% → 여유 부족(여유 < 최소 참여율)
  * 2. 여유 = 월 상한 − 그 달 다른 과제의 월 계상률(금액 기준, 외부 과제 포함). 검증(RATE_OVER)과 같은 값을 쓴다.
  * 3. 사용 가능 참여율 = min(여유, 사람별 최대 참여율), 0.01% 단위 내림
@@ -17,7 +18,7 @@ import type { Assignment, CapacityScenario, Dataset, FundSource, Person, Project
 import { monthRange, ymOf } from '../domain/yearMonth';
 import { resolvePreset } from '../rules';
 import { computeCells, EMPTY_SUMMARY, sumCells, type CostSummary } from './aggregate';
-import { applyRounding, computeCostLines, computeExcludedMonths, isAfterResign, isBeforeHire, leaveAt, rateToBp } from './cost';
+import { applyRounding, computeCostLines, computeExcludedMonths, computeUndecidedMonths, isAfterResign, isBeforeHire, leaveAt, rateToBp } from './cost';
 import { splitAgreement } from './periods';
 import { suggestFundSource } from './suggest';
 import { computePersonMonthRates, countLimitedProjects, strictestLimits, type PersonMonthRate } from './validate';
@@ -29,19 +30,20 @@ export const CAPACITY_PROJECT_ID = '__capacity__';
 export const CAPACITY_DEFAULTS = { partialMonth: 'daily', roundingOverride: { unit: 1000, position: 'row' } } as const;
 
 /** 제외 사유 (이름표 순서 = 판정 순서). noSalary는 판정 뒤 금액만 0원 */
-export type CapacityReason = 'beforeHire' | 'afterResign' | 'leave' | 'limit' | 'noHeadroom' | 'lowHeadroom' | 'noSalary';
+export type CapacityReason = 'beforeHire' | 'afterResign' | 'leave' | 'undecided' | 'limit' | 'noHeadroom' | 'lowHeadroom' | 'noSalary';
 
 export const CAPACITY_REASON_LABEL: Record<CapacityReason, string> = {
   beforeHire: '입사 전',
   afterResign: '퇴사 후',
   leave: '휴직',
+  undecided: '참여율 미정',
   limit: '3책5공',
   noHeadroom: '여유 0%',
   lowHeadroom: '여유 부족',
   noSalary: '연봉 미입력',
 };
 
-export const CAPACITY_REASONS: readonly CapacityReason[] = ['beforeHire', 'afterResign', 'leave', 'limit', 'noHeadroom', 'lowHeadroom', 'noSalary'];
+export const CAPACITY_REASONS: readonly CapacityReason[] = ['beforeHire', 'afterResign', 'leave', 'undecided', 'limit', 'noHeadroom', 'lowHeadroom', 'noSalary'];
 
 /** 화면 고정 안내 (명세 F2) */
 export const CAPACITY_NOTICE =
@@ -182,7 +184,8 @@ function excludedLeave(p: Person, month: YearMonth): boolean {
   return l !== undefined && !(l.type === '출산전후휴가' && l.monthlyPay !== undefined);
 }
 
-export function computeCapacity(data: Dataset, s: CapacityScenario): CapacityResult {
+/** undecidedAsZero: 참여율 미정 배정을 0%로 보고 계산 (계산기의 '잔여', yearView.ts) */
+export function computeCapacity(data: Dataset, s: CapacityScenario, opts: { undecidedAsZero?: boolean } = {}): CapacityResult {
   const project = scenarioProject(s);
   const empty: CapacityResult = { project, months: [], persons: [], total: EMPTY_SUMMARY, byYear: [], monthly: [], excluded: [] };
   if (project.periods.length === 0) return empty;
@@ -199,6 +202,8 @@ export function computeCapacity(data: Dataset, s: CapacityScenario): CapacityRes
 
   const minBp = s.minRate !== undefined ? rateToBp(s.minRate) : 0;
   const targets = capacityTargets(data, s, first, last);
+  const inPeriod = new Set(months);
+  const undecided = new Set(opts.undecidedAsZero ? [] : computeUndecidedMonths(data).filter((u) => inPeriod.has(u.month)).map((u) => u.personId));
 
   // 1~3. 사람 × 달: 제외 판정 · 여유 · 사용 가능 참여율
   const plan = targets.map((p) => {
@@ -220,13 +225,15 @@ export function computeCapacity(data: Dataset, s: CapacityScenario): CapacityRes
           ? 'afterResign'
           : excludedLeave(p, month)
             ? 'leave'
-            : s.countsTowardLimit && (counts.concurrent + 1 > limits.maxConcurrent || (pi && counts.pi + 1 > limits.maxPI))
-              ? 'limit'
-              : headroomBp === 0
-                ? 'noHeadroom'
-                : headroomBp < minBp
-                  ? 'lowHeadroom'
-                  : undefined;
+            : undecided.has(p.id)
+              ? 'undecided'
+              : s.countsTowardLimit && (counts.concurrent + 1 > limits.maxConcurrent || (pi && counts.pi + 1 > limits.maxPI))
+                ? 'limit'
+                : headroomBp === 0
+                  ? 'noHeadroom'
+                  : headroomBp < minBp
+                    ? 'lowHeadroom'
+                    : undefined;
       return { month, headroomBp, usableBp: reason ? 0 : Math.min(headroomBp, maxBp), ...(reason ? { reason } : {}) };
     });
     const fund = suggestFundSource(p, project, data.company);

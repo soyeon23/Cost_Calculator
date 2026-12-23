@@ -157,7 +157,7 @@ const VIRTUAL = { name: '', countsTowardLimit: false, partialMonth: 'daily', rou
 
 /** 사람마다 잔여 참여율과 추가 가능 금액. 그 기간에 재직하지 않는 사람은 months = 0 */
 export function computeRemaining(d: Dataset, r: Pick<CostReport, 'undecided'>, s: Pick<RemainingScope, 'start' | 'end'>): Map<string, Remaining> {
-  const cap = computeCapacity(d, { ...VIRTUAL, id: 'remaining', start: s.start, end: s.end, rulePresetId: d.presets[0]?.id ?? 'default' });
+  const cap = computeCapacity(d, { ...VIRTUAL, id: 'remaining', start: s.start, end: s.end, rulePresetId: d.presets[0]?.id ?? 'default' }, { undecidedAsZero: true });
   const undecided = new Set(r.undecided.filter((u) => compareYm(s.start, u.month) <= 0 && compareYm(u.month, s.end) <= 0).map((u) => u.personId));
   const found = new Map(cap.persons.map((p) => [p.personId, p]));
   return new Map(
