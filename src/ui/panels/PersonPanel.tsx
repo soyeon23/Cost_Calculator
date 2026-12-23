@@ -14,7 +14,7 @@ import { isYearMonth } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
 import { applyEstimates, ESTIMATED_FIELD_LABEL } from '../../engine/estimate';
 import { useApp } from '../../store';
-import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
 import { addMonths, insuranceRate, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
@@ -131,6 +131,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
     const errs: string[] = [];
     if (p.name.trim() === '') errs.push('이름: 입력 필요');
     if (p.salaryHistory.length === 0) errs.push('급여 이력: 1건 이상 필요 (없으면 모든 배정이 급여 미입력 오류)');
+    errs.push(...unreadableDates([['입사일', p.hireDate], ['퇴사일', p.resignDate]]));
     const { resignDate, hireDateEstimated, ...rest } = p;
     const resign = resignDate ? normalizeDateInput(resignDate, 'end') : '';
     const candidate: Person = {

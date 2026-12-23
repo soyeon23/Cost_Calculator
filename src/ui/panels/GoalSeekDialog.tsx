@@ -3,6 +3,7 @@
  * 입력을 바꾸면 바로 다시 계산하고, [적용]과 확인창을 거쳐야 배정에 반영한다 (자동 확정 없음).
  */
 import { useMemo, useState } from 'react';
+import { readDate } from '../../domain/dateInput';
 import type { FundType } from '../../domain/types';
 import { startDateOf, endDateOf } from '../../domain/yearMonth';
 import { goalSeek, seekParticipants, type SeekMode } from '../../engine/goalSeek';
@@ -40,7 +41,8 @@ function GoalSeekForm(props: { projectId: string; projectYear: number; target?: 
     const m = thisMonth();
     return startDateOf(m) > startDateOf(period.start) && startDateOf(m) <= endDateOf(period.end) ? m : period.start;
   };
-  const [from, setFrom] = useState(defaultFrom);
+  const [fromText, setFrom] = useState(defaultFrom);
+  const from = readDate(fromText).ok ? fromText : ''; // 없는 날짜(2027-02-30)로는 계산하지 않음
   const [fundType, setFundType] = useState<FundType>(() => (period && seekParticipants(dataset, props.projectId, props.projectYear, 'cash', period.start).length > 0 ? 'cash' : 'inKind'));
   const [target, setTarget] = useState<number | undefined>(() => props.target ?? yearAmount(fundType));
   const [mode, setMode] = useState<SeekMode>('designated');
@@ -109,7 +111,7 @@ function GoalSeekForm(props: { projectId: string; projectYear: number; target?: 
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             적용 시작일
-            <DateTextInput ariaLabel="적용 시작일" value={from} onChange={setFrom} />
+            <DateTextInput ariaLabel="적용 시작일" value={fromText} onChange={setFrom} />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             목표 금액 (연차 전체, 원)

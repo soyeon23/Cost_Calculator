@@ -9,7 +9,7 @@ describe('입력 점검', () => {
     const s = newScenario('cs1');
     expect(scenarioErrors(s)).toEqual(['가상 과제명을 입력하세요', '과제 기간(시작일~종료일)을 입력하세요']);
     expect(periodError({ start: '2027-07-01', end: '2027-06-30' })).toBe('시작일이 종료일보다 늦음');
-    expect(periodError({ start: '2027-1', end: '2027-06' })).toBe('기간은 YYYY-MM 또는 YYYY-MM-DD 형식');
+    expect(periodError({ start: '2027-1', end: '2027-06' })).toBe('과제 기간: 날짜 형식을 확인하세요(예: 2025-04-01)');
     expect(periodError({ start: '2027-01', end: '2027-06' })).toBeUndefined();
   });
 

@@ -13,6 +13,7 @@ import type {
   SalaryRecord,
   YearMonth,
 } from '../../domain/types';
+import { readDate } from '../../domain/dateInput';
 import { compareYm, endDateOf, indexToYm, isYearMonth, isYmOrDate, startDateOf, ymToIndex } from '../../domain/yearMonth';
 import { EMPTY_SUMMARY, type CostSummary } from '../../engine/aggregate';
 import { applyEstimates, estimatedRecord } from '../../engine/estimate';
@@ -60,12 +61,7 @@ export function createQuickPerson(
 /** 연구원 추가 창의 입사일·퇴사일 검사: 오류 문구 목록 (빈 목록 = 통과) */
 export function quickPersonDateErrors(hireDate: string, resignDate: string): string[] {
   const errs: string[] = [];
-  const valid = (t: string, kind: 'start' | 'end') => {
-    const n = normalizeDateInput(t, kind);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(n)) return undefined;
-    const [y, m, dd] = n.split('-').map(Number) as [number, number, number];
-    return m >= 1 && m <= 12 && dd >= 1 && dd <= new Date(Date.UTC(y, m, 0)).getUTCDate() ? n : undefined;
-  };
+  const valid = (t: string, kind: 'start' | 'end') => (readDate(t).ok ? normalizeDateInput(t, kind) : undefined);
   const h = hireDate.trim() ? valid(hireDate, 'start') : undefined;
   if (!hireDate.trim()) errs.push('입사일: 입력 필요');
   else if (!h) errs.push('입사일: YYYY-MM 또는 YYYY-MM-DD');
@@ -162,11 +158,12 @@ const lastDay = (ym: YearMonth) => {
 };
 
 /**
- * 입사·퇴사일 입력: YYYY-MM-DD 그대로, YYYY-MM이면 입사 = 1일, 퇴사 = 말일.
+ * 입사·퇴사일 입력: 날짜면 YYYY-MM-DD로, 연월이면 입사 = 1일, 퇴사 = 말일 (받는 형식은 domain/dateInput.ts).
  * 형식이 맞지 않으면 입력값을 그대로 돌려 스키마 검증이 오류로 보고하게 한다.
  */
 export function normalizeDateInput(text: string, kind: 'start' | 'end'): string {
-  const t = text.trim();
+  const r = readDate(text);
+  const t = r.ok ? r.value : text.trim();
   if (isYearMonth(t)) return `${t}-${kind === 'start' ? '01' : String(lastDay(t)).padStart(2, '0')}`;
   return t;
 }

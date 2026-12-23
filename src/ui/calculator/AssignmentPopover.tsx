@@ -10,7 +10,8 @@ import type { Assignment, CompanySettings, FundSource, Issue, Person, Project, R
 import { assignmentSchema } from '../../domain/schema';
 import { FUND_SOURCE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE, selectableFundSources, suggestFundSource } from '../../engine/suggest';
 import { useApp } from '../../store';
-import { ErrorList, useDismiss, YmInput } from '../components/inputs';
+import { DATE_HINT, readDate } from '../../domain/dateInput';
+import { ErrorList, unreadableDates, useDismiss, YmInput } from '../components/inputs';
 import { btn, cx, inputCls, LEVEL_TEXT, newId } from '../util';
 import { zodMessages } from '../zodMessages';
 import { draftAssignment, parseRate, quickEnds, quickStarts, type QuickPick } from './model';
@@ -53,6 +54,7 @@ export function AssignmentPopover(props: {
   const doSplit = () => {
     if (!splitting) return;
     const r = rows[splitting.index]!;
+    if (!readDate(splitting.at).ok) return setSplitting({ ...splitting, error: DATE_HINT });
     if (!canSplitAt(r, splitting.at)) return setSplitting({ ...splitting, error: `${fullRange(r)} 안의 날(시작 다음 달·날부터 끝까지)을 YYYY-MM 또는 YYYY-MM-DD로` });
     const parts = splitAt(r, splitting.at, newId('asg'))!;
     setRows([...rows.slice(0, splitting.index), ...parts, ...rows.slice(splitting.index + 1)]);
@@ -72,7 +74,9 @@ export function AssignmentPopover(props: {
       if (rate === null || rate === undefined) errs.push(`${n}참여율: 0~100, 소수 둘째 자리까지`);
       if (!r.start) errs.push(`${n}참여 시작월을 정하세요`);
       if (!r.end) errs.push(`${n}참여 종료월을 정하세요`);
-      if (typeof rate !== 'number' || !r.start || !r.end) return;
+      const bad = unreadableDates([['참여 시작월', r.start], ['참여 종료월', r.end]]);
+      errs.push(...bad.map((m) => `${n}${m}`));
+      if (typeof rate !== 'number' || !r.start || !r.end || bad.length > 0) return;
       const res = assignmentSchema.safeParse({ ...r, rate });
       if (res.success) parsed.push(res.data);
       else errs.push(...zodMessages(res.error, FIELD_LABELS).map((m) => `${n}${m}`));

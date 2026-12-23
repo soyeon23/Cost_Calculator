@@ -116,7 +116,9 @@ describe('입력 해석', () => {
     expect(normalizeDateInput('2028-02', 'end')).toBe('2028-02-29');
     expect(normalizeDateInput('2027-02', 'end')).toBe('2027-02-28');
     expect(normalizeDateInput('2026-06-15', 'start')).toBe('2026-06-15');
-    expect(normalizeDateInput('2026/06', 'start')).toBe('2026/06');
+    expect(normalizeDateInput('2026/06', 'start')).toBe('2026-06-01');
+    expect(normalizeDateInput('20260615', 'end')).toBe('2026-06-15');
+    expect(normalizeDateInput('2026-02-30', 'end')).toBe('2026-02-30'); // 읽을 수 없으면 쓴 그대로 (저장 때 오류)
   });
 });
 

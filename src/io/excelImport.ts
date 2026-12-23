@@ -16,6 +16,7 @@ import type {
   Project,
   SalaryRecord,
 } from '../domain/types';
+import { readDate, readMonth, type ReadDate } from '../domain/dateInput';
 import { endDateOf, startDateOf } from '../domain/yearMonth';
 import { applyEstimates } from '../engine/estimate';
 import { DEFAULT_PRESET } from '../rules';
@@ -93,12 +94,16 @@ const text = (c: Cell) => (c === undefined || c.v === undefined || c.v === null 
 function parseYm(X: XLSXModule, c: Cell): Parsed<string> {
   const dt = excelDate(X, c);
   if (dt) return { ok: true, value: `${dt.y}-${pad2(dt.m)}` };
+  return fromText(readMonth, c, '연월 형식이 아님', 'YYYY-MM으로 입력');
+}
+
+/** 글자·숫자 칸은 화면 입력칸과 같은 규칙으로 읽는다 (domain/dateInput.ts) */
+function fromText(read: (t: string) => ReadDate, c: Cell, badFormat: string, howTo: string): Parsed<string> {
   const s = text(c);
-  const m = /^(\d{4})[-./](\d{1,2})\.?$/.exec(s) ?? /^(\d{4})(\d{2})$/.exec(s);
-  if (!m) return { ok: false, reason: `연월 형식이 아님 ('${s}', YYYY-MM으로 입력)` };
-  const mm = Number(m[2]);
-  if (mm < 1 || mm > 12) return { ok: false, reason: `없는 달 ('${s}')` };
-  return { ok: true, value: `${m[1]}-${pad2(mm)}` };
+  const r = read(s);
+  if (r.ok) return r;
+  const reason = { month: `없는 달 ('${s}')`, day: `없는 날짜 ('${s}')`, format: `${badFormat} ('${s}', ${howTo})` }[r.reason];
+  return { ok: false, reason };
 }
 
 /**
@@ -108,33 +113,17 @@ function parseYm(X: XLSXModule, c: Cell): Parsed<string> {
 function parsePeriod(X: XLSXModule, c: Cell): Parsed<string> {
   const dt = excelDate(X, c);
   if (dt) return { ok: true, value: dt.d === 1 ? `${dt.y}-${pad2(dt.m)}` : `${dt.y}-${pad2(dt.m)}-${pad2(dt.d)}` };
-  const s = text(c);
-  const full = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})\.?$/.exec(s);
-  if (full) {
-    const [y, m, d] = [Number(full[1]), Number(full[2]), Number(full[3])];
-    if (m < 1 || m > 12 || d < 1 || d > daysIn(y, m)) return { ok: false, reason: `없는 날짜 ('${s}')` };
-    return { ok: true, value: `${y}-${pad2(m)}-${pad2(d)}` };
-  }
-  const ym = parseYm(X, c);
-  if (ym.ok || !ym.reason.startsWith('연월 형식이 아님')) return ym; // '없는 달' 등은 그대로
-  return { ok: false, reason: `기간 형식이 아님 ('${s}', YYYY-MM 또는 YYYY-MM-DD로 입력)` };
+  return fromText(readDate, c, '기간 형식이 아님', 'YYYY-MM 또는 YYYY-MM-DD로 입력');
 }
 
 /** 입사일(월만 → 1일) · 퇴사일(월만 → 말일) */
 function parseDay(X: XLSXModule, c: Cell, monthOnly: 'first' | 'last'): Parsed<string> {
   const dt = excelDate(X, c);
   if (dt) return { ok: true, value: `${dt.y}-${pad2(dt.m)}-${pad2(dt.d)}` };
-  const s = text(c);
-  const full = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})\.?$/.exec(s);
-  if (full) {
-    const [y, m, d] = [Number(full[1]), Number(full[2]), Number(full[3])];
-    if (m < 1 || m > 12 || d < 1 || d > daysIn(y, m)) return { ok: false, reason: `없는 날짜 ('${s}')` };
-    return { ok: true, value: `${y}-${pad2(m)}-${pad2(d)}` };
-  }
-  const ym = parseYm(X, c);
-  if (!ym.ok) return { ok: false, reason: `날짜 형식이 아님 ('${s}', YYYY-MM-DD 또는 YYYY-MM으로 입력)` };
-  const [y, m] = ym.value!.split('-').map(Number) as [number, number];
-  return { ok: true, value: `${ym.value}-${monthOnly === 'first' ? '01' : pad2(daysIn(y, m))}` };
+  const r = fromText(readDate, c, '날짜 형식이 아님', 'YYYY-MM-DD 또는 YYYY-MM으로 입력');
+  if (!r.ok || r.value === undefined || r.value.length > 7) return r;
+  const [y, m] = r.value.split('-').map(Number) as [number, number];
+  return { ok: true, value: `${r.value}-${monthOnly === 'first' ? '01' : pad2(daysIn(y, m))}` };
 }
 
 function parseNumber(c: Cell): number | undefined {

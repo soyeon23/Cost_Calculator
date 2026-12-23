@@ -18,6 +18,54 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 날짜 칸에 쓰고 칸을 벗어남 (그때 형식을 바꾸고 연차를 나눔) */
+const fill = (label: string, value: string) => {
+  const el = screen.getByLabelText(label);
+  fireEvent.focus(el);
+  fireEvent.change(el, { target: { value } });
+  fireEvent.blur(el);
+};
+const valueOf = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+
+describe('날짜 입력 형식 (fix-batch-3)', () => {
+  it('숫자만 넣어도 칸을 벗어나면 YYYY-MM-DD로 바뀌고 연차가 나뉨, 쓰는 중에는 나누지 않음', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fill('협약 시작', '20260101');
+    expect(valueOf('협약 시작')).toBe('2026-01-01');
+    const end = screen.getByLabelText('협약 종료');
+    fireEvent.focus(end);
+    fireEvent.change(end, { target: { value: '20271231' } });
+    expect(screen.queryByLabelText('1차년도 시작월')).toBeNull();
+    expect(screen.queryByText('날짜 형식을 확인하세요(예: 2025-04-01)')).toBeNull();
+    fireEvent.keyDown(end, { key: 'Enter' }); // Enter로도 정해짐
+    expect(valueOf('협약 종료')).toBe('2027-12-31');
+    expect([1, 2].map((y) => [valueOf(`${y}차년도 시작월`), valueOf(`${y}차년도 종료월`)])).toEqual([['2026-01', '2026-12'], ['2027-01', '2027-12']]);
+  });
+
+  it.each(['2025-02-30', '내년 3월', '250401'])("읽을 수 없는 값 '%s': 칸 아래 안내, 연차를 나누지 않고 저장도 막음", (bad) => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 날짜 과제' } });
+    fill('협약 시작', bad);
+    fill('협약 종료', '2027-12');
+    expect(screen.getByText('날짜 형식을 확인하세요(예: 2025-04-01)')).toBeTruthy();
+    expect(screen.queryByLabelText('1차년도 시작월')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.getByText('협약 시작: 날짜 형식을 확인하세요(예: 2025-04-01)')).toBeTruthy();
+    expect(appStore.getState().dataset.projects).toHaveLength(1);
+  });
+
+  it('연차를 고친 뒤 협약 기간 칸을 그냥 지나가면 다시 나누지 않음', () => {
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    fill('협약 시작', '2026-01');
+    fill('협약 종료', '2026-12');
+    fill('1차년도 종료월', '20261130');
+    expect(valueOf('1차년도 종료월')).toBe('2026-11-30');
+    fireEvent.focus(screen.getByLabelText('협약 종료'));
+    fireEvent.blur(screen.getByLabelText('협약 종료'));
+    expect(valueOf('1차년도 종료월')).toBe('2026-11-30');
+  });
+});
+
 describe('월 중 계산 방식', () => {
   it('이전 과제(값 없음)는 한 달로 표시, 건드리지 않고 저장하면 값 없음 그대로', () => {
     render(<ProjectPanel projectId="old" />);
@@ -40,8 +88,8 @@ describe('월 중 계산 방식', () => {
     fireEvent.change(screen.getByLabelText('월 중 계산 방식'), { target: { value: 'half' } });
     expect(screen.getByTestId('partial-note').textContent).toContain('고시 기준이 아닌 기관 관행 — 전문기관 지침 확인');
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 새 과제' } });
-    fireEvent.change(screen.getByLabelText('협약 시작'), { target: { value: '2026-07-16' } });
-    fireEvent.change(screen.getByLabelText('협약 종료'), { target: { value: '2026-12-31' } });
+    fill('협약 시작', '2026-07-16');
+    fill('협약 종료', '2026-12-31');
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const saved = appStore.getState().dataset.projects.find((p) => p.name === '가상 새 과제')!;
     expect(saved).toMatchObject({ partialMonth: 'half', roundingOverride: { unit: 1000, position: 'row' }, periods: [{ year: 1, start: '2026-07-16', end: '2026-12' }] });
@@ -107,8 +155,8 @@ describe('과제 추가: 필수 항목 먼저, 협약 기간 자동 분할, 추�
     expect(adv.querySelector('summary')!.textContent).toContain('기본값과 다른 항목 2개');
     expect(adv.querySelector('summary')!.textContent).toContain('반올림: 천 원 · 구간 행별');
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 다년 과제' } });
-    fireEvent.change(screen.getByLabelText('협약 시작'), { target: { value: '2026-04' } });
-    fireEvent.change(screen.getByLabelText('협약 종료'), { target: { value: '2028-12' } });
+    fill('협약 시작', '2026-04');
+    fill('협약 종료', '2028-12');
     expect([1, 2, 3].map((y) => [(screen.getByLabelText(`${y}차년도 시작월`) as HTMLInputElement).value, (screen.getByLabelText(`${y}차년도 종료월`) as HTMLInputElement).value])).toEqual([
       ['2026-04', '2027-03'],
       ['2027-04', '2028-03'],
@@ -190,8 +238,8 @@ describe('사업명·단계 (D41, 별지 제3호서식용)', () => {
   const twoYears = () => {
     render(<ProjectPanel projectId={NEW_PROJECT} />);
     fireEvent.change(screen.getAllByRole('textbox').find((e) => e.getAttribute('aria-label') === null)!, { target: { value: '가상 단계 과제' } });
-    fireEvent.change(screen.getByLabelText('협약 시작'), { target: { value: '2026-04' } });
-    fireEvent.change(screen.getByLabelText('협약 종료'), { target: { value: '2028-03' } });
+    fill('협약 시작', '2026-04');
+    fill('협약 종료', '2028-03');
   };
 
   it('사업명과 단계를 저장, 제목 이름표에 표시', () => {

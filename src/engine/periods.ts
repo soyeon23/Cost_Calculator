@@ -5,6 +5,7 @@
  * 경계가 1일·말일이면 YYYY-MM으로, 아니면 YYYY-MM-DD로 쓴다(월만 쓴 과제는 지금과 같은 결과).
  * 과제 패널(협약 기간)과 추가 과제 여력(가상 과제 기간, D44)이 함께 쓴다.
  */
+import { readDate } from '../domain/dateInput';
 import type { ProjectPeriod } from '../domain/types';
 import { endDateOf, isYmOrDate, startDateOf } from '../domain/yearMonth';
 
@@ -37,7 +38,7 @@ const asEnd = (date: string) => {
 
 /** 협약 기간을 연차로. 잘못된 입력·시작 > 종료면 null. 연차는 최대 20개 */
 export function splitAgreement(start: string, end: string): ProjectPeriod[] | null {
-  if (!isYmOrDate(start) || !isYmOrDate(end)) return null;
+  if (!isYmOrDate(start) || !isYmOrDate(end) || !readDate(start).ok || !readDate(end).ok) return null; // 없는 날짜(2025-02-30)도 나누지 않음
   const s = startDateOf(start);
   const e = endDateOf(end);
   if (s > e) return null;

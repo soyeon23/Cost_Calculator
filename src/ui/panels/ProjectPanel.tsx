@@ -11,7 +11,7 @@ import { AgreementSection } from './AgreementSection';
 import { allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { appStore, useApp } from '../../store';
-import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
 import { addMonths, isDefaultAssignment, normalizeDateInput, projectSpan, thisMonth } from '../calculator/model';
 import { navStore } from '../nav';
 import { btn, cx, fmtNum, getReport, inputCls, newId } from '../util';
@@ -99,8 +99,11 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   );
   const span0 = projectSpan(props.initial);
   const [agree, setAgree] = useState({ start: span0?.start ?? '', end: span0?.end ?? '' });
+  const [applied, setApplied] = useState(agree); // 연차를 나눈 협약 기간 (그대로 칸을 벗어나면 다시 나누지 않음)
   const setAgreement = (next: { start: string; end: string }) => {
     setAgree(next);
+    if (next.start === applied.start && next.end === applied.end) return;
+    setApplied(next);
     const split = splitAgreement(next.start, next.end);
     if (split) setRows(split.map((x) => ({ ...x, cap: rows.find((r) => r.year === x.year)?.cap })));
   };
@@ -118,6 +121,17 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const save = () => {
     const errs: string[] = [];
     if (p.name.trim() === '') errs.push('과제명: 입력 필요');
+    errs.push(
+      ...unreadableDates([
+        ['협약 시작', agree.start],
+        ['협약 종료', agree.end],
+        ...rows.flatMap((r) => [[`${r.year}차년도 시작월`, r.start], [`${r.year}차년도 종료월`, r.end]] as const),
+        ['공고일', p.announceDate],
+        ['신규채용 인정 시작', p.newHireFrom],
+        ['신규채용 인정 끝', p.newHireUntilMode === 'custom' ? p.newHireUntil : undefined],
+      ]),
+    );
+    if (errs.length > 0) return setErrors(errs); // 읽을 수 없는 날짜는 아래 점검(기간 비교)에 넣지 않음
     errs.push(...periodErrors(rows));
     let cashRatioMin: number | undefined;
     if (cashRatioText.trim() !== '') {
@@ -220,9 +234,9 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           </Field>
           <Field label="협약 기간" className="col-span-2" hint="YYYY-MM 또는 YYYY-MM-DD · 넣으면 12개월 단위로 연차를 나눠요 (아래에서 고칠 수 있음)">
             <span className="flex items-center gap-1.5">
-              <YmInput allowDate ariaLabel="협약 시작" value={agree.start} onChange={(v) => setAgreement({ ...agree, start: v })} />
+              <YmInput allowDate ariaLabel="협약 시작" value={agree.start} onChange={(v) => setAgree({ ...agree, start: v })} onCommit={(v) => setAgreement({ ...agree, start: v })} />
               <span className="text-slate-500">~</span>
-              <YmInput allowDate ariaLabel="협약 종료" value={agree.end} onChange={(v) => setAgreement({ ...agree, end: v })} />
+              <YmInput allowDate ariaLabel="협약 종료" value={agree.end} onChange={(v) => setAgree({ ...agree, end: v })} onCommit={(v) => setAgreement({ ...agree, end: v })} />
             </span>
           </Field>
         </div>

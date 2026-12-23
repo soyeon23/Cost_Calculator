@@ -52,6 +52,36 @@ describe('휴직 유형별 입력', () => {
   });
 });
 
+describe('날짜 입력 형식 (fix-batch-3)', () => {
+  const fill = (label: string, value: string) => {
+    const el = screen.getByLabelText(label);
+    fireEvent.change(el, { target: { value } });
+    fireEvent.blur(el);
+    return (el as HTMLInputElement).value;
+  };
+  it('입사·퇴사일은 날짜로, 휴직·급여 시작월은 날짜를 써도 연월로', () => {
+    render(<PersonPanel personId="p" />);
+    expect(fill('입사일', '2020.3.2')).toBe('2020-03-02');
+    expect(fill('퇴사일', '2026/12/15')).toBe('2026-12-15');
+    expect(fill('휴직 시작월', '20260516')).toBe('2026-05');
+    expect(fill('휴직 종료월', '202606')).toBe('2026-06');
+    expect(fill('적용 시작월', '202601')).toBe('2026-01');
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(appStore.getState().dataset.persons[0]).toMatchObject({ hireDate: '2020-03-02', resignDate: '2026-12-15', leaves: [{ start: '2026-05', end: '2026-06' }] });
+  });
+  it('없는 날짜는 안내하고 저장하지 않음', () => {
+    const before = appStore.getState().dataset;
+    render(<PersonPanel personId="p" />);
+    expect(fill('퇴사일', '20270229')).toBe('20270229');
+    expect(screen.getByText('날짜 형식을 확인하세요(예: 2025-04-01)')).toBeTruthy();
+    expect(fill('휴직 시작월', '2026-13')).toBe('2026-13');
+    expect(screen.getByText('날짜 형식을 확인하세요(예: 2025-04)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(screen.getByText('퇴사일: 날짜 형식을 확인하세요(예: 2025-04-01)')).toBeTruthy();
+    expect(appStore.getState().dataset).toBe(before);
+  });
+});
+
 describe('급여 입력 안내 (C13)', () => {
   it("'상여' 칸에 연구수당·연구개발능률성과급 제외 안내", () => {
     appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryByYear: { 2026: salary(40_000_000) } })] }));

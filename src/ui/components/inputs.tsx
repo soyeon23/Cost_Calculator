@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { isYearMonth, isYmOrDate } from '../../domain/yearMonth';
+import { DATE_HINT, MONTH_HINT, readDate, readMonth } from '../../domain/dateInput';
 import { cx, fmtNum, inputCls } from '../util';
 
 export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: string; className?: string }) {
@@ -74,44 +74,68 @@ export function OptionalMoneyInput(props: {
   );
 }
 
-/** YYYY-MM 텍스트 입력 (브라우저 달력 없음). 형식이 틀리면 빨간 테두리 */
-export function YmInput(props: { value: string; onChange: (v: string) => void; ariaLabel?: string; className?: string; allowDate?: boolean }) {
-  // allowDate: 과제·배정 기간은 YYYY-MM 또는 YYYY-MM-DD (D37)
-  const bad = props.value !== '' && !(props.allowDate ? isYmOrDate(props.value) : isYearMonth(props.value));
+interface DateFieldProps {
+  value: string;
+  onChange: (v: string) => void;
+  /** 칸을 벗어나거나 Enter를 눌러 값이 정해졌을 때 (읽을 수 있으면 바꾼 값, 아니면 쓴 그대로) */
+  onCommit?: (v: string) => void;
+  ariaLabel?: string;
+  className?: string;
+  placeholder?: string;
+}
+
+/**
+ * 날짜·연월 텍스트 입력 (브라우저 달력 없음). 20250401 · 2025.04.01 등도 받아서(domain/dateInput.ts)
+ * 칸을 벗어나거나 Enter를 누르면 YYYY-MM-DD(또는 YYYY-MM)로 바꾼다. 읽을 수 없으면 칸 아래에 안내.
+ */
+function DateField(props: DateFieldProps & { monthOnly: boolean; width: string }) {
+  const [focused, setFocused] = useState(false);
+  const r = props.value === '' ? undefined : (props.monthOnly ? readMonth : readDate)(props.value);
+  const bad = !focused && r !== undefined && !r.ok; // 쓰는 중에는 알리지 않음
+  const commit = () => {
+    const next = r?.ok ? r.value : props.value;
+    if (next !== props.value) props.onChange(next);
+    props.onCommit?.(next);
+  };
   return (
-    <input
-      aria-label={props.ariaLabel}
-      placeholder={props.allowDate ? 'YYYY-MM(-DD)' : 'YYYY-MM'}
-      maxLength={props.allowDate ? 10 : 7}
-      inputMode="numeric"
-      title={bad ? (props.allowDate ? 'YYYY-MM 또는 YYYY-MM-DD 형식 (예: 2027-03, 2027-03-16)' : 'YYYY-MM 형식 (예: 2027-03)') : undefined}
-      className={cx(inputCls, props.allowDate ? 'w-28' : 'w-20', 'tabular-nums', bad && 'border-red-500', props.className)}
-      value={props.value}
-      onChange={(e) => props.onChange(e.target.value.trim())}
-    />
+    <span className={cx('inline-flex flex-col', props.className)}>
+      <input
+        aria-label={props.ariaLabel}
+        aria-invalid={bad || undefined}
+        placeholder={props.placeholder ?? (props.monthOnly ? 'YYYY-MM' : 'YYYY-MM(-DD)')}
+        maxLength={14}
+        className={cx(inputCls, props.className ? 'w-full' : props.width, 'tabular-nums', bad && 'border-red-500')}
+        value={props.value}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          commit();
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+        onChange={(e) => props.onChange(e.target.value.trim())}
+      />
+      {bad && (
+        <span role="alert" className="max-w-40 text-xs text-red-700">
+          {props.monthOnly ? MONTH_HINT : DATE_HINT}
+        </span>
+      )}
+    </span>
   );
 }
 
+/** 연월 입력. allowDate면 과제·배정 기간처럼 YYYY-MM 또는 YYYY-MM-DD (D37) */
+export function YmInput({ allowDate, ...props }: DateFieldProps & { allowDate?: boolean }) {
+  return <DateField {...props} monthOnly={!allowDate} width={allowDate ? 'w-28' : 'w-20'} />;
+}
+
 /** 입사·퇴사일 텍스트 입력: YYYY-MM 또는 YYYY-MM-DD */
-export function DateTextInput(props: {
-  value: string;
-  onChange: (v: string) => void;
-  ariaLabel?: string;
-  placeholder?: string;
-  className?: string;
-}) {
-  const bad = props.value !== '' && !/^\d{4}-\d{2}(-\d{2})?$/.test(props.value);
-  return (
-    <input
-      aria-label={props.ariaLabel}
-      placeholder={props.placeholder ?? 'YYYY-MM(-DD)'}
-      maxLength={10}
-      title="YYYY-MM 또는 YYYY-MM-DD"
-      className={cx(inputCls, 'w-28 tabular-nums', bad && 'border-red-500', props.className)}
-      value={props.value}
-      onChange={(e) => props.onChange(e.target.value.trim())}
-    />
-  );
+export function DateTextInput(props: DateFieldProps) {
+  return <DateField {...props} monthOnly={false} width="w-28" />;
+}
+
+/** 저장 전 점검: 빈칸이 아닌데 읽을 수 없거나 없는 날짜인 항목의 오류 문구 (저장을 막음) */
+export function unreadableDates(fields: readonly (readonly [label: string, value: string | undefined])[]): string[] {
+  return fields.filter(([, v]) => v !== undefined && v !== '' && !readDate(v).ok).map(([label]) => `${label}: ${DATE_HINT}`);
 }
 
 /** 표시 전용 금액. 기본 ●●●, 누르면 표시/숨김 전환 */

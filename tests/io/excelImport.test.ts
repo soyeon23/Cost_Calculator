@@ -316,6 +316,19 @@ describe('기간: 일 단위(YYYY-MM-DD)와 월 중 계산 방식 (D37)', () => 
     expect(r.dataset.assignments[0]).toMatchObject({ start: '2026-04-16', end: '2027-12-31' });
     expect(r.dataset.assignments[1]).toMatchObject({ start: '2026-07-06', end: '2027-03' });
   });
+  it('화면 입력칸과 같은 형식을 받음: 숫자만(글자·숫자 칸), 점·빗금, 월만 받는 칸의 날짜 (fix-batch-3)', () => {
+    const rows = base();
+    rows['인력']![0]![2] = 20200302;
+    rows['배정']![0] = ['가상하나', 'RS-0000-00000101', 10, '20260416', '2027.12.31', null, '현물'];
+    rows['배정']![1] = ['가상하나', 'RS-0000-00000102', 10, 202607, '2026/12', null, '현물'];
+    rows['휴직']![0]![1] = '20260816';
+    rows['휴직']![0]![2] = '2026-09-10';
+    const r = run(rows);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.dataset.persons[0]!.hireDate).toBe('2020-03-02');
+    expect(r.dataset.assignments.slice(0, 2).map((a) => [a.start, a.end])).toEqual([['2026-04-16', '2027-12-31'], ['2026-07', '2026-12']]);
+    expect(r.dataset.persons.flatMap((p) => p.leaves)[0]).toMatchObject({ start: '2026-08', end: '2026-09' });
+  });
   it('같은 달 안에서 종료일이 시작일보다 앞서면 오류, 없는 날짜도 오류', () => {
     const rows = base();
     rows['배정']![0] = ['가상하나', 'RS-0000-00000101', 10, '2026-05-20', '2026-05-10', null, '현물'];

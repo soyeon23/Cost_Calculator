@@ -1,6 +1,7 @@
 /**
  * 추가 과제 여력 화면용 순수 함수 (fix-batch-2, D44). 계산은 engine/capacity*.ts가 하고, 여기서는 입력 점검·이름표·표시만.
  */
+import { DATE_HINT, readDate } from '../../domain/dateInput';
 import type { CapacityScenario, Person } from '../../domain/types';
 import { isYmOrDate, startDateOf, endDateOf, DATE_RE } from '../../domain/yearMonth';
 import { CAPACITY_REASON_LABEL, scenarioProject, type CapacityReason } from '../../engine/capacity';
@@ -16,7 +17,7 @@ export function newScenario(id: string): CapacityScenario {
 /** 계산할 수 있는 기간인지 */
 export function periodError(s: Pick<CapacityScenario, 'start' | 'end'>): string | undefined {
   if (s.start === '' || s.end === '') return '과제 기간(시작일~종료일)을 입력하세요';
-  if (!isYmOrDate(s.start) || !isYmOrDate(s.end)) return '기간은 YYYY-MM 또는 YYYY-MM-DD 형식';
+  if (![s.start, s.end].every((v) => isYmOrDate(v) && readDate(v).ok)) return `과제 기간: ${DATE_HINT}`;
   if (startDateOf(s.start) > endDateOf(s.end)) return '시작일이 종료일보다 늦음';
   return undefined;
 }
@@ -27,10 +28,10 @@ export function scenarioErrors(s: CapacityScenario): string[] {
   if (s.name.trim() === '') out.push('가상 과제명을 입력하세요');
   const pe = periodError(s);
   if (pe) out.push(pe);
-  if (s.announceDate !== undefined && !DATE_RE.test(s.announceDate)) out.push('공고일은 YYYY-MM-DD 형식');
+  if (s.announceDate !== undefined && !(DATE_RE.test(s.announceDate) && readDate(s.announceDate).ok)) out.push('공고일은 YYYY-MM-DD 형식');
   if (s.newHire) {
     if (s.newHire.monthlyPay <= 0) out.push('신규 채용 가정: 월급여를 입력하세요');
-    if (!isYmOrDate(s.newHire.hireDate)) out.push('신규 채용 가정: 입사일은 YYYY-MM 또는 YYYY-MM-DD 형식');
+    if (!isYmOrDate(s.newHire.hireDate) || !readDate(s.newHire.hireDate).ok) out.push('신규 채용 가정: 입사일은 YYYY-MM 또는 YYYY-MM-DD 형식');
   }
   return out;
 }
