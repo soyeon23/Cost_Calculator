@@ -6,7 +6,7 @@ export function SidePanel(props: { title: ReactNode; onClose: () => void; childr
   const { onClose } = props;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target instanceof HTMLElement && e.target.closest('[data-popover]'))) onClose();
+      if (e.key === 'Escape' && !document.querySelector('[data-popover]')) onClose(); // 배정 창이 떠 있으면 그 창만 닫힘
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -17,7 +17,7 @@ export function SidePanel(props: { title: ReactNode; onClose: () => void; childr
       ref={ref}
       role="dialog"
       aria-label={typeof props.title === 'string' ? props.title : '상세 입력'}
-      className={`fixed top-16 right-0 bottom-0 z-40 flex ${props.wide ? 'w-[38rem]' : 'w-[30rem]'} max-w-full flex-col rounded-tl-2xl border-l border-sage-200 bg-white shadow-xl`}
+      className={`fixed top-16 right-0 bottom-0 z-40 flex ${props.wide ? 'w-[54rem]' : 'w-[30rem]'} max-w-full flex-col rounded-tl-2xl border-l border-sage-200 bg-white shadow-xl`}
     >
       <header className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
         <h2 className="font-semibold">{props.title}</h2>

@@ -122,5 +122,5 @@ function cellTarget(i: Issue, personOfAssignment: (id: string) => string | undef
 
 /** 강조 대상 요소를 화면 안으로 스크롤 (렌더 후 실행) */
 export function scrollToElement(id: string) {
-  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }));
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }));
 }

@@ -10,13 +10,14 @@ import { readDate } from '../../domain/dateInput';
 import { nextPeriod, planResplit, resplitMessage, samePeriod, samePeriods, splitAgreement } from '../../engine/periods';
 import { yearRatesLost } from '../../engine/yearRates';
 import { AgreementSection } from './AgreementSection';
+import { ParticipantsSection } from './ParticipantsSection';
 import { compareLaborCost } from '../../engine/laborCost';
 import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../cards/projectTable';
 import { TagList } from '../components/Tag';
 import { appStore, useApp } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
 import { isDefaultAssignment, normalizeDateInput, projectSpan } from '../calculator/model';
-import { navStore } from '../nav';
+import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, getReport, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
 import { Section, SidePanel } from './SidePanel';
@@ -250,7 +251,11 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         }
       }
     }
-    props.onClose();
+    // 새 과제는 패널을 닫지 않고 참여 인원으로 이어 감 (D54)
+    if (props.isNew) {
+      navStore.getState().openPanel({ kind: 'project', id: saved.id });
+      scrollToElement('project-people');
+    } else props.onClose();
   };
 
   const remove = () => {
@@ -414,6 +419,15 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           <li>기간을 바꾸면 기본값 배정(과제 전체 기간)도 새 기간을 따라감 · 기간을 직접 정한 배정은 그대로</li>
         </ul>
       </Section>
+
+      {props.isNew ? (
+        <p className="text-[13px] text-slate-600">과제를 추가하면 바로 이 자리에서 조직 인원을 불러와 연차별 참여율을 넣을 수 있음</p>
+      ) : (
+        <>
+          <ParticipantsSection project={props.initial} />
+          {!samePeriods(rows, props.initial.periods) && <p className="text-[13px] text-orange-800">연차 기간을 저장하면 참여율 칸과 자동 참여 기간도 바뀜</p>}
+        </>
+      )}
 
       {!props.isNew && (
         <Section title="연차별 계상액 · 연구수당 한도">

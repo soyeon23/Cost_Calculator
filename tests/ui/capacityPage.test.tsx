@@ -41,7 +41,7 @@ describe('추가 과제 여력 화면', () => {
     act(() => navStore.getState().setTab('calc'));
     render(<App />);
     const tabs = within(screen.getByRole('navigation', { name: '화면' })).getAllByRole('button').map((b) => b.textContent);
-    expect(tabs).toEqual(['계산기', '조직 인원', '상세 결과','추가 과제 여력', '설정']);
+    expect(tabs).toEqual(['계산기', '조직 인원', '상세 결과', '추가 과제 여력', '설정']);
     fireEvent.click(screen.getByRole('button', { name: '추가 과제 여력' }));
     expect(navStore.getState().tab).toBe('capacity');
   });
