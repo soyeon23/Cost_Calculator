@@ -51,7 +51,7 @@ interface NavState {
   issueLevel?: IssueLevel;
   panel?: Panel;
   highlight?: Highlight & { seq: number };
-  /** 상단 '연구원 추가' 창 */
+  /** 상단 '사람 추가' 창 */
   addPersonOpen: boolean;
   setAddPerson(open: boolean): void;
   /** 목표 금액 역산 도우미 창 (B2) */

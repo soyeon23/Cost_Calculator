@@ -16,7 +16,7 @@ import { fmtRange } from '../cards/model';
 import { isUnassigned } from '../cards/model';
 import { RemainingAmount, RemainingRate } from '../cards/PersonRow';
 import { StartGuide } from '../cards/StartGuide';
-import { HintTag } from '../components/HintTag';
+import { HintTag, HintText } from '../components/HintTag';
 import { SampleBanner } from '../components/SampleBanner';
 import { GUESS_NOTE, HIDE_NOTE, RevealAllButton } from '../components/Secret';
 import { navStore, useNav } from '../nav';
@@ -159,7 +159,14 @@ export function RateSheetPage() {
           <thead>
             <tr>
               {columns.map((c) => (
-                <HeadCell key={c.key} col={c} />
+                <HeadCell
+                  key={c.key}
+                  col={c}
+                  {...(c.kind === 'rate' && {
+                    code: d.projects.find((x) => x.id === c.projectId)?.code,
+                    period: c.crosses || columns.filter((x) => x.kind === 'rate' && x.projectId === c.projectId).length > 1,
+                  })}
+                />
               ))}
               {scope && (
                 <>
@@ -300,7 +307,8 @@ export function RateSheetPage() {
   );
 }
 
-function HeadCell({ col }: { col: SheetCol }) {
+/** 과제 열 제목: 과제명 최대 두 줄, 그 아래 연차(해를 걸치거나 같은 과제의 연차 열이 여럿이면 기간까지 한 줄). 전체 이름은 마우스·포커스로 (D64) */
+function HeadCell({ col, code, period }: { col: SheetCol; code?: string; period?: boolean }) {
   if (col.kind !== 'rate')
     return (
       <th scope="col" className={cx(TH, col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'name' && cx(FIRST, 'z-20'))}>
@@ -308,11 +316,18 @@ function HeadCell({ col }: { col: SheetCol }) {
       </th>
     );
   const i = col.label.lastIndexOf(' ');
+  const name = col.label.slice(0, i);
+  const year = col.label.slice(i + 1);
+  const hint = [name, ...(code ? [`과제번호 ${code}`] : []), `${year} ${fullRange(col)}`, ...(col.crosses ? ['연차가 해를 걸쳐 다른 해에도 같은 칸이 보임 · 고치면 함께 바뀜'] : [])].join('\n');
   return (
-    <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom')} title={`${col.label} · ${fullRange(col)}${col.crosses ? '\n연차가 해를 걸쳐 다른 해에도 같은 칸이 보임 · 고치면 함께 바뀜' : ''}`}>
-      <span className="ml-auto block max-w-36 truncate">{col.label.slice(0, i)}</span>
-      <span className="block font-semibold text-slate-800">{col.label.slice(i + 1)}</span>
-      {col.crosses && <span className="block text-xs whitespace-nowrap">{fullRange(col)}</span>}
+    <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom')}>
+      <HintText hint={hint} className="ml-auto block max-w-38 text-right">
+        <span className="line-clamp-2 wrap-anywhere break-keep">{name}</span>
+        <span className="block whitespace-nowrap">
+          <span className="font-semibold text-slate-800">{year}</span>
+          {period && <span className="text-xs"> {fullRange(col)}</span>}
+        </span>
+      </HintText>
     </th>
   );
 }

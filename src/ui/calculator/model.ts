@@ -38,7 +38,7 @@ export const hireYmOf = (p: Pick<Person, 'hireDate'>): YearMonth | undefined => 
   return ym && isYearMonth(ym) ? ym : undefined;
 };
 
-/** 연구원 추가 창·인원·참여율 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
+/** 사람 추가 창·인원·참여율 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
 export function createQuickPerson(
   id: string,
   input: { name: string; position?: string; annual?: number; hireDate?: string; resignDate?: string },
@@ -57,7 +57,7 @@ export function createQuickPerson(
   };
 }
 
-/** 연구원 추가 창의 입사일·퇴사일 검사: 오류 문구 목록 (빈 목록 = 통과) */
+/** 사람 추가 창의 입사일·퇴사일 검사: 오류 문구 목록 (빈 목록 = 통과) */
 export function quickPersonDateErrors(hireDate: string, resignDate: string): string[] {
   const errs: string[] = [];
   const valid = (t: string, kind: 'start' | 'end') => (readDate(t).ok ? normalizeDateInput(t, kind) : undefined);

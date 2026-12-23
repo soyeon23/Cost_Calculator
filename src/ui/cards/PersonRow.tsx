@@ -9,14 +9,14 @@ import { useApp } from '../../store';
 import { issueTitle, parseRate, thisMonth, type GridRow } from '../calculator/model';
 import { cutsForRanges, overlapsRanges } from '../calculator/split';
 import { assignmentTags, personTags } from '../calculator/tags';
-import { HintTag } from '../components/HintTag';
+import { HintTag, HintText } from '../components/HintTag';
 import { MASK, Secret } from '../components/Secret';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore, type AssignRequest } from '../nav';
 import { rateLabel } from '../sheet/model';
 import { cx, fmtNum } from '../util';
 import { UNDECIDED_RATE_TAG, type Employment } from './employment';
-import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, isUnassigned, limitHint, unitPriceText, type PersonStatus, type RateSummary } from './model';
+import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, isUnassigned, limitHint, remainingText, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(130px,180px)_minmax(110px,1fr)_56px_136px_144px_minmax(180px,270px)] items-center gap-x-4';
@@ -112,7 +112,7 @@ export function PersonRow(props: {
   );
 }
 
-/** 잔여 참여율 + 추가 가능 금액 (A6). 달마다 다르면 가장 빠듯한 달의 잔여율, 금액은 월별 합 */
+/** 잔여 참여율 + 추가 가능 금액 (A6). 달마다 다르면 범위와 바뀌는 시점, 금액은 월별 합 */
 const RemainingCell = ({ name, value: v, muted }: { name: string; value: Remaining | undefined; muted: boolean }) =>
   !v || v.months === 0 ? (
     <NoMonths />
@@ -139,20 +139,28 @@ export const LimitTag = ({ value: v }: { value: Remaining }) => (v.limit ? <Hint
 const remainingNotes = (v: Remaining) =>
   [
     `재직 ${v.months}개월`,
-    ...(v.varies ? ['달마다 잔여가 달라 가장 빠듯한 달의 잔여율을 표시, 금액은 월별 합'] : []),
+    ...(v.varies ? ['금액은 월별 합'] : []),
     ...(v.undecided ? ['참여율 미정 배정은 0%로 보고 계산'] : []),
     ...(v.someNoSalary ? ['연봉이 없는 달은 금액에서 제외'] : []),
   ].join('\n');
 
-/** 잔여율 + [3책5공 상한]. 계산기 목록과 인원·참여율 표가 함께 씀 */
+/** 잔여율('23%' 또는 '0~50%' + '7월부터 50%', D64) + [3책5공 상한]. 계산기 목록·인원·참여율 표·사람별 배정 창이 함께 씀 */
 export function RemainingRate({ value: v, tagless }: { value: Remaining | undefined; tagless?: boolean }) {
   if (!v || v.months === 0) return <NoMonths />;
+  const t = remainingText(v);
+  const cls = cx('num font-semibold whitespace-nowrap', v.limit && 'text-slate-400');
   return (
     <>
-      <span title={remainingNotes(v)} className={cx('num font-semibold whitespace-nowrap', v.limit && 'text-slate-400')}>
-        {v.varies && <span className="mr-1 text-[13px] font-normal text-slate-500">최소</span>}
-        {bpToPct(v.minBp)}
-      </span>
+      {t.since ? (
+        <HintText hint={`${t.months}\n${remainingNotes(v)}`} label={t.label} className="text-right whitespace-nowrap">
+          <span className={cx(cls, 'block')}>{t.range}</span>
+          <span className="block text-[13px] text-slate-500">{t.since}</span>
+        </HintText>
+      ) : (
+        <span title={remainingNotes(v)} className={cls}>
+          {t.range}
+        </span>
+      )}
       {!tagless && v.limit && (
         <span className="block">
           <LimitTag value={v} />

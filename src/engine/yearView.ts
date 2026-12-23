@@ -8,7 +8,7 @@
  * - 잔여의 기간: 기준월이 들어 있으면 기준월부터 끝까지, 지난 기간은 전체(참고), 앞으로의 기간은 전체.
  */
 import type { Dataset, YearMonth } from '../domain/types';
-import { compareYm, endDateOf, isYmOrDate, startDateOf, ymOf, ymYear } from '../domain/yearMonth';
+import { compareYm, endDateOf, isYmOrDate, startDateOf, ymOf, ymToIndex, ymYear } from '../domain/yearMonth';
 import { computeCells, EMPTY_SUMMARY, sumCells, type CostSummary } from './aggregate';
 import { computeCapacity, type LimitReached } from './capacity';
 import { computeCostLines } from './cost';
@@ -145,6 +145,8 @@ export interface Remaining {
   minBp: number;
   /** 달마다 잔여가 다름 */
   varies: boolean;
+  /** 잔여가 같은 이어진 달끼리 묶은 구간 (계산에 넣은 달만, 시간순) */
+  runs: { start: YearMonth; end: YearMonth; bp: number }[];
   /** 추가 가능 금액(원). 연봉이 하나도 없으면 없음 */
   amount?: number;
   /** 연봉이 없는 달이 일부 있어 금액에서 빠짐 */
@@ -153,6 +155,16 @@ export interface Remaining {
   undecided: boolean;
   /** 3책5공 상한에 이미 닿은 달. 추가 과제 여력의 [3책5공] 제외와 같은 판정 (D58) */
   limit?: LimitReached & { months: YearMonth[]; /** 재직하는 모든 달 */ all: boolean };
+}
+
+function headroomRuns(ms: readonly { month: YearMonth; headroomBp: number }[]): Remaining['runs'] {
+  const out: Remaining['runs'] = [];
+  for (const m of ms) {
+    const last = out.at(-1);
+    if (last && last.bp === m.headroomBp && ymToIndex(m.month) === ymToIndex(last.end) + 1) last.end = m.month;
+    else out.push({ start: m.month, end: m.month, bp: m.headroomBp });
+  }
+  return out;
 }
 
 const VIRTUAL = { name: '', countsTowardLimit: false, partialMonth: 'daily', roundingOverride: { unit: 1, position: 'cell' }, savedAt: '' } as const;
@@ -180,6 +192,7 @@ export function computeRemaining(d: Dataset, s: Pick<RemainingScope, 'start' | '
           months: ms.length,
           minBp: heads.length > 0 ? Math.min(...heads) : 0,
           varies: new Set(heads).size > 1,
+          runs: headroomRuns(ms),
           ...(none ? {} : { amount: c?.amount ?? 0 }),
           someNoSalary: !none && noSalary > 0,
           undecided: c?.undecided ?? false,

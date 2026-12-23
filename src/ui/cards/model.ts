@@ -300,6 +300,31 @@ export function summarize(d: Dataset, r: CostReport): Summary {
 export const isIdle = (d: Dataset, personId: string) =>
   !d.assignments.some((a) => a.personId === personId) && !d.externalParticipations.some((x) => x.personId === personId);
 
+/**
+ * 잔여 칸의 글자 (D64). 달마다 같으면 '23%', 다르면 범위 '0~50%' + 처음 바뀌는 시점 '7월부터 50%'(줄어들면 '6월까지 50%').
+ * 두 번 넘게 바뀌면 시점 뒤에 '등'. months = 월별 목록 '1~6월 0%, 7~12월 50%'. 구간이 해를 넘으면 '2027-07'처럼 연도까지.
+ */
+export function remainingText(v: Pick<Remaining, 'runs' | 'minBp' | 'varies'>): { range: string; since?: string; months?: string; label: string } {
+  const min = v.minBp / 100;
+  if (!v.varies) return { range: `${min}%`, label: `잔여 ${min}퍼센트` };
+  const max = Math.max(...v.runs.map((r) => r.bp)) / 100;
+  const sameYear = v.runs[0]!.start.slice(0, 4) === v.runs.at(-1)!.end.slice(0, 4);
+  const at = (ym: YearMonth) => (sameYear ? `${Number(ym.slice(5))}월` : ym);
+  const span = (r: { start: YearMonth; end: YearMonth }) => (r.start === r.end ? at(r.start) : sameYear ? `${Number(r.start.slice(5))}~${at(r.end)}` : fmtRange(r));
+  // 휴직으로 끊긴 같은 값의 구간은 바뀐 것으로 세지 않음
+  const steps = v.runs.filter((r, i) => i === 0 || r.bp !== v.runs[i - 1]!.bp);
+  const next = steps[1]!;
+  const before = v.runs[v.runs.indexOf(next) - 1]!;
+  const first = next.bp > before.bp ? { when: `${at(next.start)}부터`, bp: next.bp } : { when: `${at(before.end)}까지`, bp: before.bp };
+  const more = steps.length > 2;
+  return {
+    range: `${min}~${max}%`,
+    since: `${first.when} ${bpToPct(first.bp)}${more ? ' 등' : ''}`,
+    months: v.runs.map((r) => `${span(r)} ${bpToPct(r.bp)}`).join(', '),
+    label: `잔여 ${min}에서 ${max}퍼센트, ${first.when} ${first.bp / 100}퍼센트${more ? ' 등' : ''}`,
+  };
+}
+
 /** 잔여의 [3책5공 상한] 이유 (D58). 책임 과제 상한에만 닿았으면 참여연구원으로는 참여할 수 있음 */
 export function limitHint(l: NonNullable<Remaining['limit']>): string {
   const parts = [

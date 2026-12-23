@@ -16,7 +16,7 @@ import { useApp } from '../../store';
 import { thisMonth } from '../calculator/model';
 import { overlapsRanges } from '../calculator/split';
 import { fullRange } from '../calculator/tags';
-import { LimitTag } from '../cards/PersonRow';
+import { LimitTag, RemainingRate } from '../cards/PersonRow';
 import { navStore, useNav, type AssignRequest } from '../nav';
 import { btn, cx, getReport, inputCls, LEVEL_TEXT, newId, todayDate } from '../util';
 import { byStart, cutLines, halve, lineError, linesOverlap, mergeLines, moveEdge } from './lines';
@@ -244,20 +244,29 @@ function Totals({ d, person, projects, result }: { d: Dataset; person: Person; p
   const from = Math.min(...spans.map((x) => ymYear(ymOf(x.start))));
   const to = Math.max(...spans.map((x) => ymYear(ymOf(x.end))));
   return (
-    <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1" data-testid="assign-totals" aria-live="polite">
-      <span className="text-[13px] text-slate-600">합계 (모든 과제 + 외부 과제, 가장 높은 달)</span>
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-1" data-testid="assign-totals" aria-live="polite">
+      <span className="text-[13px] leading-5 text-slate-600">
+        합계 (모든 과제 + 외부 과제, 가장 높은 달)
+        <span className="block">잔여 (올해는 이번 달부터 남은 달)</span>
+      </span>
       {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((y) => {
         const t = yearTotals(result.report, y).get(person.id) ?? NO_TOTAL;
         const rest = remainingScope({ start: `${y}-01`, end: `${y}-12` }, thisMonth());
         const left = computeRemaining(d, rest).get(person.id);
         return (
-          <span key={y} data-testid={`assign-total-${y}`} className="whitespace-nowrap">
-            <span className="text-[13px] text-slate-600">{y}년</span>{' '}
-            <span className={cx('num font-semibold', t.overMonths.length > 0 && 'text-red-700')} title={t.overMonths.length > 0 ? `상한 초과 ${t.overMonths.length}개월` : undefined}>
-              {totalText(t)}
-            </span>{' '}
-            {left && <LimitTag value={left} />}
-          </span>
+          <div key={y} className="text-sm leading-5 whitespace-nowrap">
+            <span data-testid={`assign-total-${y}`}>
+              <span className="text-[13px] text-slate-600">{y}년</span>{' '}
+              <span className={cx('num font-semibold', t.overMonths.length > 0 && 'text-red-700')} title={t.overMonths.length > 0 ? `상한 초과 ${t.overMonths.length}개월` : undefined}>
+                {totalText(t)}
+              </span>{' '}
+              {left && <LimitTag value={left} />}
+            </span>
+            <div className="flex gap-1" data-testid={`assign-left-${y}`}>
+              <span className="text-[13px] text-slate-600">잔여</span>
+              <RemainingRate value={left} tagless />
+            </div>
+          </div>
         );
       })}
     </div>

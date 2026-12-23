@@ -9,6 +9,7 @@ import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
 import { navStore } from '../../src/ui/nav';
+import { PersonAssignDialog } from '../../src/ui/sheet/PersonAssignDialog';
 import { RateSheetPage } from '../../src/ui/sheet/RateSheetPage';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
@@ -56,6 +57,38 @@ describe('표 보기', () => {
     expect(heads().slice(2, 4)).toEqual(['과제Y3차', '합계']);
     for (const c of ['직급', '입사일', '퇴사일']) fireEvent.click(screen.getByLabelText(c));
     expect(heads().slice(0, 6)).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '과제Y3차']);
+  });
+
+  it('잔여가 달마다 다르면 범위와 시점, 포커스로 월별 목록, 낭독 문구. 계산기·배정 창도 같은 형식 (D64)', () => {
+    const half = (start: string, end: string, rate: number) => asg('x', 3, rate, { id: `h${start}`, start, end, autoYear: undefined });
+    open(base({ assignments: [half('2027-01', '2027-06', 100), half('2027-07', '2027-12', 50), { ...asg('x', 3, 77), id: 'b1', personId: 'b' }] }), { year: 2027 });
+    expect(text('left-a')).toBe('0~50%7월부터 50%');
+    expect(text('left-amount-a')).toBe('12,000,000');
+    expect(text('left-b')).toBe('23%');
+    const label = '잔여 0에서 50퍼센트, 7월부터 50퍼센트';
+    const left = within(screen.getByTestId('left-a')).getByRole('button', { name: label });
+    act(() => left.focus());
+    expect(screen.getByRole('tooltip').textContent).toContain('1~6월 0%, 7~12월 50%');
+    fireEvent.keyDown(left, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    // 사람별 배정 창
+    act(() => navStore.getState().openAssign({ personId: 'a' }));
+    render(<PersonAssignDialog />);
+    expect(text('assign-left-2027')).toBe('잔여0~50%7월부터 50%');
+    act(() => navStore.setState({ assign: undefined }));
+    cleanup();
+    // 계산기
+    render(<CalcPage />);
+    fireEvent.change(screen.getByLabelText('인건비 기준 기간'), { target: { value: 'y2027' } });
+    expect(within(screen.getByTestId('remaining-a')).getByRole('button', { name: label }).textContent).toBe('0~50%7월부터 50%');
+  });
+
+  it('과제 열 제목: 연차 열이 여럿이면 연차와 기간, 포커스로 전체 이름 (D64)', () => {
+    const name = '이름이 아주 긴 가상 품질예측 인공지능 플랫폼 개발 과제';
+    open(base({ projects: [project({ id: 'x', code: 'RS-0000-1', name, periods: [{ year: 1, start: '2026-07', end: '2027-06' }, { year: 2, start: '2027-07', end: '2028-06' }] })] }), { year: 2027 });
+    expect(heads().slice(2, 4)).toEqual([`${name}1차 2026-07~2027-06`, `${name}2차 2027-07~2028-06`]);
+    act(() => within(screen.getAllByRole('columnheader')[2]!).getByRole('button').focus());
+    expect(screen.getByRole('tooltip').textContent).toContain(`${name}\n과제번호 RS-0000-1\n1차 2026-07~2027-06`);
   });
 
   it('사용자 예시: 2027년 과제X 51% · 과제Y 26% → 합계 77%, 잔여 23%, 11,040,000. 연봉은 가림', () => {

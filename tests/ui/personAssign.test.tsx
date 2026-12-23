@@ -258,6 +258,31 @@ describe('기간 나누기 · 기간 직접 정하기', () => {
 });
 
 describe('표에서 열기', () => {
+  it("표에서 열어 2차를 50%·60%로 나눠 적용하면 표 칸이 바로 '50→60%', 합계는 가장 높은 달", () => {
+    const periods = [{ year: 1, start: '2026-04', end: '2026-12' }, { year: 2, start: '2027-01', end: '2027-12' }];
+    act(() => {
+      appStore.getState().replaceDataset(base({ projects: [project({ id: 'x', name: '과제X', periods })], assignments: [assignment({ personId: 'a', projectId: 'x', start: '2026-04', end: '2027-12', rate: 50 })] }));
+      navStore.setState({ sheet: { shown: [], year: 2027 } });
+    });
+    render(
+      <>
+        <RateSheetPage />
+        <PersonAssignDialog />
+      </>,
+    );
+    const cell = () => document.querySelector('[data-cell="0-2"]')!.textContent;
+    fireEvent.contextMenu(input('가상A 과제X 2차 2027년 참여율'));
+    fireEvent.click(screen.getByRole('menuitem', { name: '기간 나누기' }));
+    type(input('과제X 2차 2번째 참여율'), '60');
+    // 적용 전: 창에만 보이고 표는 그대로
+    expect(input('가상A 과제X 2차 2027년 참여율').value).toBe('50%');
+    fireEvent.click(button('적용'));
+    expect(current().assignments.filter((a) => a.start >= '2027').map((a) => [a.start, a.end, a.rate])).toEqual([['2027-01', '2027-06', 50], ['2027-07', '2027-12', 60]]);
+    expect(cell()).toContain('50→60%');
+    expect(screen.getByTestId('total-a').textContent).toBe('60%');
+    expect(screen.getByTestId('left-a').textContent).toBe('40~50%6월까지 50%');
+  });
+
   it("칸 메뉴의 '기간 나누기', '30→50%' 칸을 누르면 그 칸의 줄이 펼쳐짐", () => {
     act(() => {
       appStore.getState().replaceDataset(

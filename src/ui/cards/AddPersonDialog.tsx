@@ -1,4 +1,4 @@
-/** 상단 '+ 연구원' 창 */
+/** 상단 '+ 사람 추가' 창 */
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../store';
 import { createQuickPerson, quickPersonDateErrors } from '../calculator/model';
@@ -6,7 +6,7 @@ import { DateTextInput, SalaryInput } from '../components/inputs';
 import { navStore, scrollToElement, useNav } from '../nav';
 import { inputCls, newId } from '../util';
 
-/** 상단 '연구원 추가' (C12, D51): 이름만 필수. 연봉·입사일은 나중에 넣을 수 있고, 4대보험·퇴직급여충당금은 추정하지 않음 */
+/** 상단 '사람 추가' (C12, D51): 이름만 필수. 연봉·입사일은 나중에 넣을 수 있고, 4대보험·퇴직급여충당금은 추정하지 않음 */
 export function AddPersonDialog() {
   const open = useNav((s) => s.addPersonOpen);
   const upsertPerson = useApp((s) => s.upsertPerson);
@@ -49,7 +49,7 @@ export function AddPersonDialog() {
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-24" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form
         role="dialog"
-        aria-label="연구원 추가"
+        aria-label="사람 추가"
         className="w-[26rem] space-y-3 rounded-2xl bg-white p-5 shadow-xl"
         onSubmit={(e) => {
           e.preventDefault();
@@ -57,27 +57,27 @@ export function AddPersonDialog() {
         }}
         onKeyDown={(e) => e.key === 'Escape' && close()}
       >
-        <h2 className="text-lg font-bold">연구원 추가</h2>
+        <h2 className="text-lg font-bold">사람 추가</h2>
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             이름
-            <input ref={nameRef} aria-label="새 연구원 이름" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
+            <input ref={nameRef} aria-label="새 사람 이름" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             직급 (선택)
-            <input aria-label="새 연구원 직급" className={inputCls} value={position} onChange={(e) => setPosition(e.target.value)} />
+            <input aria-label="새 사람 직급" className={inputCls} value={position} onChange={(e) => setPosition(e.target.value)} />
           </label>
           <label className="col-span-2 flex flex-col gap-0.5 text-xs text-slate-600">
             연봉 (원, 선택)
-            <SalaryInput ariaLabel="새 연구원 연봉" className="w-44" value={base} onChange={setBase} />
+            <SalaryInput ariaLabel="새 사람 연봉" className="w-44" value={base} onChange={setBase} />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             입사일 (선택)
-            <DateTextInput ariaLabel="새 연구원 입사일" value={hireDate} onChange={setHireDate} className="w-full" />
+            <DateTextInput ariaLabel="새 사람 입사일" value={hireDate} onChange={setHireDate} className="w-full" />
           </label>
           <label className="flex flex-col gap-0.5 text-xs text-slate-600">
             퇴사일 (선택)
-            <DateTextInput ariaLabel="새 연구원 퇴사일" value={resignDate} onChange={setResignDate} className="w-full" />
+            <DateTextInput ariaLabel="새 사람 퇴사일" value={resignDate} onChange={setResignDate} className="w-full" />
           </label>
         </div>
         {tried && dateErrors.length > 0 && (

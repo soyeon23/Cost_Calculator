@@ -73,7 +73,7 @@ describe('기간별 인건비 (A5)', () => {
 
 describe('잔여 참여율 · 추가 가능 금액 (A6)', () => {
   it('48,000,000 · 51% + 26% → 잔여 23%, 11,040,000', () => {
-    expect(remain(two()).get('a')).toEqual({ months: 12, minBp: 2300, varies: false, amount: 11_040_000, someNoSalary: false, undecided: false });
+    expect(remain(two()).get('a')).toEqual({ months: 12, minBp: 2300, varies: false, runs: [{ start: '2027-01', end: '2027-12', bp: 2300 }], amount: 11_040_000, someNoSalary: false, undecided: false });
   });
   it('올해는 기준월부터: 2027-07 기준 6개월 → 5,520,000. 지난 기간·앞으로의 기간은 전체', () => {
     expect(remainingScope(year2027, '2027-07')).toEqual({ start: '2027-07', end: '2027-12', basis: 'rest' });

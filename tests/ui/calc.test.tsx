@@ -60,7 +60,7 @@ const sample = () => {
   render(<CalcPage />);
   return current();
 };
-/** 계산기 + 앱이 함께 띄우는 창(사람별 배정 · 연구원 추가) */
+/** 계산기 + 앱이 함께 띄우는 창(사람별 배정 · 사람 추가) */
 const renderAll = () =>
   render(
     <>
@@ -240,20 +240,20 @@ describe('배정 없는 인원', () => {
     expect(screen.getByTestId('employment-p1').textContent).toBe('미배정');
   });
 
-  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, + 과제 배정 → 사람별 배정 창 → 자동 기간으로 배정', () => {
+  it('+ 사람 추가로 추가한 인원은 배정이 없어도 표시, + 과제 배정 → 사람별 배정 창 → 자동 기간으로 배정', () => {
     load(data());
     renderAll();
     act(() => navStore.getState().setAddPerson(true));
-    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
-    fireEvent.change(screen.getByLabelText('새 연구원 연봉'), { target: { value: '48,000,000' } });
+    fireEvent.change(screen.getByLabelText('새 사람 이름'), { target: { value: '홍가상' } });
+    fireEvent.change(screen.getByLabelText('새 사람 연봉'), { target: { value: '48,000,000' } });
     // 읽을 수 없는 입사일 → 오류, 추가 안 됨 (비우는 것은 가능, D50)
     const before = current().persons.length;
-    fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-13' } });
+    fireEvent.change(screen.getByLabelText('새 사람 입사일'), { target: { value: '2026-13' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(screen.getByTestId('add-person-errors').textContent).toBe('입사일: YYYY-MM 또는 YYYY-MM-DD');
     expect(current().persons).toHaveLength(before);
     expect(screen.getByText('월 단가 = 연봉 ÷ 12 · 4대보험·퇴직급여충당금은 필요할 때 인력 상세에서 입력')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-01' } });
+    fireEvent.change(screen.getByLabelText('새 사람 입사일'), { target: { value: '2026-01' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const p = current().persons.at(-1)!;
     expect(p).toMatchObject({ name: '홍가상', hireDate: '2026-01-01' });
@@ -277,12 +277,12 @@ describe('배정 없는 인원', () => {
     expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20, fundSource: 'inKind', autoYear: 1 }]);
   });
 
-  it('인원·참여율 탭에서 + 연구원을 쓰면 탭을 옮기지 않음', () => {
+  it('인원·참여율 탭에서 + 사람 추가를 쓰면 탭을 옮기지 않음', () => {
     load(data());
     navStore.setState({ tab: 'sheet' });
     render(<AddPersonDialog />);
     act(() => navStore.getState().setAddPerson(true));
-    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
+    fireEvent.change(screen.getByLabelText('새 사람 이름'), { target: { value: '홍가상' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(current().persons.at(-1)!.name).toBe('홍가상');
     expect(navStore.getState().tab).toBe('sheet');
@@ -625,9 +625,9 @@ describe('예시 데이터 안내 (C1)', () => {
     sample();
     render(<AddPersonDialog />);
     act(() => navStore.getState().setAddPerson(true));
-    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
-    fireEvent.change(screen.getByLabelText('새 연구원 연봉'), { target: { value: '48,000,000' } });
-    fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-01' } });
+    fireEvent.change(screen.getByLabelText('새 사람 이름'), { target: { value: '홍가상' } });
+    fireEvent.change(screen.getByLabelText('새 사람 연봉'), { target: { value: '48,000,000' } });
+    fireEvent.change(screen.getByLabelText('새 사람 입사일'), { target: { value: '2026-01' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(screen.queryByTestId('sample-banner')).toBeNull();
   });

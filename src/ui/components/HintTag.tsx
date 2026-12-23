@@ -1,11 +1,13 @@
 /**
  * 이유가 있는 이름표 (수정 묶음 2, D59): 마우스를 올리거나, 누르거나, 키보드 포커스가 오면 이유를 보이고 Esc로 닫는다.
- * 목록 상자가 넘치는 부분을 자르므로(overflow-hidden) 설명은 화면 기준 위치(fixed)에 그린다.
+ * 목록 상자가 넘치는 부분을 자르고 고정 머리줄이 위에 겹치므로, 설명은 문서 끝(body)에 화면 기준 위치(fixed)로 그린다.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { cx } from '../util';
 
-export function HintTag({ text, hint, tone = 'normal', testId }: { text: string; hint: string; tone?: 'normal' | 'warning'; testId?: string }) {
+/** 이름표 모양이 아닌 글자(잔여 칸, 열 제목)에 같은 설명을 붙일 때. label = 낭독 문구(없으면 글자 그대로) */
+export function HintText({ hint, label, className, testId, children }: { hint: string; label?: string; className?: string; testId?: string; children: ReactNode }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ left: number; top: number }>();
   const id = useId();
@@ -27,11 +29,9 @@ export function HintTag({ text, hint, tone = 'normal', testId }: { text: string;
         ref={ref}
         type="button"
         data-testid={testId}
+        aria-label={label}
         aria-describedby={at ? id : undefined}
-        className={cx(
-          'shrink-0 cursor-help rounded-full px-1.5 text-[13px] whitespace-nowrap',
-          tone === 'warning' ? 'bg-orange-50 text-orange-800' : 'bg-slate-100 text-slate-600',
-        )}
+        className={cx('cursor-help', className)}
         onMouseEnter={open}
         onMouseLeave={() => document.activeElement !== ref.current && close()}
         onFocus={open}
@@ -42,21 +42,35 @@ export function HintTag({ text, hint, tone = 'normal', testId }: { text: string;
           open();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') close();
+          if (e.key !== 'Escape' || !shown) return;
+          e.stopPropagation(); // 설명만 닫고 뒤의 창은 그대로
+          close();
         }}
       >
-        {text}
+        {children}
       </button>
-      {at && (
-        <span
-          id={id}
-          role="tooltip"
-          className="fixed z-50 max-w-80 rounded-lg border border-sage-300 bg-white px-2.5 py-1.5 text-left text-[13px] font-normal whitespace-normal text-slate-700 shadow-md"
-          style={at}
-        >
-          {hint}
-        </span>
-      )}
+      {at &&
+        createPortal(
+          <span
+            id={id}
+            role="tooltip"
+            className="pointer-events-none fixed z-[60] max-w-80 rounded-lg border border-sage-300 bg-white px-2.5 py-1.5 text-left text-[13px] font-normal whitespace-pre-line text-slate-700 shadow-md"
+            style={at}
+          >
+            {hint}
+          </span>,
+          document.body,
+        )}
     </>
   );
 }
+
+export const HintTag = ({ text, hint, tone = 'normal', testId }: { text: string; hint: string; tone?: 'normal' | 'warning'; testId?: string }) => (
+  <HintText
+    hint={hint}
+    testId={testId}
+    className={cx('shrink-0 rounded-full px-1.5 text-[13px] whitespace-nowrap', tone === 'warning' ? 'bg-orange-50 text-orange-800' : 'bg-slate-100 text-slate-600')}
+  >
+    {text}
+  </HintText>
+);

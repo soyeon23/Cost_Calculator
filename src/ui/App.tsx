@@ -71,7 +71,7 @@ export function App() {
               onClick={() => navStore.getState().setAddPerson(true)}
               className="rounded-full border border-brand-700 bg-brand-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
             >
-              + 연구원
+              + 사람 추가
             </button>
           </div>
         </div>
