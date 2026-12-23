@@ -7,6 +7,7 @@ import { compareYm, dateToYm, ymToIndex } from '../../domain/yearMonth';
 import { annualTotal, salaryForMonth, type ExcludedMonth } from '../../engine/cost';
 import { missingInputs, type CostReport, type MissingInputs } from '../../engine/report';
 import type { PersonMonthRate, RateItem } from '../../engine/validate';
+import type { Remaining } from '../../engine/yearView';
 import { resolvePreset } from '../../rules';
 import { fmtNum, ISSUE_LABEL } from '../util';
 
@@ -293,6 +294,16 @@ export function summarize(d: Dataset, r: CostReport): Summary {
 /** 배정 없음: 내부 배정도 외부 참여 과제도 없는 인원 (목록에서 기본 숨김) */
 export const isIdle = (d: Dataset, personId: string) =>
   !d.assignments.some((a) => a.personId === personId) && !d.externalParticipations.some((x) => x.personId === personId);
+
+/** 잔여의 [3책5공 상한] 이유 (D58). 책임 과제 상한에만 닿았으면 참여연구원으로는 참여할 수 있음 */
+export function limitHint(l: NonNullable<Remaining['limit']>): string {
+  const parts = [
+    ...(l.concurrent !== undefined ? [`새 과제에 추가 참여 불가(동시수행 ${l.concurrent}개)`] : []),
+    ...(l.pi !== undefined ? [`새 과제의 연구책임자 불가(책임 과제 ${l.pi}개)${l.concurrent === undefined ? ' · 참여연구원은 가능' : ''}`] : []),
+    ...(l.all ? [] : [`해당 달 ${fmtRanges(monthRanges(l.months))}`]),
+  ];
+  return parts.join(' · ');
+}
 
 /**
  * 펼친 행의 월 단가 내역 (A1, D51): '월 단가 4,000,000 = 연봉 48,000,000 ÷ 12'. 기준월에 적용되는 급여(없으면 가장 가까운 다음 이력).

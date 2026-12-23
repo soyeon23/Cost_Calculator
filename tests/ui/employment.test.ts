@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Dataset } from '../../src/domain/types';
 import { scopeOptions } from '../../src/engine/yearView';
-import { employmentOf, statusScope } from '../../src/ui/cards/employment';
+import { employmentOf, employmentReason, statusScope } from '../../src/ui/cards/employment';
 import { assignment, dataset, person, project } from '../engine/fixtures';
 
 const periods = [2025, 2026, 2027].map((y, i) => ({ year: i + 1, start: y === 2025 ? '2025-04' : `${y}-01`, end: `${y}-12` }));
@@ -56,6 +56,31 @@ describe('참여율 미정도 참여 중', () => {
     expect(at(d, 'y2026')).toBe('참여 중 [참여율 미정]');
     expect(at(d, 'y2026', 'b')).toBe('대기');
     expect(at(d, 'y2027', 'b')).toBe('참여 중');
+  });
+});
+
+describe('상태 이유', () => {
+  const why = (d: Dataset, key: string) => employmentReason(d, d.persons[0]!, statusScope(scopeOptions(d, undefined, `${NOW}-23`).options.find((x) => x.key === key), NOW));
+  it('대기: 참여 없음(또는 불참) + 다음 참여, 다음이 없으면 마지막 참여', () => {
+    expect(why(base({ assignments: [A('a', '2027-01', '2027-12', 51)] }), 'y2026')).toBe('2026-12 참여 없음 · 2027-01부터 참여');
+    expect(why(base({ assignments: years('a', [0, 0, 51]) }), 'y2026')).toBe('2026-12 불참(0%) · 2027-01부터 참여');
+    expect(why(base({ assignments: [A('a', '2025-04', '2026-06', 51)] }), 'y2027')).toBe('2027년 참여 없음 · 2026-06까지 참여');
+  });
+  it('참여율 미정 건수', () => {
+    const d = base({ assignments: years('a', [null, null, 51]) });
+    expect(why(d, 'y2025')).toBe('2025년 참여율 미정 1건');
+    expect(why(d, 'y2026')).toBe('2026-12 참여율 미정 1건');
+    expect(why(d, 'all')).toBe('전체 기간 참여율 미정 2건');
+    expect(why(d, 'y2027')).toBe('2027년 참여 중');
+  });
+  it('입사 전 · 퇴사 · 휴직 · 미배정', () => {
+    const p = (x: object, assignments = years('a', [30, 30, 30])) => base({ persons: [person({ id: 'a', ...x })], assignments });
+    expect(why(p({ hireDate: '2027-03-26' }), 'y2026')).toBe('2027-03-26 입사 전 · 2027-03부터 참여');
+    expect(why(p({ hireDate: '2027-03-26' }, []), 'y2026')).toBe('2027-03-26 입사 전 · 배정 없음');
+    expect(why(p({ resignDate: '2026-06-30' }), 'y2027')).toBe('2026-06-30 퇴사');
+    expect(why(p({ leaves: [{ start: '2026-10', end: '2027-03', type: '육아휴직' }] }), 'y2026')).toBe('육아휴직 2026-10~2027-03');
+    expect(why(p({}, []), 'y2026')).toBe('배정 없음');
+    expect(why(p({}, years('a', [0, 0, 0])), 'y2026')).toBe('모두 불참(0%)');
   });
 });
 

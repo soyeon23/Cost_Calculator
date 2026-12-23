@@ -8,11 +8,12 @@ import { useApp } from '../../store';
 import { issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
 import { cutsForRanges, overlapsRanges } from '../calculator/split';
 import { assignmentTags, fullRange, personTags } from '../calculator/tags';
+import { HintTag } from '../components/HintTag';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
 import { UNDECIDED_RATE_TAG, type Employment } from './employment';
-import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, unitPriceText, type PersonStatus, type RateSummary } from './model';
+import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, limitHint, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(130px,180px)_minmax(110px,1fr)_56px_136px_144px_minmax(180px,270px)] items-center gap-x-4';
@@ -46,6 +47,8 @@ export function PersonRow(props: {
   status: PersonStatus;
   /** 화면 '기준' 기간의 재직·참여 상태 */
   employment: Employment;
+  /** 상태 이유 (이름표에 마우스·포커스) */
+  employmentHint: string;
   /** 과제 기간이 하나도 없으면 없음 */
   view: PeriodView | undefined;
   expanded: boolean;
@@ -84,11 +87,7 @@ export function PersonRow(props: {
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="truncate font-semibold">{p.name || '(이름 없음)'}</span>
           <span className="truncate text-[13px] text-slate-500">{p.position}</span>
-          {employmentTag && (
-            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[13px] text-slate-600" data-testid={`employment-${p.id}`}>
-              {employmentTag}
-            </span>
-          )}
+          {employmentTag && <HintTag text={employmentTag} hint={props.employmentHint} testId={`employment-${p.id}`} />}
         </span>
         <span
           className="relative block h-2.5 overflow-hidden rounded-full bg-slate-200"
@@ -134,14 +133,17 @@ function RemainingCell({ value: v }: { value: Remaining | undefined }) {
     ...(v.someNoSalary ? ['연봉이 없는 달은 금액에서 제외'] : []),
   ];
   return (
-    <span title={notes.join('\n')}>
-      <span className="num block font-semibold">
-        {v.varies && <span className="mr-1 text-[13px] font-normal text-slate-500">최소</span>}
-        {bpToPct(v.minBp)}
+    <>
+      <span title={notes.join('\n')}>
+        <span className={cx('num block font-semibold', v.limit && 'text-slate-400')}>
+          {v.varies && <span className="mr-1 text-[13px] font-normal text-slate-500">최소</span>}
+          {bpToPct(v.minBp)}
+        </span>
+        <span className={cx('num block text-[13px]', v.limit ? 'text-slate-400' : 'text-slate-600')}>{v.amount === undefined ? <NoAmount /> : fmtNum(v.amount)}</span>
+        {v.undecided && <span className="block text-[13px] text-slate-500">미정 포함</span>}
       </span>
-      <span className="num block text-[13px] text-slate-600">{v.amount === undefined ? <NoAmount /> : fmtNum(v.amount)}</span>
-      {v.undecided && <span className="block text-[13px] text-slate-500">미정 포함</span>}
-    </span>
+      {v.limit && <HintTag text="3책5공 상한" hint={limitHint(v.limit)} tone="warning" />}
+    </>
   );
 }
 

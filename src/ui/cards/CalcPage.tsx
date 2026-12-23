@@ -15,7 +15,7 @@ import { SummaryCards } from './SummaryCards';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
 import { computeRemaining, remainingScope, scopeAmounts, scopeOptions } from '../../engine/yearView';
-import { employmentOf, employmentText, statusScope, type Employment, type EmploymentStatus } from './employment';
+import { employmentOf, employmentReason, employmentText, statusScope, type Employment, type EmploymentStatus } from './employment';
 import { fmtRange, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize } from './model';
 import { COLS, PersonRow, type PopoverRequest } from './PersonRow';
 
@@ -320,6 +320,7 @@ export function CalcPage() {
                 rate={x.rate}
                 status={x.status}
                 employment={x.employment}
+                employmentHint={employmentReason(dataset, x.person, stScope)}
                 view={view}
                 expanded={isExpanded(x.row.person.id)}
                 onToggle={() => toggle(x.row.person.id)}

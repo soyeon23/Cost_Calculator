@@ -317,6 +317,41 @@ describe('연도·연차 기준 인건비와 잔여 (A5·A6, D55)', () => {
     fireEvent.click(within(screen.getByTestId('status-counts')).getByRole('button', { name: '대기 1' }));
     expect(rowIds()).toEqual(['n']);
     expect(cell('employment', 'n')).toBe('대기');
+    // 이유: 포커스·마우스·누르기로 보이고 Esc로 닫힘. 누르기가 줄을 펼치지 않음
+    const tag = screen.getByTestId('employment-n');
+    act(() => tag.focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('2026년 참여 없음 · 2027-01부터 참여');
+    expect(tag.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id);
+    fireEvent.keyDown(tag, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    const before = expanded('n');
+    fireEvent.click(tag);
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+    expect(expanded('n')).toBe(before);
+    act(() => tag.blur());
+    fireEvent.mouseEnter(tag);
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+    fireEvent.mouseLeave(tag);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('동시수행 5개(미정 1개)·잔여 20%인 가상C: 잔여에 [3책5공 상한]과 이유, 금액은 회색으로 그대로 (D58)', () => {
+    const year = [{ year: 1, start: '2027-01', end: '2027-12' }];
+    const ids = ['a1', 'a2', 'a3', 'a4', 'a5'];
+    act(() =>
+      load(
+        dataset({
+          persons: [person({ id: 'c', name: '가상C', salaryByYear: { 2025: salary(48_000_000) } })],
+          projects: ids.map((id) => project({ id, name: id, periods: year })),
+          assignments: ids.map((id, i) => assignment({ personId: 'c', projectId: id, start: '2027-01', end: '2027-12', rate: i < 4 ? 20 : null })),
+        }),
+      ),
+    );
+    expect(cell('remaining', 'c')).toBe('20%4,800,000미정 포함3책5공 상한');
+    expect(screen.getByText('4,800,000').className).toContain('text-slate-400');
+    const tag = within(screen.getByTestId('remaining-c')).getByRole('button', { name: '3책5공 상한' });
+    act(() => tag.focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('새 과제에 추가 참여 불가(동시수행 5개)');
   });
 
   it('연봉 미입력이면 잔여율만', () => {
