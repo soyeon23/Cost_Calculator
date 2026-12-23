@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Assignment, Dataset } from '../../src/domain/types';
 import { openSalaryRecord } from '../../src/engine/estimate';
 import { computeReport } from '../../src/engine/report';
-import { addPeople, autoPeriod, refitAuto, setYearRate, yearCells, yearRatesLost } from '../../src/engine/yearRates';
+import { autoPeriod, refitAuto, setYearRate, yearCells, yearRatesLost } from '../../src/engine/yearRates';
 import { assignment, dataset, person, project, salary } from './fixtures';
 
 const PERIODS = [
@@ -26,9 +26,7 @@ const byYear = (d: Dataset) => Object.fromEntries([1, 2, 3].map((y) => [y, compu
 
 describe('사용자 예시: 1·2차 미정, 3차 51%', () => {
   it('2027년 24,480,000, 1·2차는 참여율 미정, 오류 없음', () => {
-    const d0 = base();
-    const added = addPeople(d0, 'x', ['a'], newId);
-    const d = set({ ...d0, assignments: added }, 3, 51);
+    const d = set(set(set(base(), 1, null), 2, null), 3, 51);
     expect(d.assignments.map(({ autoYear, start, end, rate }) => ({ autoYear, start, end, rate }))).toEqual([
       { autoYear: 1, start: '2025-04', end: '2025-12', rate: null },
       { autoYear: 2, start: '2026-01', end: '2026-12', rate: null },
@@ -66,24 +64,11 @@ describe('참여 기간 자동: 과제 시작일·입사일 중 늦은 날 ~ 연
   });
 });
 
-describe('인원 불러오기', () => {
-  it('참여할 수 있는 연차만 미정으로 추가, 이미 있는 사람은 건너뜀, 재원은 제안값', () => {
-    const d = base({
-      persons: [
-        person({ id: 'a', hireDate: '2020-01-01' }),
-        person({ id: 'b', hireDate: '2026-03-02' }),
-        person({ id: 'gone', hireDate: '2020-01-01', resignDate: '2024-12-31' }),
-      ],
-      projects: [pj({ announceDate: '2025-12-01' })],
-      assignments: [assignment({ id: 'old', personId: 'a', projectId: 'x', start: '2025-04', end: '2027-12', rate: 10 })],
-    });
-    const next = addPeople(d, 'x', ['a', 'b', 'gone'], newId);
-    expect(next.filter((x) => x.personId === 'a').map((x) => x.id)).toEqual(['old']);
-    expect(next.filter((x) => x.personId === 'b')).toMatchObject([
-      { autoYear: 2, start: '2026-03-02', end: '2026-12', rate: null, role: 'member', fundSource: 'cashNewHire' },
-      { autoYear: 3, start: '2027-01', end: '2027-12', rate: null },
-    ]);
-    expect(next.filter((x) => x.personId === 'gone')).toEqual([]);
+describe('빈칸에 처음 넣기', () => {
+  it('입사일부터 자동 기간, 재원은 제안값, 역할은 참여연구원. 넣지 않은 연차는 빈칸', () => {
+    const d = set(base({ persons: [person({ id: 'b', hireDate: '2026-03-02' })], projects: [pj({ announceDate: '2025-12-01' })] }), 2, null, 'b');
+    expect(d.assignments).toMatchObject([{ autoYear: 2, start: '2026-03-02', end: '2026-12', rate: null, role: 'member', fundSource: 'cashNewHire' }]);
+    expect(rates(d, 'b')).toEqual(['none', null, 'none']);
   });
 });
 
@@ -150,8 +135,7 @@ describe('연차 칸 고치기', () => {
 
 describe('과제 연차·입사일·퇴사일이 바뀌면 자동 기간만 다시 맞춤', () => {
   const start = () => {
-    const d0 = base();
-    const d = set({ ...d0, assignments: addPeople(d0, 'x', ['a'], newId) }, 1, 20);
+    const d = set(set(set(base(), 1, 20), 2, null), 3, null);
     return { ...d, assignments: [...d.assignments, assignment({ id: 'hand', personId: 'a', projectId: 'x', start: '2025-05', end: '2025-06', rate: 1 })] };
   };
   it('입사일·퇴사일 변경 → 자동 배정만 바뀜, 직접 정한 기간은 그대로', () => {
@@ -168,24 +152,24 @@ describe('과제 연차·입사일·퇴사일이 바뀌면 자동 기간만 다�
       [3, '2027-02', null],
     ]);
   });
-  it('연차 기간 변경·추가·삭제: 기간은 차수를 따라가고, 새 연차는 미정, 없어진 연차는 지움', () => {
+  it('연차 기간 변경·추가·삭제: 기간은 차수를 따라가고, 새 연차는 빈칸(미참여), 없어진 연차는 지움', () => {
     const d = start();
     const moved = { ...pj(), periods: [{ year: 1, start: '2025-07', end: '2025-12' }, ...PERIODS.slice(1), { year: 4, start: '2028-01', end: '2028-03' }] };
-    const out = refitAuto({ ...d, projects: [moved] }, d.projects[0], newId);
+    const out = refitAuto({ ...d, projects: [moved] });
     expect(out.filter((a) => a.autoYear).map((a) => [a.autoYear, a.start, a.end, a.rate])).toEqual([
       [1, '2025-07', '2025-12', 20],
       [2, '2026-01', '2026-12', null],
       [3, '2027-01', '2027-12', null],
-      [4, '2028-01', '2028-03', null],
     ]);
+    expect(rates({ ...d, projects: [moved], assignments: out }).at(-1)).toBe('none');
     const cut = { ...pj(), periods: PERIODS.slice(1) };
-    expect(refitAuto({ ...d, projects: [cut] }, d.projects[0], newId).map((a) => a.autoYear ?? a.id)).toEqual([2, 3, 'hand']);
+    expect(refitAuto({ ...d, projects: [cut] }).map((a) => a.autoYear ?? a.id)).toEqual([2, 3, 'hand']);
     // 지워질 참여율 (값이 있는 것만)
     expect(yearRatesLost(d, 'x', [2, 3])).toEqual(['1차 참여율 1명']);
     expect(yearRatesLost(d, 'x', [1, 2])).toEqual([]);
   });
   it('자동 배정이 없으면 목록을 그대로 돌려줌 (기존 데이터 불변)', () => {
     const d = base({ assignments: [assignment({ id: 'q', personId: 'a', projectId: 'x', start: '2025-04', end: '2027-12', rate: 10 })] });
-    expect(refitAuto(d, d.projects[0], newId)).toBe(d.assignments);
+    expect(refitAuto(d)).toBe(d.assignments);
   });
 });

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { addPeople } from '../../src/engine/yearRates';
+import { setYearRate } from '../../src/engine/yearRates';
 import { createAppStore, emptyDataset, hasUserData } from '../../src/store/appStore';
 import { createIdbStorage, type AppStorage } from '../../src/store/storage';
 import { createSampleDataset } from '../../src/sample/sampleData';
@@ -33,12 +33,14 @@ describe('연차별 참여율 배정 (D53)', () => {
     const project = { ...s().dataset.projects[0]!, id: 'nj', periods: [{ year: 1, start: '2027-01', end: '2027-12' }], laborCostCapByYear: undefined, laborCostAgreedByYear: undefined };
     s().upsertPerson(person);
     s().upsertProject(project);
-    s().setAssignments((d) => addPeople(d, 'nj', ['np'], () => 'na'));
+    s().setAssignments((d) => setYearRate(d, { personId: 'np', projectId: 'nj', year: 1, rate: null, newId: () => 'na' })!);
     const mine = () => s().dataset.assignments.filter((a) => a.personId === 'np').map((a) => `${a.autoYear}: ${a.start}~${a.end}`);
     s().upsertPerson({ ...person, hireDate: '2027-03-15' });
     expect(mine()).toEqual(['1: 2027-03-15~2027-12']);
     s().upsertProject({ ...project, periods: [...project.periods, { year: 2, start: '2028-01', end: '2028-06' }] });
-    expect(mine()).toEqual(['1: 2027-03-15~2027-12', '2: 2028-01~2028-06']);
+    expect(mine()).toEqual(['1: 2027-03-15~2027-12']); // 새 연차는 빈칸(미참여), D61
+    s().upsertProject({ ...project, periods: [{ year: 1, start: '2027-01', end: '2027-10' }] });
+    expect(mine()).toEqual(['1: 2027-03-15~2027-10']);
   });
 });
 

@@ -239,7 +239,7 @@ function newRow(d: Data, project: Project, person: Person, year: number, span: S
   };
 }
 
-/** 인원 불러오기: 참여할 수 있는 연차마다 미정 배정을 만든다. 이미 배정이 있는 사람은 건너뜀 */
+/** 엑셀 불러오기: 참여할 수 있는 연차마다 미정 배정을 만든다. 이미 배정이 있는 사람은 건너뜀 */
 export function addPeople(d: Data, projectId: string, personIds: readonly string[], newId: () => string): Assignment[] {
   const project = d.projects.find((p) => p.id === projectId);
   if (!project) return d.assignments;
@@ -258,13 +258,12 @@ export function addPeople(d: Data, projectId: string, personIds: readonly string
  * 자동 기간 배정(autoYear)을 지금 과제 연차·재직 기간에 다시 맞춘다. 직접 정한 기간은 그대로.
  * - 없어진 연차의 자동 배정은 지운다 (화면이 먼저 yearRatesLost로 알림)
  * - 재직 기간과 겹치지 않게 된 연차: 미정·불참이면 지우고, 참여율이 있으면 연차 전체로 남겨 입사 전·퇴사 후 오류로 알린다
- * - before(고치기 전 과제)를 주면 새로 생긴 연차에 미정 배정을 더한다 (자동 배정이 있던 사람만)
+ * - 새로 생긴 연차는 빈칸(미참여)으로 둔다 (D61)
  */
-export function refitAuto(d: Data, before?: Project, newId?: () => string): Assignment[] {
+export function refitAuto(d: Data): Assignment[] {
   if (!d.assignments.some((a) => a.autoYear !== undefined)) return d.assignments;
   let changed = false;
   const out: Assignment[] = [];
-  const lastAuto = new Map<string, Assignment>();
   for (const a of d.assignments) {
     const project = d.projects.find((p) => p.id === a.projectId);
     const person = d.persons.find((p) => p.id === a.personId);
@@ -272,7 +271,6 @@ export function refitAuto(d: Data, before?: Project, newId?: () => string): Assi
       out.push(a);
       continue;
     }
-    lastAuto.set(`${a.personId}|${a.projectId}`, a);
     const period = periodsOf(project).find((x) => x.year === a.autoYear);
     const span = autoPeriod(project, person, a.autoYear) ?? (period && a.rate ? { start: period.start, end: period.end } : null);
     if (!span) {
@@ -281,20 +279,6 @@ export function refitAuto(d: Data, before?: Project, newId?: () => string): Assi
       changed = true;
       out.push({ ...a, ...span });
     } else out.push(a);
-  }
-  const now = before && d.projects.find((p) => p.id === before.id);
-  if (now && newId) {
-    const old = new Set(before.periods.map((x) => x.year));
-    for (const x of periodsOf(now).filter((y) => !old.has(y.year)))
-      for (const like of [...lastAuto.values()].filter((a) => a.projectId === now.id)) {
-        const person = d.persons.find((p) => p.id === like.personId)!;
-        const span = autoPeriod(now, person, x.year);
-        if (!span) continue;
-        changed = true;
-        // 그 사람의 마지막 자동 배정 바로 뒤에 (없으면 맨 끝)
-        const at = out.reduce((n, a, i) => (ofPair(a, like.personId, now.id) && a.autoYear !== undefined ? i + 1 : n), out.length);
-        out.splice(at, 0, { ...like, ...span, id: newId(), rate: null, autoYear: x.year });
-      }
   }
   return changed ? out : d.assignments;
 }

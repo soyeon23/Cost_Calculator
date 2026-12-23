@@ -78,8 +78,8 @@ const upsert = <T extends { id: string }>(list: readonly T[], item: T): T[] => {
   return next;
 };
 
-const refit = (d: Dataset, before?: Project): Dataset => {
-  const assignments = refitAuto(d, before, () => `asg-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`);
+const refit = (d: Dataset): Dataset => {
+  const assignments = refitAuto(d);
   return assignments === d.assignments ? d : { ...d, assignments };
 };
 
@@ -129,7 +129,7 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           externalParticipations: d.externalParticipations.filter((x) => x.personId !== id),
         })),
       upsertProject: (project) =>
-        editDataset((d) => refit({ ...d, projects: upsert(d.projects, project) }, d.projects.find((p) => p.id === project.id))),
+        editDataset((d) => refit({ ...d, projects: upsert(d.projects, project) })),
       deleteProject: (id) =>
         editDataset((d) => ({
           ...d,

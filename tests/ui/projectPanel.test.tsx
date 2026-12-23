@@ -195,6 +195,59 @@ describe('연차 다시 나누기 · + 연차 (D40, fix-batch-3)', () => {
   });
 });
 
+describe('참여 인원 → 인원·참여율 (수정 묶음 3, D61)', () => {
+  const load = () =>
+    appStore.getState().replaceDataset(
+      dataset({
+        persons: [person({ id: 'a', name: '가상A' })],
+        projects: [project({ id: 'x', name: '과제X', periods: [{ year: 1, start: '2023-01', end: '2023-12' }, { year: 2, start: '2024-01', end: '2024-12' }] })],
+        assignments: [1, 2].map((y) => assignment({ personId: 'a', projectId: 'x', start: `${2022 + y}-01`, end: `${2022 + y}-12`, rate: 10, autoYear: y })),
+      }),
+    );
+  const link = () => screen.getByRole('button', { name: '인원·참여율에서 이 과제 보기' });
+
+  it('참여 인원 표 대신 링크: 과제로 거른 표를 과제 기간의 가까운 연도로 엶', () => {
+    load();
+    render(<ProjectPanel projectId="x" />);
+    expect(screen.getByTestId('project-people-count').textContent).toBe('참여 인원 1명');
+    expect(screen.queryByRole('button', { name: '인원 불러오기' })).toBeNull();
+    fireEvent.click(link());
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(navStore.getState()).toMatchObject({ tab: 'sheet', panel: undefined, sheet: { projectId: 'x', year: 2024 } });
+  });
+
+  it('저장하지 않은 변경이 있으면 확인하고 이동', () => {
+    load();
+    act(() => navStore.setState({ tab: 'calc' }));
+    render(<ProjectPanel projectId="x" />);
+    fireEvent.change(screen.getByDisplayValue('과제X'), { target: { value: '과제X 수정' } });
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(link());
+    expect(window.confirm).toHaveBeenCalledWith('저장하지 않은 과제 변경이 있습니다.\n저장하지 않고 이동할까요?');
+    expect(navStore.getState().tab).toBe('calc');
+  });
+
+  it('새 과제를 추가하면 패널이 그 과제로 이어지고 링크가 보임', () => {
+    appStore.getState().replaceDataset(dataset({}));
+    render(<ProjectPanel projectId={NEW_PROJECT} />);
+    expect(screen.queryByRole('button', { name: '인원·참여율에서 이 과제 보기' })).toBeNull();
+    fireEvent.change(document.querySelector('[role=dialog] input')!, { target: { value: '새 과제' } });
+    for (const [label, v] of [['협약 시작', '20250401'], ['협약 종료', '20271231']] as const) {
+      const el = screen.getByLabelText(label);
+      fireEvent.focus(el);
+      fireEvent.change(el, { target: { value: v } });
+      fireEvent.blur(el);
+    }
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    const id = appStore.getState().dataset.projects[0]!.id;
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id });
+    cleanup();
+    render(<ProjectPanel projectId={id} />);
+    expect(screen.getByTestId('project-people-count').textContent).toBe('참여 인원 없음');
+    expect(link()).toBeTruthy();
+  });
+});
+
 describe('월 중 계산 방식', () => {
   it('이전 과제(값 없음)는 한 달로 표시, 건드리지 않고 저장하면 값 없음 그대로', () => {
     render(<ProjectPanel projectId="old" />);
