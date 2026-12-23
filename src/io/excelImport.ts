@@ -9,7 +9,6 @@ import type {
   Assignment,
   CompanySettings,
   Dataset,
-  EstimatedField,
   ExternalParticipation,
   Leave,
   Person,
@@ -18,7 +17,6 @@ import type {
 } from '../domain/types';
 import { readDate, readMonth, type ReadDate } from '../domain/dateInput';
 import { endDateOf, startDateOf } from '../domain/yearMonth';
-import { applyEstimates } from '../engine/estimate';
 import { DEFAULT_PRESET } from '../rules';
 import { parseBackupValue } from './backup';
 import spec from './importTemplate.json';
@@ -42,8 +40,8 @@ export interface ImportPreview {
   salaryRecords: number;
   /** 급여 이력이 하나도 없는 인원 (참여율 점검 전용) */
   noSalaryPersons: number;
-  /** 4대보험·퇴직충당금을 추정한 인원 */
-  estimatedPersons: number;
+  /** 급여 행에서 4대보험 또는 퇴직충당금을 비운 인원 (추정하지 않고 빼고 계산, D51) */
+  noInsurancePersons: number;
 }
 /** companyProvided: 파일의 '회사' 시트에 행이 있었는지 (없으면 화면은 지금 회사 설정을 유지) */
 export type ImportResult = { ok: true; dataset: Dataset; companyProvided: boolean; preview: ImportPreview } | { ok: false; errors: ImportError[] };
@@ -345,7 +343,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   };
 
   // 급여
-  const rate = DEFAULT_PRESET.insuranceEmployerRate;
+  const noInsurance = new Set<string>();
   const salaryRowsOf = new Map<string, Map<string, number>>();
   for (const { row, values: v } of get('급여')) {
     const p = findPerson('급여', row, v.name);
@@ -358,9 +356,8 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
     }
     seen.set(from, row);
     salaryRowsOf.set(p.id, seen);
-    const estimated: EstimatedField[] = [];
-    if (v.insuranceEmployer === undefined) estimated.push('insuranceEmployer');
-    if (v.severanceReserve === undefined) estimated.push('severanceReserve');
+    // 비운 4대보험·퇴직충당금은 추정하지 않고 0으로 둔다 (D51). 미리보기에 인원 수만 알림
+    if (v.insuranceEmployer === undefined || v.severanceReserve === undefined) noInsurance.add(p.id);
     const record: SalaryRecord = {
       effectiveFrom: from,
       components: {
@@ -376,9 +373,8 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
           severanceReserve: v.incSeverance as boolean,
         },
       },
-      ...(estimated.length ? { estimated } : {}),
     };
-    p.salaryHistory.push(applyEstimates(record, rate));
+    p.salaryHistory.push(record);
   }
   for (const p of persons) p.salaryHistory.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
 
@@ -542,7 +538,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       externals: externals.length,
       salaryRecords: persons.reduce((s, p) => s + p.salaryHistory.length, 0),
       noSalaryPersons: persons.filter((p) => p.salaryHistory.length === 0).length,
-      estimatedPersons: persons.filter((p) => p.salaryHistory.some((r) => r.estimated?.length)).length,
+      noInsurancePersons: noInsurance.size,
     },
   };
 }

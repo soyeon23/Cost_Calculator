@@ -82,6 +82,39 @@ describe('날짜 입력 형식 (fix-batch-3)', () => {
   });
 });
 
+describe('4대보험·퇴직급여충당금 (D51)', () => {
+  const load = (h: Parameters<typeof person>[0]['salaryHistory']) =>
+    appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryHistory: h })] }));
+  const record = () => appStore.getState().dataset.persons[0]!.salaryHistory[0]!;
+
+  it("새 인력: '추가 설정'에 접혀 있고 빈칸", () => {
+    load([{ effectiveFrom: '2000-01', components: salary(48_000_000), openStart: true }]);
+    render(<PersonPanel personId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    const extra = screen.getByTestId('salary-extra-0') as HTMLDetailsElement;
+    expect(extra.open).toBe(false);
+    expect(extra.querySelector('summary')!.textContent).toBe('추가 설정 · 4대보험·퇴직급여충당금 (비어 있음)');
+    expect((screen.getByLabelText('2000-01 4대보험 기관부담분') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText('처음부터 적용')).toBeTruthy();
+    expect(screen.queryByTestId('estimate-notice')).toBeNull();
+  });
+
+  it('이전 추정값: 안내하고 펼쳐 둠. 기본급을 고쳐도 다시 추정하지 않음', () => {
+    load([{ effectiveFrom: '2026-01', components: salary(40_000_000, { insuranceEmployer: 4_200_000, severanceReserve: 3_333_333 }), estimated: ['insuranceEmployer', 'severanceReserve'] }]);
+    render(<PersonPanel personId="p1" />);
+    expect(screen.getByTestId('estimate-notice').textContent).toContain('4대보험·퇴직급여충당금 추정값이 들어 있음');
+    expect((screen.getByTestId('salary-extra-0') as HTMLDetailsElement).open).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '금액 표시' }));
+    fireEvent.change(screen.getByLabelText('2026-01 기본급'), { target: { value: '60,000,000' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(record()).toEqual({
+      effectiveFrom: '2026-01',
+      components: salary(60_000_000, { insuranceEmployer: 4_200_000, severanceReserve: 3_333_333 }),
+      estimated: ['insuranceEmployer', 'severanceReserve'],
+    });
+  });
+});
+
 describe('급여 입력 안내 (C13)', () => {
   it("'상여' 칸에 연구수당·연구개발능률성과급 제외 안내", () => {
     appStore.getState().replaceDataset(dataset({ persons: [person({ id: 'p1', name: '가상', salaryByYear: { 2026: salary(40_000_000) } })] }));

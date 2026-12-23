@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Issue, SalaryRecord } from '../../src/domain/types';
 import { personSchema } from '../../src/domain/schema';
-import { applyEstimates, estimateInsurance, estimateSeverance, estimatedRecord, grossPay } from '../../src/engine/estimate';
+import { estimateNotice, openSalaryRecord } from '../../src/engine/estimate';
 import { annualTotal } from '../../src/engine/cost';
 import { computeReport } from '../../src/engine/report';
 import { validate } from '../../src/engine/validate';
 import { DEFAULT_PRESET } from '../../src/rules';
 import { assignment, dataset, person, preset, project, salary } from './fixtures';
 
+/** 이전 버전이 만든 추정 이력 (4대보험 = 기본급 × 요율, 퇴직급여충당금 = 기본급 ÷ 12) */
+const estimatedRecord = (base: number, effectiveFrom: string, rate: number): SalaryRecord => ({
+  effectiveFrom,
+  components: salary(base, { insuranceEmployer: Math.floor(base * rate), severanceReserve: Math.floor(base / 12) }),
+  estimated: ['insuranceEmployer', 'severanceReserve'],
+});
 const estimatedIssues = (issues: Issue[]) => issues.filter((i) => i.code === 'ESTIMATED_INPUT');
 
 describe('기본 프리셋 4대보험 기관부담 요율', () => {
@@ -16,57 +22,20 @@ describe('기본 프리셋 4대보험 기관부담 요율', () => {
   });
 });
 
-describe('추정 계산 (빠른 추가용)', () => {
-  const c = salary(40_000_000, { allowances: 2_000_000, bonus: 6_000_000 });
-
-  it('기준 금액 = 기본급 + 수당 + 상여 (포함 체크와 무관)', () => {
-    expect(grossPay(c)).toBe(48_000_000);
-    expect(grossPay({ ...c, include: { ...c.include, bonus: false } })).toBe(48_000_000);
+describe('새 급여 이력은 추정하지 않음 (D51)', () => {
+  it('연봉 = 기본급, 4대보험·퇴직급여충당금은 비움, 추정 표시 없음 → 월 단가 = 연봉 ÷ 12', () => {
+    const r = openSalaryRecord(48_000_000, '2026-04');
+    expect(r).toEqual({ effectiveFrom: '2026-04', components: salary(48_000_000), openStart: true });
+    expect(annualTotal(r.components) / 12).toBe(4_000_000);
+    expect(openSalaryRecord(1).effectiveFrom).toBe('2000-01');
   });
 
-  it('4대보험 = 기준 금액 × 요율 (원 미만 절사)', () => {
-    expect(estimateInsurance(c, 0.105)).toBe(5_040_000);
-    // 33,333,333 × 0.105 = 3,499,999.965 → 3,499,999
-    expect(estimateInsurance(salary(33_333_333), 0.105)).toBe(3_499_999);
-    // 부동소수 오차 없음: 10 × 0.105 = 1.05 → 1 (1.0499999... 아님)
-    expect(estimateInsurance(salary(10), 0.105)).toBe(1);
-    expect(estimateInsurance(salary(100), 0.105)).toBe(10);
-  });
-
-  it('퇴직급여충당금 = 기준 금액 ÷ 12 (원 미만 절사)', () => {
-    expect(estimateSeverance(c)).toBe(4_000_000);
-    expect(estimateSeverance(salary(50_000_005))).toBe(4_166_667);
-  });
-
-  it('빠른 추가 급여 이력: 두 항목 추정, 포함 체크 모두 켬', () => {
-    const r = estimatedRecord(36_000_000, '2026-04', 0.105);
-    expect(r).toEqual({
-      effectiveFrom: '2026-04',
-      components: {
-        baseSalary: 36_000_000,
-        allowances: 0,
-        bonus: 0,
-        insuranceEmployer: 3_780_000,
-        severanceReserve: 3_000_000,
-        include: { allowances: true, bonus: true, insuranceEmployer: true, severanceReserve: true },
-      },
-      estimated: ['insuranceEmployer', 'severanceReserve'],
-    });
-    expect(annualTotal(r.components)).toBe(42_780_000);
-  });
-
-  it('applyEstimates: 추정 표시가 남은 항목만 다시 계산', () => {
-    const r: SalaryRecord = {
-      effectiveFrom: '2026-01',
-      components: salary(48_000_000, { insuranceEmployer: 1, severanceReserve: 2 }),
-      estimated: ['severanceReserve'],
-    };
-    const out = applyEstimates(r, 0.105);
-    expect(out.components.severanceReserve).toBe(4_000_000);
-    expect(out.components.insuranceEmployer).toBe(1);
-    expect(r.components.severanceReserve).toBe(2); // 원본 불변
-    const none: SalaryRecord = { effectiveFrom: '2026-01', components: salary(1) };
-    expect(applyEstimates(none, 0.105)).toEqual(none);
+  it('이전 버전 추정값 안내: 남아 있는 항목만, 없으면 안내 없음', () => {
+    const p = (estimated?: SalaryRecord['estimated']) => person({ id: 'p', salaryHistory: [{ effectiveFrom: '2026-01', components: salary(1), ...(estimated ? { estimated } : {}) }] });
+    expect(estimateNotice(p(['insuranceEmployer']))).toBe('4대보험 추정값이 들어 있음 — 인력 상세에서 확인');
+    expect(estimateNotice(p(['insuranceEmployer', 'severanceReserve']))).toBe('4대보험·퇴직급여충당금 추정값이 들어 있음 — 인력 상세에서 확인');
+    expect(estimateNotice(p([]))).toBeUndefined();
+    expect(estimateNotice(p())).toBeUndefined();
   });
 });
 

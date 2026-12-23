@@ -231,7 +231,7 @@ export interface RulePreset {
   rounding: RoundingRule;
   /** 적용 중인 급여의 시작월이 이 개월 수 이상 지나면 SALARY_STALE(info) */
   salaryStaleMonths: number;
-  /** 4대보험 기관부담 추정 요율(0~1). 빠른 추가 인력의 추정값에만 사용 */
+  /** 4대보험 기관부담 추정 요율(0~1). 이전 버전이 넣은 추정값의 기준이며 지금은 새로 추정하지 않음 (D51) */
   insuranceEmployerRate: number;
   /** 최종 참여율 방식(D39)의 참여율 자릿수(%의 소수 자리, 0~2)·처리. 없으면 기본 프리셋 값 (임시: 둘째 자리 반올림) */
   finalRateRounding?: { decimals: 0 | 1 | 2; mode: RoundingMode };

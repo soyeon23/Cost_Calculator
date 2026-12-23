@@ -44,7 +44,7 @@ const nb = namer(b);
 
 describe('가상컴퍼니: 엑셀 가져오기 = JSON 불러오기', () => {
   it('미리보기 건수', () => {
-    expect(fromExcel.preview).toEqual({ persons: 34, projects: 5, assignments: 57, leaves: 2, externals: 3, salaryRecords: 65, noSalaryPersons: 0, estimatedPersons: 0 });
+    expect(fromExcel.preview).toEqual({ persons: 34, projects: 5, assignments: 57, leaves: 2, externals: 3, salaryRecords: 65, noSalaryPersons: 0, noInsurancePersons: 0 });
   });
 
   it('회사명·사업명(가상)도 엑셀로 옮겨짐', () => {

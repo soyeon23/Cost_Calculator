@@ -237,7 +237,7 @@ export function SettingsPage() {
             <dt className="text-slate-500">4대보험 기관부담 추정 요율</dt>
             <dd>
               {Math.round(p.insuranceEmployerRate * 10000) / 100}%
-              <Basis>연구원 추가 때 추정값에만 사용 · 실제 요율 확인</Basis>
+              <Basis>이전 버전이 넣은 추정값의 요율 · 새로 추정하지 않음</Basis>
             </dd>
           </dl>
         ))}

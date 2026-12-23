@@ -4,11 +4,11 @@
  */
 import type { Dataset, Issue, IssueCode, Person, YearMonth } from '../../domain/types';
 import { compareYm, dateToYm, ymToIndex } from '../../domain/yearMonth';
-import type { ExcludedMonth } from '../../engine/cost';
+import { annualTotal, salaryForMonth, type ExcludedMonth } from '../../engine/cost';
 import type { CostReport } from '../../engine/report';
 import type { PersonMonthRate, RateItem } from '../../engine/validate';
 import { resolvePreset } from '../../rules';
-import { ISSUE_LABEL } from '../util';
+import { fmtNum, ISSUE_LABEL } from '../util';
 
 // ───────── 기간·숫자 표기 ─────────
 
@@ -320,6 +320,23 @@ export function employmentStatus(d: Dataset, p: Person, ym: YearMonth): Employme
   ];
   if (spans.some((s) => compareYm(s.start.slice(0, 7), ym) <= 0 && compareYm(ym, s.end.slice(0, 7)) <= 0)) return '참여 중';
   return spans.length > 0 ? '대기' : '미배정';
+}
+
+/**
+ * 펼친 행의 월 단가 내역 (A1, D51): '월 단가 4,000,000 = 연봉 48,000,000 ÷ 12'. 기준월에 적용되는 급여(없으면 가장 가까운 다음 이력).
+ * 연봉 = 기본급 + 포함 항목. 급여가 없으면 undefined
+ */
+export function unitPriceText(p: Person, ym: YearMonth): string | undefined {
+  const next = [...p.salaryHistory].sort((a, b) => compareYm(a.effectiveFrom, b.effectiveFrom))[0];
+  const r = salaryForMonth(p, ym) ?? next;
+  if (!r) return undefined;
+  const annual = annualTotal(r.components);
+  const monthly = Math.floor(annual / 12);
+  const parts = [
+    ...(annual !== r.components.baseSalary ? [`기본급 ${fmtNum(r.components.baseSalary)} + 포함 항목 ${fmtNum(annual - r.components.baseSalary)}`] : []),
+    ...(p.salaryHistory.length > 1 && !r.openStart ? [`${r.effectiveFrom}부터 적용`] : []),
+  ];
+  return `월 단가 ${annual % 12 === 0 ? '' : '약 '}${fmtNum(monthly)} = 연봉 ${fmtNum(annual)} ÷ 12${parts.length ? ` (${parts.join(' · ')})` : ''}`;
 }
 
 /** 계상 제외 달 (배정별) */

@@ -16,10 +16,9 @@ import type {
 import { readDate } from '../../domain/dateInput';
 import { compareYm, endDateOf, indexToYm, isYearMonth, isYmOrDate, startDateOf, ymToIndex } from '../../domain/yearMonth';
 import { EMPTY_SUMMARY, type CostSummary } from '../../engine/aggregate';
-import { applyEstimates, estimatedRecord } from '../../engine/estimate';
+import { openSalaryRecord } from '../../engine/estimate';
 import type { CostReport } from '../../engine/report';
 import { suggestFundSource } from '../../engine/suggest';
-import { resolvePreset } from '../../rules';
 
 // ───────── 급여 이력 ─────────
 
@@ -32,9 +31,6 @@ export const sortedHistory = (h: readonly SalaryRecord[]) =>
 /** 가장 최근(적용 시작월이 가장 늦은) 급여 이력 */
 export const latestRecord = (p: Person): SalaryRecord | undefined => sortedHistory(p.salaryHistory).at(-1);
 
-/** 추정에 쓰는 요율: 기본 프리셋 */
-export const insuranceRate = (d: Pick<Dataset, 'presets'>) => resolvePreset(d.presets, undefined).insuranceEmployerRate;
-
 export const thisMonth = (now = new Date()): YearMonth =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
@@ -44,22 +40,21 @@ export const hireYmOf = (p: Pick<Person, 'hireDate'>): YearMonth | undefined => 
   return ym && isYearMonth(ym) ? ym : undefined;
 };
 
-/** 연구원 추가 창(C12): 이름 · 직급 · 기본급 · 입사일(필수) · 퇴사일(선택). 4대보험·퇴직급여충당금은 추정 */
+/** 연구원 추가 창·조직 인원 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
 export function createQuickPerson(
   id: string,
-  input: { name: string; position?: string; baseSalary: number; hireDate: string; resignDate?: string },
-  d: Pick<Dataset, 'projects' | 'presets'>,
+  input: { name: string; position?: string; annual?: number; hireDate?: string; resignDate?: string },
 ): Person {
-  // 입사일은 필수 입력 (C12). 짐작한 기본값(hireDateEstimated)은 더 만들지 않음 — 이전 데이터의 표시는 그대로
-  const hireDate = normalizeDateInput(input.hireDate, 'start');
+  // 입사일을 짐작해 넣지 않음 (비우면 '입사일 확인 필요' 안내, D50)
+  const hireDate = input.hireDate?.trim() ? normalizeDateInput(input.hireDate, 'start') : undefined;
   const resign = input.resignDate?.trim() ? normalizeDateInput(input.resignDate, 'end') : '';
   return {
     id,
     name: input.name.trim(),
     position: (input.position ?? '').trim(),
-    hireDate,
+    ...(hireDate ? { hireDate } : {}),
     ...(resign ? { resignDate: resign } : {}),
-    salaryHistory: [estimatedRecord(input.baseSalary, hireDate.slice(0, 7), insuranceRate(d))],
+    salaryHistory: input.annual ? [openSalaryRecord(input.annual, hireYmOf({ hireDate }))] : [],
     leaves: [],
   };
 }
@@ -69,8 +64,7 @@ export function quickPersonDateErrors(hireDate: string, resignDate: string): str
   const errs: string[] = [];
   const valid = (t: string, kind: 'start' | 'end') => (readDate(t).ok ? normalizeDateInput(t, kind) : undefined);
   const h = hireDate.trim() ? valid(hireDate, 'start') : undefined;
-  if (!hireDate.trim()) errs.push('입사일: 입력 필요');
-  else if (!h) errs.push('입사일: YYYY-MM 또는 YYYY-MM-DD');
+  if (hireDate.trim() && !h) errs.push('입사일: YYYY-MM 또는 YYYY-MM-DD');
   if (resignDate.trim()) {
     const r = valid(resignDate, 'end');
     if (!r) errs.push('퇴사일: YYYY-MM 또는 YYYY-MM-DD');
@@ -80,17 +74,13 @@ export function quickPersonDateErrors(hireDate: string, resignDate: string): str
 }
 
 /**
- * 표에서 기본급(연) 수정: 가장 최근 급여 이력의 기본급을 바꾼다.
- * 그 이력에 추정 항목이 남아 있으면 새 기본급으로 다시 추정한다.
- * 급여 이력이 없으면 입사월부터 적용되는 이력을 새로 만든다(빠른 추가와 같이 추정).
+ * 표에서 기본급(연) 수정: 가장 최근 급여 이력의 기본급만 바꾼다. 4대보험·퇴직급여충당금은 다시 추정하지 않는다 (D51).
+ * 급여 이력이 없으면 적용 시작을 정하지 않은 연봉을 새로 만든다.
  */
-export function setLatestBaseSalary(p: Person, baseSalary: number, rate: number): Person {
+export function setLatestBaseSalary(p: Person, baseSalary: number): Person {
   const latest = latestRecord(p);
-  if (!latest) {
-    const ym = hireYmOf(p) ?? thisMonth();
-    return { ...p, salaryHistory: [estimatedRecord(baseSalary, ym, rate)] };
-  }
-  const updated = applyEstimates({ ...latest, components: { ...latest.components, baseSalary } }, rate);
+  if (!latest) return { ...p, salaryHistory: [openSalaryRecord(baseSalary, hireYmOf(p))] };
+  const updated = { ...latest, components: { ...latest.components, baseSalary } };
   return { ...p, salaryHistory: p.salaryHistory.map((r) => (r === latest ? updated : r)) };
 }
 

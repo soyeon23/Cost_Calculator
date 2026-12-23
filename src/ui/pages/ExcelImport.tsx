@@ -130,7 +130,7 @@ export function ExcelImport() {
             </dd>
             <dt className="text-slate-600">급여 이력</dt>
             <dd>
-              {state.preview.salaryRecords}건{state.preview.estimatedPersons > 0 && ` · 4대보험·퇴직충당금 추정 ${state.preview.estimatedPersons}명`}
+              {state.preview.salaryRecords}건{state.preview.noInsurancePersons > 0 && ` · 4대보험·퇴직급여충당금 미입력 ${state.preview.noInsurancePersons}명 (빼고 계산)`}
             </dd>
           </dl>
           <div className="flex gap-2 pt-1">

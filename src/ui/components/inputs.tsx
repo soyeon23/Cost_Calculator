@@ -23,6 +23,8 @@ export function MoneyInput(props: {
   onReveal?: () => void;
   ariaLabel?: string;
   className?: string;
+  /** 0을 빈칸으로 표시 */
+  blankZero?: boolean;
 }) {
   if (props.masked) {
     return (
@@ -42,7 +44,8 @@ export function MoneyInput(props: {
       inputMode="numeric"
       aria-label={props.ariaLabel}
       className={cx(inputCls, 'w-28 text-right tabular-nums', props.className)}
-      value={fmtNum(props.value)}
+      value={props.blankZero && props.value === 0 ? '' : fmtNum(props.value)}
+      placeholder={props.blankZero ? '미입력' : undefined}
       onChange={(e) => {
         const d = parseDigits(e.target.value);
         props.onChange(d === '' ? 0 : Math.min(Number(d), Number.MAX_SAFE_INTEGER));

@@ -18,29 +18,27 @@ import { dataset, person, project, salary } from '../engine/fixtures';
 const NOW = new Date(2026, 11, 21);
 
 describe('빠른 추가', () => {
-  it('입사일(필수) · 퇴사일(선택) 검사: 월만 넣으면 입사 1일 · 퇴사 말일', () => {
-    expect(quickPersonDateErrors('', '')).toEqual(['입사일: 입력 필요']);
+  it('입사일(선택) · 퇴사일(선택) 검사: 월만 넣으면 입사 1일 · 퇴사 말일', () => {
+    expect(quickPersonDateErrors('', '')).toEqual([]);
     expect(quickPersonDateErrors('2026-13', '')).toEqual(['입사일: YYYY-MM 또는 YYYY-MM-DD']);
     expect(quickPersonDateErrors('2026-02-30', '')).toEqual(['입사일: YYYY-MM 또는 YYYY-MM-DD']);
     expect(quickPersonDateErrors('2026-04', '2026-03')).toEqual(['퇴사일: 입사일보다 뒤여야 함']);
     expect(quickPersonDateErrors('2026-04-15', '2026-04')).toEqual([]);
   });
 
-  it('이름+기본급+입사일 → 입사일 그대로(짐작 표시 없음), 급여는 입사월부터 · 4대보험·퇴직급여충당금 추정', () => {
-    const d = dataset({ projects: [project({ id: 'a', periods: [{ year: 1, start: '2026-04', end: '2027-03' }] })] });
-    const p = createQuickPerson('p1', { name: ' 홍가상 ', baseSalary: 48_000_000, hireDate: '2026-04', resignDate: '2027-02' }, d);
+  it('이름+연봉+입사일 → 입사일 그대로(짐작 표시 없음), 4대보험·퇴직급여충당금은 추정하지 않음 (D51)', () => {
+    const p = createQuickPerson('p1', { name: ' 홍가상 ', annual: 48_000_000, hireDate: '2026-04', resignDate: '2027-02' });
     expect(p).toMatchObject({ id: 'p1', name: '홍가상', position: '', hireDate: '2026-04-01', resignDate: '2027-02-28', leaves: [] });
     expect(p).not.toHaveProperty('hireDateEstimated');
     expect(p).not.toHaveProperty('hireType');
-    expect(p.salaryHistory).toHaveLength(1);
-    expect(p.salaryHistory[0]).toMatchObject({
-      effectiveFrom: '2026-04',
-      estimated: ['insuranceEmployer', 'severanceReserve'],
-      components: { baseSalary: 48_000_000, insuranceEmployer: 5_040_000, severanceReserve: 4_000_000 },
-    });
+    expect(p.salaryHistory).toEqual([{ effectiveFrom: '2026-04', components: salary(48_000_000), openStart: true }]);
   });
 
-  it('기본급 수정: 가장 최근 이력만, 추정 항목이 남아 있으면 다시 추정', () => {
+  it('이름만 → 입사일·급여 이력 없음', () => {
+    expect(createQuickPerson('p1', { name: '홍가상' })).toEqual({ id: 'p1', name: '홍가상', position: '', salaryHistory: [], leaves: [] });
+  });
+
+  it('기본급 수정: 가장 최근 이력만, 추정 항목이 남아 있어도 다시 추정하지 않음 (D51)', () => {
     const p = person({
       id: 'p1',
       salaryHistory: [
@@ -48,15 +46,16 @@ describe('빠른 추가', () => {
         { effectiveFrom: '2026-01', components: salary(30_000_000) },
       ],
     });
-    const out = setLatestBaseSalary(p, 60_000_000, 0.105);
+    const out = setLatestBaseSalary(p, 60_000_000);
     const latest = out.salaryHistory.find((r) => r.effectiveFrom === '2027-04')!;
-    expect(latest.components).toMatchObject({ baseSalary: 60_000_000, insuranceEmployer: 1, severanceReserve: 5_000_000 });
+    expect(latest.components).toMatchObject({ baseSalary: 60_000_000, insuranceEmployer: 1, severanceReserve: 2 });
+    expect(latest.estimated).toEqual(['severanceReserve']);
     expect(out.salaryHistory.find((r) => r.effectiveFrom === '2026-01')!.components.baseSalary).toBe(30_000_000);
   });
 
-  it('급여 이력이 없으면 입사월부터 추정 이력 생성', () => {
-    const out = setLatestBaseSalary(person({ id: 'p1', hireDate: '2025-09-15' }), 36_000_000, 0.105);
-    expect(out.salaryHistory).toMatchObject([{ effectiveFrom: '2025-09', estimated: ['insuranceEmployer', 'severanceReserve'] }]);
+  it('급여 이력이 없으면 적용 시작을 정하지 않은 연봉 생성', () => {
+    const out = setLatestBaseSalary(person({ id: 'p1', hireDate: '2025-09-15' }), 36_000_000);
+    expect(out.salaryHistory).toEqual([{ effectiveFrom: '2025-09', components: salary(36_000_000), openStart: true }]);
   });
 });
 

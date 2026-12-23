@@ -12,10 +12,10 @@ import type {
 import { externalParticipationSchema, personSchema } from '../../domain/schema';
 import { isYearMonth } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
-import { applyEstimates, ESTIMATED_FIELD_LABEL } from '../../engine/estimate';
+import { ESTIMATED_FIELD_LABEL, estimateNotice } from '../../engine/estimate';
 import { useApp } from '../../store';
 import { DateTextInput, ErrorList, EstimateBadge, Field, MoneyInput, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
-import { addMonths, hireYmOf, insuranceRate, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
+import { addMonths, hireYmOf, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
@@ -46,7 +46,9 @@ const FIELD_LABELS: Record<string, string> = {
   role: '역할',
 };
 
-const OPTIONAL_ITEMS = ['allowances', 'bonus', 'insuranceEmployer', 'severanceReserve'] as const;
+const PAY_ITEMS = ['allowances', 'bonus'] as const;
+/** '추가 설정'에 접어 두는 항목 (D51): 기본 빈칸, 추정하지 않음 */
+const EXTRA_ITEMS = ['insuranceEmployer', 'severanceReserve'] as const;
 const LEAVE_TYPES: LeaveType[] = ['출산전후휴가', '육아휴직', '병가', '기타'];
 
 /** 휴직 유형별 처리 안내 (D36) */
@@ -74,13 +76,11 @@ export function PersonPanel({ personId, section }: { personId: string; section?:
 }
 
 function PersonForm(props: { person: Person; externals: ExternalParticipation[]; onClose: () => void }) {
-  const presets = useApp((s) => s.dataset.presets);
   const assignments = useApp((s) => s.dataset.assignments);
   const upsertPerson = useApp((s) => s.upsertPerson);
   const deletePerson = useApp((s) => s.deletePerson);
   const upsertExternal = useApp((s) => s.upsertExternal);
   const deleteExternal = useApp((s) => s.deleteExternal);
-  const rate = insuranceRate({ presets });
 
   const [p, setP] = useState<Person>(() => structuredClone(props.person));
   const [exts, setExts] = useState<ExtDraft[]>(() => props.externals.map(({ rate: r, ...x }) => ({ ...x, rateText: String(r) })));
@@ -91,13 +91,13 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
   const setLeave = (i: number, l: Leave) => setP({ ...p, leaves: p.leaves.map((x, j) => (j === i ? l : x)) });
   const setExt = (i: number, patch: Partial<ExtDraft>) => setExts(exts.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
-  /** 금액 수정: 추정 항목을 직접 고치면 추정 표시 해제, 기준 금액을 고치면 남은 추정 항목 재계산 */
+  /** 금액 수정: 추정 항목을 직접 고치면 추정 표시 해제. 기본급 등을 고쳐도 남은 추정값은 그대로 둠 (D51) */
   const editComponent = (i: number, r: SalaryRecord, key: keyof Omit<SalaryComponents, 'include'>, v: number) => {
     const components = { ...r.components, [key]: v };
     if (key === 'insuranceEmployer' || key === 'severanceReserve') {
       return setRecord(i, dropEstimate({ ...r, components }, key));
     }
-    setRecord(i, applyEstimates({ ...r, components }, rate));
+    setRecord(i, { ...r, components });
   };
 
   const addRecord = () => {
@@ -181,7 +181,46 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
     const next = sorted[sorted.indexOf(r) + 1];
     return next && isYearMonth(next.effectiveFrom) ? `~ ${addMonths(next.effectiveFrom, -1)}` : '~ 계속';
   };
-  const ratePct = `${Math.round(rate * 10000) / 100}%`;
+  const notice = estimateNotice(p);
+
+  /** 급여 항목 한 줄: 금액 + 포함 체크 (+ 이전 버전의 추정 표시) */
+  const payItem = (r: SalaryRecord, i: number, k: keyof SalaryComponents['include']) => {
+    const s = r.components;
+    return (
+      <div key={k} className="contents">
+        <span className="text-slate-600">{FIELD_LABELS[k]}</span>
+        <span className="flex items-center gap-2">
+          <MoneyInput
+            ariaLabel={`${r.effectiveFrom} ${FIELD_LABELS[k]}`}
+            value={s[k]}
+            blankZero={k === 'insuranceEmployer' || k === 'severanceReserve'}
+            masked={!showAmounts}
+            onReveal={() => setShowAmounts(true)}
+            onChange={(v) => editComponent(i, r, k, v)}
+          />
+          <label className="flex items-center gap-1 text-slate-600">
+            <input
+              type="checkbox"
+              checked={s.include[k]}
+              onChange={(e) => setRecord(i, { ...r, components: { ...s, include: { ...s.include, [k]: e.target.checked } } })}
+            />
+            포함
+          </label>
+          {(k === 'insuranceEmployer' || k === 'severanceReserve') && r.estimated?.includes(k) && (
+            <EstimateBadge
+              title={`${ESTIMATED_FIELD_LABEL[k]} 추정값 (이전 버전에서 자동 입력) · 직접 고치거나 '확인'을 누르면 해제`}
+              onConfirm={() => setRecord(i, dropEstimate(r, k))}
+            />
+          )}
+        </span>
+        {k === 'bonus' && (
+          <span className="col-start-2 text-[13px] text-orange-800" data-testid="bonus-note">
+            연구수당·연구개발능률성과급은 넣지 마세요 (고시 제65조③)
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <SidePanel
@@ -249,16 +288,35 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
         <ul className="list-disc pl-4 text-xs text-slate-500">
           <li>각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 급여 적용</li>
           <li>계상 기준 연간총액 = 기본급 + '포함' 체크 항목 · 월 단가 = 연간총액 ÷ 12</li>
-          <li>추정: 4대보험 = (기본급+수당+상여) × {ratePct} (기본 프리셋, 확인 필요) · 퇴직급여충당금 = (기본급+수당+상여) ÷ 12</li>
         </ul>
+        {notice && (
+          <p className="text-[13px] text-orange-800" data-testid="estimate-notice">
+            {notice.replace(' — 인력 상세에서 확인', '')} · 아래 '추가 설정'에서 값을 확인하세요 (기본급을 고쳐도 다시 추정하지 않음)
+          </p>
+        )}
         {p.salaryHistory.length === 0 && <p className="text-sm text-red-700">급여 이력 없음</p>}
         {p.salaryHistory.map((r, i) => {
           const s = r.components;
-          const est = new Set(r.estimated ?? []);
           return (
             <div key={i} className="space-y-1.5 rounded border border-slate-200 p-2">
               <div className="flex items-center gap-2">
-                <YmInput ariaLabel="적용 시작월" value={r.effectiveFrom} onChange={(v) => setRecord(i, { ...r, effectiveFrom: v })} />
+                {r.openStart ? (
+                  <span className="flex items-center gap-1.5 text-xs text-slate-600" title="언제부터의 급여인지 정하지 않음 · 앞선 급여가 없는 달에도 적용">
+                    처음부터 적용
+                    <button
+                      type="button"
+                      className="text-brand-700 hover:underline"
+                      onClick={() => {
+                        const { openStart: _open, ...rest } = r;
+                        setRecord(i, { ...rest, effectiveFrom: hireYmOf(p) ?? thisMonth() });
+                      }}
+                    >
+                      시작월 정하기
+                    </button>
+                  </span>
+                ) : (
+                  <YmInput ariaLabel="적용 시작월" value={r.effectiveFrom} onChange={(v) => setRecord(i, { ...r, effectiveFrom: v })} />
+                )}
                 <span className="text-xs text-slate-500 tabular-nums">{untilLabel(r)}</span>
                 <span className="ml-auto text-xs text-slate-600 tabular-nums">
                   연간총액 {showAmounts ? `${fmtNum(annualTotal(s))}원` : '●●●'}
@@ -280,40 +338,15 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
                   onReveal={() => setShowAmounts(true)}
                   onChange={(v) => editComponent(i, r, 'baseSalary', v)}
                 />
-                {OPTIONAL_ITEMS.map((k) => (
-                  <div key={k} className="contents">
-                    <span className="text-slate-600">{FIELD_LABELS[k]}</span>
-                    <span className="flex items-center gap-2">
-                      <MoneyInput
-                        ariaLabel={`${r.effectiveFrom} ${FIELD_LABELS[k]}`}
-                        value={s[k]}
-                        masked={!showAmounts}
-                        onReveal={() => setShowAmounts(true)}
-                        onChange={(v) => editComponent(i, r, k, v)}
-                      />
-                      <label className="flex items-center gap-1 text-slate-600">
-                        <input
-                          type="checkbox"
-                          checked={s.include[k]}
-                          onChange={(e) => setRecord(i, { ...r, components: { ...s, include: { ...s.include, [k]: e.target.checked } } })}
-                        />
-                        포함
-                      </label>
-                      {(k === 'insuranceEmployer' || k === 'severanceReserve') && est.has(k) && (
-                        <EstimateBadge
-                          title={`${ESTIMATED_FIELD_LABEL[k]} 자동 추정값 · 직접 고치거나 '확인'을 누르면 해제`}
-                          onConfirm={() => setRecord(i, dropEstimate(r, k))}
-                        />
-                      )}
-                    </span>
-                    {k === 'bonus' && (
-                      <span className="col-start-2 text-[13px] text-orange-800" data-testid="bonus-note">
-                        연구수당·연구개발능률성과급은 넣지 마세요 (고시 제65조③)
-                      </span>
-                    )}
-                  </div>
-                ))}
+                {PAY_ITEMS.map((k) => payItem(r, i, k))}
               </div>
+              <details data-testid={`salary-extra-${i}`} open={(props.person.salaryHistory[i]?.estimated?.length ?? 0) > 0 || undefined}>
+                <summary className="cursor-pointer text-xs text-slate-600">
+                  추가 설정 · 4대보험·퇴직급여충당금
+                  {EXTRA_ITEMS.every((k) => s[k] === 0) ? ' (비어 있음)' : ` (${EXTRA_ITEMS.some((k) => s.include[k] && s[k] > 0) ? '연간총액에 포함' : '연간총액에 미포함'})`}
+                </summary>
+                <div className="mt-1 grid grid-cols-[7rem_1fr] items-center gap-x-2 gap-y-1 text-xs">{EXTRA_ITEMS.map((k) => payItem(r, i, k))}</div>
+              </details>
             </div>
           );
         })}

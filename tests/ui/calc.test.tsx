@@ -219,13 +219,14 @@ describe('배정 없는 인원', () => {
     render(<CalcPage />);
     act(() => navStore.getState().setAddPerson(true));
     fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
-    fireEvent.change(screen.getByLabelText('새 연구원 기본급(연)'), { target: { value: '48,000,000' } });
-    // 입사일 없이 추가 → 오류, 추가 안 됨 (C12)
+    fireEvent.change(screen.getByLabelText('새 연구원 연봉'), { target: { value: '48,000,000' } });
+    // 읽을 수 없는 입사일 → 오류, 추가 안 됨 (비우는 것은 가능, D50)
     const before = current().persons.length;
+    fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-13' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
-    expect(screen.getByTestId('add-person-errors').textContent).toBe('입사일: 입력 필요');
+    expect(screen.getByTestId('add-person-errors').textContent).toBe('입사일: YYYY-MM 또는 YYYY-MM-DD');
     expect(current().persons).toHaveLength(before);
-    expect(screen.getByText('4대보험·퇴직급여충당금은 추정값으로 넣어요. 실제 금액은 인력 상세에서 고칠 수 있어요')).toBeTruthy();
+    expect(screen.getByText('월 단가 = 연봉 ÷ 12 · 4대보험·퇴직급여충당금은 필요할 때 인력 상세에서 입력')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-01' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     const p = current().persons.at(-1)!;
@@ -234,6 +235,8 @@ describe('배정 없는 인원', () => {
     expect(rowIds()).toContain(p.id);
     const row = screen.getByTestId(`row-${p.id}`);
     expect(expanded(p.id)).toBe(true);
+    expect(screen.getByTestId(`unit-price-${p.id}`).textContent).toBe('월 단가 4,000,000 = 연봉 48,000,000 ÷ 12');
+    expect(screen.queryByTestId(`estimate-notice-${p.id}`)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: '+ 과제 배정' }));
     const pick = within(row).getByRole('dialog', { name: '배정할 과제 선택' });
     fireEvent.click(within(pick).getByRole('button', { name: '과제 · 과제 기간 2026-01~2026-12' }));
@@ -446,7 +449,7 @@ describe('예시 데이터 안내 (C1)', () => {
     sample();
     act(() => navStore.getState().setAddPerson(true));
     fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
-    fireEvent.change(screen.getByLabelText('새 연구원 기본급(연)'), { target: { value: '48,000,000' } });
+    fireEvent.change(screen.getByLabelText('새 연구원 연봉'), { target: { value: '48,000,000' } });
     fireEvent.change(screen.getByLabelText('새 연구원 입사일'), { target: { value: '2026-01' } });
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(screen.queryByTestId('sample-banner')).toBeNull();

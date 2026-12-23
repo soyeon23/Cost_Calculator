@@ -1,6 +1,7 @@
 /** 목록 한 줄: 이름(직급) | 월 최대 참여율 막대 | % | 인건비 | 상태. 누르면 고칠 방법 + 과제 행 */
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Assignment, Dataset, Person, Project } from '../../domain/types';
+import { estimateNotice } from '../../engine/estimate';
 import type { CostReport } from '../../engine/report';
 import { useApp } from '../../store';
 import { issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
@@ -9,7 +10,7 @@ import { assignmentTags, fullRange, personTags } from '../calculator/tags';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
-import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, personProjectTotal, type PersonStatus, type RateSummary } from './model';
+import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, personProjectTotal, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
 export const COLS = 'grid grid-cols-[minmax(140px,190px)_minmax(140px,1fr)_64px_128px_minmax(200px,300px)] items-center gap-x-5';
@@ -116,6 +117,8 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
   const unassigned = d.projects.filter((pj) => !assigned.includes(pj) && projectSpan(pj));
   const externals = d.externalParticipations.filter((x) => x.personId === p.id);
   const first = status.reasons[0];
+  const unitPrice = unitPriceText(p, thisMonth());
+  const notice = estimateNotice(p);
 
   return (
     <div className={cx(COLS, 'px-5 pb-3')}>
@@ -135,6 +138,25 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
             </button>
           </span>
         </div>
+        {(unitPrice || notice) && (
+          <p className="text-[13px] text-slate-600">
+            {unitPrice && (
+              <span className="tabular-nums" data-testid={`unit-price-${p.id}`}>
+                {unitPrice}
+              </span>
+            )}
+            {notice && (
+              <button
+                type="button"
+                className="ml-2 text-orange-800 hover:underline"
+                data-testid={`estimate-notice-${p.id}`}
+                onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id, section: 'salary' })}
+              >
+                {notice}
+              </button>
+            )}
+          </p>
+        )}
         <TagList tags={personTags(p)} label={`${p.name} 퇴사·휴직`} onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })} />
         {splittable.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[13px]">

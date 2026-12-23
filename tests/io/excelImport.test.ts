@@ -76,7 +76,7 @@ describe('정상 가져오기', () => {
   const p = (name: string) => d.persons.find((x) => x.name === name)!;
 
   it('미리보기 건수', () => {
-    expect(r.preview).toEqual({ persons: 3, projects: 2, assignments: 4, leaves: 1, externals: 1, salaryRecords: 3, noSalaryPersons: 1, estimatedPersons: 1 });
+    expect(r.preview).toEqual({ persons: 3, projects: 2, assignments: 4, leaves: 1, externals: 1, salaryRecords: 3, noSalaryPersons: 1, noInsurancePersons: 1 });
   });
 
   it('인력: 월만 쓴 입사일 = 1일, 퇴사일 = 말일 (고용 구분은 받지 않음, 재원은 배정마다)', () => {
@@ -85,7 +85,7 @@ describe('정상 가져오기', () => {
     expect(d.persons.some((x) => 'hireType' in x)).toBe(false);
   });
 
-  it('급여: 쉼표 금액, 빈 4대보험·퇴직충당금은 추정 + 추정 표시, 포함 기본 Y', () => {
+  it('급여: 쉼표 금액, 빈 4대보험·퇴직충당금은 추정하지 않고 0 (D51), 포함 기본 Y', () => {
     const [h1, h2] = p('가상하나').salaryHistory;
     expect(h1).toEqual({
       effectiveFrom: '2026-01',
@@ -97,11 +97,10 @@ describe('정상 가져오기', () => {
         baseSalary: 63_000_000,
         allowances: 0,
         bonus: 0,
-        insuranceEmployer: Math.floor(63_000_000 * 0.105),
-        severanceReserve: Math.floor(63_000_000 / 12),
+        insuranceEmployer: 0,
+        severanceReserve: 0,
         include: { allowances: true, bonus: false, insuranceEmployer: true, severanceReserve: true },
       },
-      estimated: ['insuranceEmployer', 'severanceReserve'],
     });
     expect(p('가상세찌').salaryHistory).toEqual([]);
   });
@@ -145,14 +144,14 @@ describe('정상 가져오기', () => {
     ]);
   });
 
-  it('휴직·외부 참여, 엔진 계산과 추정 알림', () => {
+  it('휴직·외부 참여, 엔진 계산 (추정 알림 없음)', () => {
     expect(p('가상하나').leaves).toEqual([{ start: '2027-02', end: '2027-03', type: '육아휴직' }]);
     expect(d.externalParticipations).toEqual([
       { id: 'x1', personId: p('가상세찌').id, title: '가상 외부 과제', organization: '가상대학교', role: 'member', start: '2026-06', end: '2026-11', rate: 10 },
     ]);
     const rep = computeReport(d);
     expect(rep.total.total).toBeGreaterThan(0);
-    expect(rep.issues.some((i) => i.code === 'ESTIMATED_INPUT' && i.personId === p('가상하나').id)).toBe(true);
+    expect(rep.issues.some((i) => i.code === 'ESTIMATED_INPUT')).toBe(false);
     // 급여 없는 인원: 금액 0, 참여율 점검은 동작 (50% + 외부 10%)
     expect(rep.persons.find((x) => x.personId === p('가상세찌').id)).toBeUndefined();
     expect(Math.max(...rep.personMonths.filter((m) => m.personId === p('가상세찌').id).map((m) => m.totalBp))).toBe(6000);
