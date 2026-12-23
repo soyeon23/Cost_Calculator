@@ -10,7 +10,6 @@ import { addPeople, autoPeriod, setYearRate, yearCells, type YearCell } from '..
 import { yearAmounts, type YearAmount } from '../../engine/yearView';
 import { FUND_SOURCE_LABEL, selectableFundSources } from '../../engine/suggest';
 import { useApp } from '../../store';
-import { AssignmentPopover } from '../calculator/AssignmentPopover';
 import { parseRate, thisMonth } from '../calculator/model';
 import { YearAmountText } from '../cards/PersonRow';
 import { RevealAllButton, Secret, SecretInput } from '../components/Secret';
@@ -26,7 +25,6 @@ export function ParticipantsSection({ project }: { project: Project }) {
   const setAssignments = useApp((s) => s.setAssignments);
   const upsertPerson = useApp((s) => s.upsertPerson);
   const [picking, setPicking] = useState(false);
-  const [popover, setPopover] = useState<{ personId: string; anchor: DOMRect }>();
   const result = getReport(d);
   const people = d.persons.filter((p) => d.assignments.some((a) => a.projectId === project.id && a.personId === p.id));
   const years = [...project.periods].sort((a, b) => a.year - b.year);
@@ -39,8 +37,6 @@ export function ParticipantsSection({ project }: { project: Project }) {
     if (list.some((a) => a.rate !== null) && !window.confirm(`${personName(p)}의 이 과제 참여율을 모두 지우고 뺄까요?\n조직 인원에는 그대로 남습니다.`)) return;
     setAssignments((x) => x.assignments.filter((a) => a.projectId !== project.id || a.personId !== p.id));
   };
-
-  const pop = popover && d.persons.find((p) => p.id === popover.personId);
 
   return (
     <div id="project-people" className="scroll-mt-2">
@@ -96,7 +92,7 @@ export function ParticipantsSection({ project }: { project: Project }) {
                     const list = mine(p.id);
                     const cells = yearCells(d, p.id, project.id);
                     const amounts = result.ok ? yearAmounts(d, result.report, p.id, project.id) : [];
-                    const open = (el: HTMLElement) => setPopover({ personId: p.id, anchor: el.getBoundingClientRect() });
+                    const open = () => navStore.getState().openAssign({ personId: p.id, projectId: project.id });
                     return (
                       <tr key={p.id} className="border-t border-sage-100 align-top" data-testid={`participant-${p.id}`}>
                         <td className="py-1.5 pr-2">
@@ -146,7 +142,7 @@ export function ParticipantsSection({ project }: { project: Project }) {
                           />
                         </td>
                         <td className="py-1.5 text-right text-[13px] whitespace-nowrap">
-                          <button type="button" className="mr-2 text-brand-700 hover:underline" aria-label={`${personName(p)} 기간 설정`} title="기간 직접 정하기 · 기간 나누기" onClick={(e) => open(e.currentTarget)}>
+                          <button type="button" className="mr-2 text-brand-700 hover:underline" aria-label={`${personName(p)} 기간 설정`} title="기간 직접 정하기 · 기간 나누기" onClick={open}>
                             기간
                           </button>
                           <button type="button" className="text-slate-500 hover:text-red-700" aria-label={`${personName(p)} 빼기`} onClick={() => remove(p)}>
@@ -160,18 +156,6 @@ export function ParticipantsSection({ project }: { project: Project }) {
               </table>
             </div>
           </>
-        )}
-        {pop && popover && (
-          <AssignmentPopover
-            key={pop.id}
-            person={pop}
-            project={project}
-            company={d.company}
-            assignments={mine(pop.id)}
-            issues={result.ok ? result.report.issues.filter((i) => i.personId === pop.id && i.projectId === project.id) : []}
-            anchor={popover.anchor}
-            onClose={() => setPopover(undefined)}
-          />
         )}
       </Section>
     </div>

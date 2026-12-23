@@ -7,6 +7,7 @@ import { computeReport } from '../../src/engine/report';
 import { scopeAmounts, scopeOptions } from '../../src/engine/yearView';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
+import { AddPersonDialog } from '../../src/ui/cards/AddPersonDialog';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
 import { employmentOf, statusScope } from '../../src/ui/cards/employment';
 import { thisMonth } from '../../src/ui/calculator/model';
@@ -14,6 +15,7 @@ import { projectTable } from '../../src/ui/cards/projectTable';
 import { navStore } from '../../src/ui/nav';
 import { ResultsPage } from '../../src/ui/pages/ResultsPage';
 import { NEW_PROJECT } from '../../src/ui/panels/ProjectPanel';
+import { PersonAssignDialog } from '../../src/ui/sheet/PersonAssignDialog';
 import { fmtNum, todayDate } from '../../src/ui/util';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
@@ -58,11 +60,25 @@ const sample = () => {
   render(<CalcPage />);
   return current();
 };
+/** 계산기 + 앱이 함께 띄우는 창(사람별 배정 · 연구원 추가) */
+const renderAll = () =>
+  render(
+    <>
+      <CalcPage />
+      <PersonAssignDialog />
+      <AddPersonDialog />
+    </>,
+  );
+const typeIn = (el: HTMLElement, value: string) => {
+  fireEvent.focus(el);
+  fireEvent.change(el, { target: { value } });
+  fireEvent.blur(el);
+};
 const idOf = (name: string) => current().persons.find((p) => p.name === name)!.id;
 
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
-  navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, tab: 'calc' });
+  navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, assign: undefined, tab: 'calc' });
 });
 afterEach(() => {
   cleanup();
@@ -224,9 +240,9 @@ describe('배정 없는 인원', () => {
     expect(screen.getByTestId('employment-p1').textContent).toBe('미배정');
   });
 
-  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, + 과제 배정 → 과제 선택 창 → 배정 입력 팝오버 (기간을 정해야 저장)', () => {
+  it('+ 연구원으로 추가한 인원은 배정이 없어도 표시, + 과제 배정 → 사람별 배정 창 → 자동 기간으로 배정', () => {
     load(data());
-    render(<CalcPage />);
+    renderAll();
     act(() => navStore.getState().setAddPerson(true));
     fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
     fireEvent.change(screen.getByLabelText('새 연구원 연봉'), { target: { value: '48,000,000' } });
@@ -251,26 +267,25 @@ describe('배정 없는 인원', () => {
     expect(screen.getByTestId(`unit-price-${p.id}`).textContent).toBe('월 단가 4,000,000 = 연봉 48,000,000 ÷ 12');
     expect(screen.queryByTestId(`estimate-notice-${p.id}`)).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: '+ 과제 배정' }));
-    const pick = within(row).getByRole('dialog', { name: '배정할 과제 선택' });
-    fireEvent.click(within(pick).getByRole('button', { name: '과제 · 과제 기간 2026-01~2026-12' }));
-    expect(screen.queryByRole('dialog', { name: '배정할 과제 선택' })).toBeNull();
-    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 고르기만 해서는 저장 안 함
-    const pop = screen.getByRole('dialog', { name: '홍가상 × 과제 배정' });
-    fireEvent.change(within(pop).getByLabelText('참여율'), { target: { value: '20' } });
-    // 기간을 정하지 않으면 자동 (A3). '기간 직접 정하기'에서 한쪽만 정하면 오류
-    expect(within(pop).getByTestId('period-text').textContent).toBe('2026-01~2026-12 (자동)');
-    expect(within(pop).queryByRole('button', { name: /^과제 시작부터/ })).toBeNull();
-    fireEvent.click(within(pop).getByRole('button', { name: '기간 직접 정하기' }));
-    fireEvent.click(within(pop).getByRole('button', { name: /^과제 시작부터/ }));
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
-    expect(within(pop).getByText('참여 종료월을 정하세요')).toBeTruthy();
-    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]);
-    fireEvent.click(within(pop).getByRole('button', { name: /^과제 종료까지/ }));
+    const dlg = within(screen.getByRole('dialog', { name: '홍가상 배정' }));
+    typeIn(dlg.getByLabelText('과제 1차 2026년 참여율'), '20');
+    expect(current().assignments.filter((a) => a.personId === p.id)).toEqual([]); // 적용 전에는 저장 안 함
     // 공고일 없는 과제: 재원 제안은 현물 + 판정 불가 안내
-    expect((within(pop).getByLabelText('재원') as HTMLSelectElement).value).toBe('inKind');
-    expect(within(pop).getByTestId('fund-note').textContent).toContain('공고일 미입력: 신규채용 판정 불가');
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
-    expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20, fundSource: 'inKind' }]);
+    expect((dlg.getByLabelText('과제 재원') as HTMLSelectElement).value).toBe('inKind');
+    expect(dlg.getByText(/공고일 미입력: 신규채용 판정 불가/)).toBeTruthy();
+    fireEvent.click(dlg.getByRole('button', { name: '적용' }));
+    expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20, fundSource: 'inKind', autoYear: 1 }]);
+  });
+
+  it('인원·참여율 탭에서 + 연구원을 쓰면 탭을 옮기지 않음', () => {
+    load(data());
+    navStore.setState({ tab: 'sheet' });
+    render(<AddPersonDialog />);
+    act(() => navStore.getState().setAddPerson(true));
+    fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(current().persons.at(-1)!.name).toBe('홍가상');
+    expect(navStore.getState().tab).toBe('sheet');
   });
 });
 
@@ -374,8 +389,8 @@ describe('연도·연차 기준 인건비와 잔여 (A5·A6, D55)', () => {
   });
 });
 
-describe('기간을 정하지 않은 새 배정 (A3, D53)', () => {
-  it('연차마다 자동 기간으로 한 줄씩, 입사 전 연차는 만들지 않음', () => {
+describe('새 배정의 자동 기간 (A3, D53)', () => {
+  it('넣은 연차만 자동 기간으로 한 줄씩, 입사 전 연차에 넣으면 창에서 바로 오류', () => {
     const periods = [2025, 2026, 2027].map((y, i) => ({ year: i + 1, start: `${y}-01`, end: `${y}-12` }));
     load(
       dataset({
@@ -384,14 +399,18 @@ describe('기간을 정하지 않은 새 배정 (A3, D53)', () => {
         assignments: [assignment({ personId: 'p1', projectId: 'pk', start: '2027-01', end: '2027-12', rate: 10 })],
       }),
     );
-    render(<CalcPage />);
+    renderAll();
     fireEvent.click(screen.getByLabelText('가나다 펼치기'));
     fireEvent.click(screen.getByRole('button', { name: '+ 과제 배정' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: '배정할 과제 선택' })).getByRole('button', { name: /^과제/ }));
-    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
-    expect(within(pop).getByTestId('period-text').textContent).toBe('2026-03-16~2027-12 (자동 · 연차 2개에 같은 참여율)');
-    fireEvent.change(within(pop).getByLabelText('참여율'), { target: { value: '20' } });
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    const dlg = within(screen.getByRole('dialog', { name: '가나다 배정' }));
+    if (dlg.queryByRole('button', { name: /^종료 과제 보기/ })) fireEvent.click(dlg.getByRole('button', { name: /^종료 과제 보기/ }));
+    typeIn(dlg.getByLabelText('과제 1차 2025년 참여율'), '20');
+    expect(dlg.getByTestId('assign-issues').textContent).toContain('입사');
+    typeIn(dlg.getByLabelText('과제 1차 2025년 참여율'), '');
+    fireEvent.click(screen.getByRole('button', { name: '이 해 참여 빼기' }));
+    typeIn(dlg.getByLabelText('과제 2차 2026년 참여율'), '20');
+    typeIn(dlg.getByLabelText('과제 3차 2027년 참여율'), '20');
+    fireEvent.click(dlg.getByRole('button', { name: '적용' }));
     expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.autoYear, a.start, a.end, a.rate])).toEqual([[2, '2026-03-16', '2026-12', 20], [3, '2027-01', '2027-12', 20]]);
   });
 });
@@ -413,15 +432,29 @@ describe('참여율 비우기', () => {
 
   it('비우면 삭제하지 않고 참여율 미정, 삭제는 설정 창에서', () => {
     load(base({}));
-    render(<CalcPage />);
+    renderAll();
     expect(clear().placeholder).toBe('미정');
     expect(window.confirm).not.toHaveBeenCalled();
     expect(current().assignments).toMatchObject([{ id: 'a', rate: null }]);
     fireEvent.click(screen.getByLabelText('가나다 과제 배정 설정'));
-    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
-    fireEvent.click(within(pop).getByRole('button', { name: '삭제' }));
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    const dlg = within(screen.getByRole('dialog', { name: '가나다 배정' }));
+    typeIn(dlg.getByLabelText('과제 1차 2026년 참여율'), '');
+    fireEvent.click(screen.getByRole('button', { name: '이 해 참여 빼기' }));
+    fireEvent.click(dlg.getByRole('button', { name: '적용' }));
     expect(current().assignments).toEqual([]);
+  });
+
+  it('여러 연차에 걸친 배정은 숫자만 보이고, 누르면 배정 창에서 연차별로 고침', () => {
+    const d = base({ end: '2027-12' });
+    load({ ...d, projects: [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }, { year: 2, start: '2027-01', end: '2027-12' }] })] });
+    renderAll();
+    fireEvent.click(screen.getByLabelText('가나다 펼치기'));
+    expect(screen.queryByLabelText('가나다 과제 참여율')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '가나다 과제 참여율 30% · 연차 2개에 같은 참여율, 눌러서 연차별로 수정' }));
+    const dlg = within(screen.getByRole('dialog', { name: '가나다 배정' }));
+    typeIn(dlg.getByLabelText('과제 2차 2027년 참여율'), '40');
+    fireEvent.click(dlg.getByRole('button', { name: '적용' }));
+    expect(current().assignments.map((a) => [a.start, a.end, a.rate])).toEqual([['2026-01', '2026-12', 30], ['2027-01', '2027-12', 40]]);
   });
 
   it('기본값이 아닌 배정은 이름표(줄임 없이), 설정 버튼, 비워도 기간·역할은 그대로', () => {
@@ -533,39 +566,30 @@ describe('기간 나누기 · 초과 기간만 나누기 (C4·C5)', () => {
       ],
     });
 
-  it('설정 › 기간 나누기: 나눌 날을 넣으면 두 줄, 참여율 복사, 적용해야 저장', () => {
+  it('설정 → 배정 창의 기간 나누기: 두 줄로, 참여율을 바꾸고 적용해야 저장', () => {
     load(two());
-    render(<CalcPage />);
+    renderAll();
     fireEvent.click(screen.getByLabelText('가나다 과제 배정 설정'));
-    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
-    expect(within(pop).queryByText(/배정 추가/)).toBeNull();
-    fireEvent.click(within(pop).getByRole('button', { name: '기간 나누기' }));
-    fireEvent.change(within(pop).getByLabelText('나눌 날'), { target: { value: '2026-01' } });
-    fireEvent.click(within(pop).getByRole('button', { name: '나누기' }));
-    expect(within(pop).getByText(/안의 날/)).toBeTruthy(); // 시작 달에서는 못 나눔
-    fireEvent.change(within(pop).getByLabelText('나눌 날'), { target: { value: '2026-07' } });
-    fireEvent.click(within(pop).getByRole('button', { name: '나누기' }));
-    expect(within(pop).getAllByLabelText('참여율').map((e) => (e as HTMLInputElement).value)).toEqual(['60', '60']);
+    const dlg = within(screen.getByRole('dialog', { name: '가나다 배정' }));
+    fireEvent.click(dlg.getByRole('button', { name: '과제 1차 기간 나누기' }));
+    typeIn(dlg.getByLabelText('과제 1차 2번째 참여율'), '40');
     expect(current().assignments).toHaveLength(2); // 아직 저장 안 함
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
-    expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.start, a.end, a.rate])).toEqual([['2026-01', '2026-06', 60], ['2026-07', '2026-12', 60]]);
+    fireEvent.click(dlg.getByRole('button', { name: '적용' }));
+    expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.start, a.end, a.rate])).toEqual([['2026-01', '2026-06', 60], ['2026-07', '2026-12', 40]]);
   });
 
-  it('참여율 초과 → [초과 기간만 나누기] → 초과 구간 앞뒤로 나뉜 설정 창, 참여율은 직접 정함', () => {
+  it('참여율 초과 → [초과 기간만 나누기] → 초과 구간 앞뒤로 나뉜 배정 창, 참여율은 직접 정함', () => {
     load(two());
-    render(<CalcPage />);
+    renderAll();
     expect(expanded('p1')).toBe(true);
-    // '다른 과제'는 배정 전체가 초과 기간이라 나눌 수 없음 → 버튼은 '과제'만
-    const btns = screen.getAllByRole('button', { name: /^초과 기간만 나누기/ });
-    expect(btns.map((b) => b.textContent)).toEqual(['초과 기간만 나누기 · 과제']);
-    fireEvent.click(btns[0]!);
-    const pop = screen.getByRole('dialog', { name: '가나다 × 과제 배정' });
-    expect(within(pop).getByTestId('over-note').textContent).toContain('2026-04~2026-06');
-    expect(within(pop).getAllByLabelText('참여율').map((e) => (e as HTMLInputElement).value)).toEqual(['60', '60', '60']);
+    fireEvent.click(screen.getByRole('button', { name: '초과 기간만 나누기' }));
+    const dlg = within(screen.getByRole('dialog', { name: '가나다 배정' }));
+    // '다른 과제'는 배정 전체가 초과 기간이라 나눌 수 없음 → '과제'만 펼침
+    expect(dlg.getAllByLabelText(/번째 참여율$/).map((e) => (e as HTMLInputElement).value)).toEqual(['60%', '60%', '60%']);
+    expect(dlg.getByText('참여율 초과 기간')).toBeTruthy();
     expect(current().assignments).toHaveLength(2);
-    const rates = within(pop).getAllByLabelText('참여율');
-    fireEvent.change(rates[1]!, { target: { value: '50' } });
-    fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
+    typeIn(dlg.getByLabelText('과제 1차 2번째 참여율'), '50');
+    fireEvent.click(dlg.getByRole('button', { name: '적용' }));
     expect(current().assignments.filter((a) => a.projectId === 'pj').map((a) => [a.start, a.end, a.rate])).toEqual([
       ['2026-01', '2026-03', 60],
       ['2026-04', '2026-06', 50],
@@ -599,6 +623,7 @@ describe('예시 데이터 안내 (C1)', () => {
 
   it('직접 연구원을 추가하면 안내가 사라짐', () => {
     sample();
+    render(<AddPersonDialog />);
     act(() => navStore.getState().setAddPerson(true));
     fireEvent.change(screen.getByLabelText('새 연구원 이름'), { target: { value: '홍가상' } });
     fireEvent.change(screen.getByLabelText('새 연구원 연봉'), { target: { value: '48,000,000' } });

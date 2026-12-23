@@ -94,7 +94,8 @@ describe('참여 인원', () => {
     const cell = screen.getByLabelText('가상A 3차 참여율');
     expect(cell.textContent).toBe('30% → 50%');
     fireEvent.click(cell);
-    expect(screen.getByRole('dialog', { name: /가상A × .* 배정/ })).toBeTruthy();
+    expect(navStore.getState().assign).toEqual({ personId: 'a', projectId: 'x' });
+    act(() => navStore.getState().openAssign(undefined));
   });
 
   it('재원·역할은 그 사람의 모든 연차에, 빼기는 배정만 지우고 인력은 남김', () => {

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../store';
 import { createQuickPerson, quickPersonDateErrors } from '../calculator/model';
 import { DateTextInput, SalaryInput } from '../components/inputs';
-import { navStore, useNav } from '../nav';
+import { navStore, scrollToElement, useNav } from '../nav';
 import { inputCls, newId } from '../util';
 
 /** 상단 '연구원 추가' (C12, D51): 이름만 필수. 연봉·입사일은 나중에 넣을 수 있고, 4대보험·퇴직급여충당금은 추정하지 않음 */
@@ -40,7 +40,9 @@ export function AddPersonDialog() {
     const p = createQuickPerson(newId('person'), { name, position, annual: base ?? 0, hireDate, resignDate });
     upsertPerson(p);
     close();
-    navStore.getState().focus({ kind: 'row', personId: p.id });
+    // 인원·참여율 표에서는 그 자리에서 맨 아래 줄로 추가. 다른 탭이면 계산기 목록의 그 사람으로
+    if (navStore.getState().tab === 'sheet') scrollToElement(`sheet-${p.id}`);
+    else navStore.getState().focus({ kind: 'row', personId: p.id });
   };
 
   return (

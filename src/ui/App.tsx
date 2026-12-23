@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { useApp } from '../store';
+import { AddPersonDialog } from './cards/AddPersonDialog';
 import { CalcPage } from './cards/CalcPage';
 import { SaveStatus } from './components/SaveStatus';
 import { navStore, useNav, type TabId } from './nav';
@@ -97,6 +98,7 @@ export function App() {
       {ready && panel?.kind === 'project' && <ProjectPanel projectId={panel.id} />}
       {ready && <GoalSeekDialog />}
       {ready && <PersonAssignDialog />}
+      {ready && <AddPersonDialog />}
     </div>
   );
 }

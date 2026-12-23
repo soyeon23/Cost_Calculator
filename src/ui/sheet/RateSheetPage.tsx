@@ -208,7 +208,7 @@ export function RateSheetPage() {
               };
               const cells = new Map(d.projects.map((pj) => [pj.id, yearCells(d, p.id, pj.id)]));
               return (
-                <tr key={p.id} data-testid={`sheet-row-${p.id}`}>
+                <tr key={p.id} id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`}>
                   {columns.map((c, k) => {
                     const cell = c.kind === 'rate' ? cells.get(c.projectId)!.find((x) => x.year === c.projectYear)! : undefined;
                     return (

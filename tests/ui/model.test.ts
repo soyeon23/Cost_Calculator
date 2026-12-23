@@ -5,17 +5,12 @@ import {
   buildGrid,
   createQuickPerson,
   quickPersonDateErrors,
-  draftAssignment,
   isDefaultAssignment,
   normalizeDateInput,
   parseRate,
-  quickEnds,
-  quickStarts,
   setLatestBaseSalary,
 } from '../../src/ui/calculator/model';
 import { dataset, person, project, salary } from '../engine/fixtures';
-
-const NOW = new Date(2026, 11, 21);
 
 describe('빠른 추가', () => {
   it('입사일(선택) · 퇴사일(선택) 검사: 월만 넣으면 입사 1일 · 퇴사 말일', () => {
@@ -66,29 +61,6 @@ describe('기본값 배정', () => {
       { year: 1, start: '2026-04', end: '2026-12' },
       { year: 2, start: '2027-01', end: '2027-12' },
     ],
-  });
-
-  const sme = { size: 'sme' as const, specialistRegistered: false };
-
-  it('새 배정 초안: 참여 기간은 비움(짐작하지 않음), 재원은 제안값', () => {
-    const hired = person({ id: 'p1', hireDate: '2026-02-02' });
-    expect(draftAssignment('a1', hired, pj, sme)).toEqual({ id: 'a1', personId: 'p1', projectId: 'pj', role: 'member', start: '', end: '', rate: 0, fundSource: 'inKind' });
-    expect(draftAssignment('a1', hired, { ...pj, announceDate: '2026-03-02' }, sme).fundSource).toBe('cashNewHire');
-    expect(draftAssignment('a1', hired, { ...pj, announceDate: '2026-03-02' }, { ...sme, size: 'large' }).fundSource).toBe('inKind');
-  });
-
-  it('빠른 선택: [과제 시작부터] [입사월부터] [이번 달부터] / [과제 종료까지] [퇴사월까지]', () => {
-    const p = person({ id: 'p1', hireDate: '2025-12-22', resignDate: '2027-06-30' });
-    expect(quickStarts(p, pj, NOW)).toEqual([
-      { label: '과제 시작부터', value: '2026-04' },
-      { label: '입사월부터', value: '2025-12' },
-      { label: '이번 달부터', value: '2026-12' },
-    ]);
-    expect(quickEnds(p, pj)).toEqual([
-      { label: '과제 종료까지', value: '2027-12' },
-      { label: '퇴사월까지', value: '2027-06' },
-    ]);
-    expect(quickEnds(person({ id: 'x' }), pj)).toEqual([{ label: '과제 종료까지', value: '2027-12' }]);
   });
 
   it('과제 전체 기간 · 참여 역할이면 과제 기간을 따라가는 배정 (재원은 보지 않음)', () => {

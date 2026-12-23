@@ -82,7 +82,7 @@ export const navStore = createStore<NavState>()((set) => ({
   showSecrets: false,
   secretSeq: 0,
   setShowSecrets: (showSecrets) => set((s) => ({ showSecrets, secretSeq: s.secretSeq + 1 })),
-  setAddPerson: (open) => set(open ? { addPersonOpen: true, tab: 'calc' } : { addPersonOpen: false }),
+  setAddPerson: (addPersonOpen) => set({ addPersonOpen }),
   openGoalSeek: (goalSeek) => set({ goalSeek }),
   openAssign: (assign) => set({ assign }),
   sheet: { shown: [] },

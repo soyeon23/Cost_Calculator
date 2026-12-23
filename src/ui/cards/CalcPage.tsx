@@ -6,19 +6,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CostReport } from '../../engine/report';
 import { useApp } from '../../store';
 import { SampleBanner } from '../components/SampleBanner';
-import { AssignmentPopover } from '../calculator/AssignmentPopover';
 import { buildGrid, thisMonth, type GridRow } from '../calculator/model';
 import { navStore, scrollToElement, useNav } from '../nav';
 import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
 import { StartGuide } from './StartGuide';
 import { SummaryCards } from './SummaryCards';
 import { RevealAllButton } from '../components/Secret';
-import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
 import { computeRemaining, remainingScope, scopeAmounts, scopeOptions } from '../../engine/yearView';
 import { employmentOf, employmentReason, employmentText, statusScope, type Employment, type EmploymentStatus } from './employment';
 import { fmtRange, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize } from './model';
-import { COLS, PersonRow, type PopoverRequest } from './PersonRow';
+import { COLS, PersonRow } from './PersonRow';
 
 type Mode = 'all' | 'check';
 /** 상태 거르기에 더하는 '연봉 미입력' (재직·참여 상태와 겹칠 수 있음, A4) */
@@ -49,7 +47,6 @@ export function CalcPage() {
   const [overrides, setOverrides] = useState<Map<string, boolean>>(new Map());
   // 방금 추가했거나 이동해 온 인원은 정상·배정 없음이어도 계속 표시
   const [pinned, setPinned] = useState<Set<string>>(new Set());
-  const [popover, setPopover] = useState<PopoverRequest | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -118,10 +115,6 @@ export function CalcPage() {
   const firstProblem = sorted.find((x) => x.status.level)?.row.person.id;
   const isExpanded = (id: string) => overrides.get(id) ?? id === firstProblem;
   const toggle = (id: string) => setOverrides((m) => new Map(m).set(id, !isExpanded(id)));
-
-  const popPerson = popover && dataset.persons.find((p) => p.id === popover.personId);
-  const popProject = popover && dataset.projects.find((p) => p.id === popover.projectId);
-  const popCell = popover && grid.rows.find((x) => x.person.id === popover.personId)?.cells.find((c) => c.projectId === popover.projectId);
 
   const showCheck = () => {
     setMode('check');
@@ -314,7 +307,6 @@ export function CalcPage() {
                 expanded={isExpanded(x.row.person.id)}
                 onToggle={() => toggle(x.row.person.id)}
                 highlight={highlight !== undefined && highlight.kind !== 'project' && highlight.personId === x.row.person.id}
-                onPopover={setPopover}
               />
             ))}
             {collapseNormals && hiddenNormals > 0 && mode === 'all' && (
@@ -344,21 +336,6 @@ export function CalcPage() {
         </>
       )}
 
-      {popover && popPerson && popProject && popCell && (
-        <AssignmentPopover
-          key={`${popover.personId}-${popover.projectId}-${popover.initialRate ?? ''}-${popover.overRanges ? 'over' : ''}`}
-          person={popPerson}
-          project={popProject}
-          company={dataset.company}
-          initialRate={popover.initialRate}
-          overRanges={popover.overRanges}
-          assignments={popCell.assignments}
-          issues={popCell.issues}
-          anchor={popover.anchor}
-          onClose={() => setPopover(null)}
-        />
-      )}
-      <AddPersonDialog />
     </div>
   );
 }

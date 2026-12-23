@@ -160,7 +160,12 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
         aria-modal="true"
         aria-label={`${person.name} 배정`}
         className="w-[68rem] max-w-[96vw] rounded-2xl bg-white text-sm shadow-xl"
-        onKeyDown={(e: KeyboardEvent) => e.key === 'Escape' && askClose()}
+        onKeyDown={(e: KeyboardEvent) => {
+          // 칸의 작은 선택지가 떠 있으면 그것만 닫힘. 뒤에 열린 상세 패널은 닫지 않음
+          if (e.key !== 'Escape' || document.querySelector('[data-cell-popup]')) return;
+          e.nativeEvent.stopPropagation();
+          askClose();
+        }}
       >
         <div className="flex items-baseline gap-3 px-5 pt-4 pb-2">
           <h2 className="text-lg font-bold">{person.name || '(이름 없음)'} 배정</h2>

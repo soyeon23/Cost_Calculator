@@ -1,17 +1,19 @@
 /** 목록 한 줄: 이름(직급) | 월 최대 참여율 막대 | % | 인건비 | 상태. 누르면 고칠 방법 + 과제 행 */
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import type { Assignment, Dataset, Person, Project } from '../../domain/types';
 import { estimateNotice } from '../../engine/estimate';
 import type { CostReport } from '../../engine/report';
+import { yearCells, yearLines } from '../../engine/yearRates';
 import { yearAmounts, type Remaining, type RemainingScope, type Scope, type ScopeAmounts, type YearAmount } from '../../engine/yearView';
 import { useApp } from '../../store';
-import { issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
+import { issueTitle, parseRate, thisMonth, type GridRow } from '../calculator/model';
 import { cutsForRanges, overlapsRanges } from '../calculator/split';
-import { assignmentTags, fullRange, personTags } from '../calculator/tags';
+import { assignmentTags, personTags } from '../calculator/tags';
 import { HintTag } from '../components/HintTag';
 import { MASK, Secret } from '../components/Secret';
 import { TagChip, TagList } from '../components/Tag';
-import { navStore } from '../nav';
+import { navStore, type AssignRequest } from '../nav';
+import { rateLabel } from '../sheet/model';
 import { cx, fmtNum } from '../util';
 import { UNDECIDED_RATE_TAG, type Employment } from './employment';
 import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, limitHint, unitPriceText, type PersonStatus, type RateSummary } from './model';
@@ -25,16 +27,6 @@ export interface PeriodView {
   rest: RemainingScope;
   amounts: ScopeAmounts;
   remaining: Map<string, Remaining>;
-}
-
-export interface PopoverRequest {
-  personId: string;
-  projectId: string;
-  anchor: DOMRect;
-  /** 배정이 없는 과제에 숫자를 먼저 넣은 경우: 그 참여율로 새 배정 입력을 연다 (기간·재원은 팝오버에서) */
-  initialRate?: number;
-  /** 초과 기간만 나누기(C5): 이 구간 앞뒤로 나눈 상태로 연다 */
-  overRanges?: { start: string; end: string }[];
 }
 
 const DOT = { error: 'bg-red-600', warning: 'bg-orange-500', none: 'bg-slate-400' };
@@ -55,7 +47,6 @@ export function PersonRow(props: {
   expanded: boolean;
   onToggle: () => void;
   highlight: boolean;
-  onPopover: (req: PopoverRequest) => void;
 }) {
   const { row, rate: s, status } = props;
   const p = row.person;
@@ -196,18 +187,16 @@ export const NoAmount = () => (
 function Expanded(props: Parameters<typeof PersonRow>[0]) {
   const { dataset: d, report: r, row, status } = props;
   const p = row.person;
-  const [adding, setAdding] = useState(false);
-  const addRef = useRef<HTMLDivElement>(null);
+  const openAssign = (req: Omit<AssignRequest, 'personId'> = {}) => navStore.getState().openAssign({ personId: p.id, ...req });
   const exByAsg = excludedByAssignment(r);
   const assigned = d.projects.filter((pj) => row.cells.find((c) => c.projectId === pj.id)!.assignments.length > 0);
-  // 초과 기간만 나누기(C5): 초과 구간과 겹치고, 나눌 수 있는(구간보다 긴) 배정이 있는 과제
+  // 초과 기간만 나누기(C5): 초과 구간 앞뒤로 나눌 수 있는 연차 칸이 있을 때만
   const overRanges = props.rate.overRanges.map(({ start, end }) => ({ start, end }));
-  const splittable = overRanges.length
-    ? assigned.filter((pj) =>
-        row.cells.find((c) => c.projectId === pj.id)!.assignments.some((a) => overlapsRanges(a, overRanges) && cutsForRanges(a, overRanges).length > 0),
-      )
-    : [];
-  const unassigned = d.projects.filter((pj) => !assigned.includes(pj) && projectSpan(pj));
+  const splittable =
+    overRanges.length > 0 &&
+    assigned.some((pj) =>
+      yearCells(d, p.id, pj.id).some((c) => c.kind !== 'none' && yearLines(d, p.id, pj.id, c.year).some((l) => overlapsRanges(l, overRanges) && cutsForRanges(l, overRanges).length > 0)),
+    );
   const externals = d.externalParticipations.filter((x) => x.personId === p.id);
   const first = status.reasons[0];
   const unitPrice = unitPriceText(p, thisMonth());
@@ -221,8 +210,8 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
             {first ? first.hint : '오류·경고 없음'}
           </p>
           <span className="flex shrink-0 gap-3">
-            {unassigned.length > 0 && (
-              <button type="button" className="text-brand-700 hover:underline" onClick={() => setAdding((x) => !x)}>
+            {d.projects.length > 0 && (
+              <button type="button" className="text-brand-700 hover:underline" title="모든 과제의 연차별 참여율을 한 창에서 입력" onClick={() => openAssign()}>
                 + 과제 배정
               </button>
             )}
@@ -251,52 +240,15 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
           </p>
         )}
         <TagList tags={personTags(p)} label={`${p.name} 퇴사·휴직`} onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id })} />
-        {splittable.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
-            {splittable.map((pj) => (
-              <button
-                key={pj.id}
-                type="button"
-                className="rounded-md border border-red-300 bg-white px-2 py-0.5 text-red-700 hover:bg-red-50"
-                title="초과한 기간 앞뒤로 배정을 나눈 설정 창을 엶 · 참여율은 직접 정하고 적용"
-                onClick={(e) => props.onPopover({ personId: p.id, projectId: pj.id, anchor: e.currentTarget.getBoundingClientRect(), overRanges })}
-              >
-                초과 기간만 나누기{splittable.length > 1 || assigned.length > 1 ? ` · ${pj.name || '(과제명 없음)'}` : ''}
-              </button>
-            ))}
-          </div>
-        )}
-        {adding && (
-          <div ref={addRef} role="dialog" aria-label="배정할 과제 선택" className="w-fit max-w-full rounded-xl border border-sage-300 bg-white p-2 text-[13px] shadow-md">
-            <div className="mb-1 flex items-center justify-between gap-4">
-              <span className="font-medium text-slate-700">배정할 과제 선택</span>
-              <button type="button" className="text-slate-500 hover:underline" onClick={() => setAdding(false)}>
-                닫기
-              </button>
-            </div>
-            <ul className="space-y-0.5">
-              {unassigned.map((pj) => {
-                const span = projectSpan(pj)!;
-                return (
-                  <li key={pj.id}>
-                    <button
-                      type="button"
-                      aria-label={`${pj.name || '(과제명 없음)'} · 과제 기간 ${fullRange(span)}`}
-                      className="flex w-full items-baseline justify-between gap-4 rounded px-2 py-1 text-left hover:bg-brand-50"
-                      onClick={() => {
-                        setAdding(false);
-                        props.onPopover({ personId: p.id, projectId: pj.id, anchor: addRef.current!.getBoundingClientRect() });
-                      }}
-                    >
-                      <span>{pj.name || '(과제명 없음)'}</span>
-                      <span className="text-slate-500 tabular-nums">과제 기간 {fullRange(span)}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-1 text-slate-500">고르면 참여율·재원을 정하는 창이 열려요</p>
-          </div>
+        {splittable && (
+          <button
+            type="button"
+            className="rounded-md border border-red-300 bg-white px-2 py-0.5 text-[13px] text-red-700 hover:bg-red-50"
+            title="초과한 기간 앞뒤로 나눈 배정 창을 엶 · 참여율은 직접 정하고 적용"
+            onClick={() => openAssign({ overRanges })}
+          >
+            초과 기간만 나누기
+          </button>
         )}
         {status.reasons.length > 1 && (
           <ul className="space-y-0.5 text-[13px] text-slate-600">
@@ -322,7 +274,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
                   assignments={cell.assignments}
                   issues={cell.issues}
                   excludedMonths={cell.assignments.reduce((n, a) => n + (exByAsg.get(a.id)?.length ?? 0), 0)}
-                  onPopover={(anchor, initialRate) => props.onPopover({ personId: p.id, projectId: pj.id, anchor, ...(initialRate !== undefined ? { initialRate } : {}) })}
+                  onOpen={(year) => openAssign({ projectId: pj.id, ...(year !== undefined ? { year } : {}) })}
                 />
               );
             })}
@@ -352,53 +304,65 @@ function ProjectLine(props: {
   assignments: Assignment[];
   issues: GridRow['issues'];
   excludedMonths: number;
-  onPopover: (anchor: DOMRect, initialRate?: number) => void;
+  /** 사람별 배정 창을 그 과제(·연차)에서 엶 */
+  onOpen: (year?: number) => void;
 }) {
   const { person: p, project: pj } = props;
-  const ref = useRef<HTMLDivElement>(null);
   // 행의 인건비와 같은 기준. 과제를 골라 보는 중이면 다른 과제는 합계에 없으므로 '-'
   const outside = props.view?.scope.projectId !== undefined && props.view.scope.projectId !== pj.id;
   const amount = props.view?.amounts.byPair.get(`${p.id}|${pj.id}`) ?? 0;
   const years = yearAmounts(props.d, props.r, p.id, pj.id);
-  const rows: (Assignment | undefined)[] = props.assignments.length > 0 ? props.assignments : [undefined];
-  const open = (initialRate?: number) => ref.current && props.onPopover(ref.current.getBoundingClientRect(), initialRate);
+  const rows = props.assignments;
+  const cells = yearCells(props.d, p.id, pj.id);
+  /** 배정이 걸친 연차 */
+  const yearsOf = (a: Assignment) => cells.filter((c) => c.assignments.some((x) => x.id === a.id)).map((c) => c.year);
   const level = props.issues.some((i) => i.level === 'error') ? 'error' : props.issues.some((i) => i.level === 'warning') ? 'warning' : undefined;
 
   return (
-    <div ref={ref} id={`block-${p.id}-${pj.id}`} className="scroll-mt-24 py-1" title={props.issues.length ? issueTitle(props.issues) : undefined}>
+    <div id={`block-${p.id}-${pj.id}`} className="scroll-mt-24 py-1" title={props.issues.length ? issueTitle(props.issues) : undefined}>
       {rows.map((a, k) => {
         // 기본값 = 과제 전체 기간 · 참여연구원 · 현물. 다른 항목만 이름표로 (단계 C)
-        const tags = a ? assignmentTags(a, pj) : [];
-        const custom = tags.length > 0;
+        const tags = assignmentTags(a, pj);
+        const span = yearsOf(a);
+        const open = () => props.onOpen(span[0]);
         return (
-          <div key={a?.id ?? 'new'} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-1">
+          <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-1">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cx('truncate', k > 0 && 'text-[13px] text-slate-500')}>{k === 0 ? pj.name || '(과제명 없음)' : a?.autoYear !== undefined ? `${a.autoYear}차` : `기간 ${k + 1}`}</span>
-              {k === 0 && a?.autoYear !== undefined && rows.length > 1 && <span className="shrink-0 text-[13px] text-slate-500">{a.autoYear}차</span>}
-              {custom && (
+              <span className={cx('truncate', k > 0 && 'text-[13px] text-slate-500')}>{k === 0 ? pj.name || '(과제명 없음)' : a.autoYear !== undefined ? `${a.autoYear}차` : `기간 ${k + 1}`}</span>
+              {k === 0 && a.autoYear !== undefined && rows.length > 1 && <span className="shrink-0 text-[13px] text-slate-500">{a.autoYear}차</span>}
+              {tags.length > 0 && (
                 <span className="flex shrink-0 flex-wrap gap-1" aria-label={`${p.name} ${pj.name} 기본값과 다른 항목`}>
                   {tags.map((t) => (
-                    <TagChip key={t.label} tag={t} onClick={() => open()} />
+                    <TagChip key={t.label} tag={t} onClick={open} />
                   ))}
                 </span>
               )}
-              {a && (
-                <button
-                  type="button"
-                  className="shrink-0 text-[13px] text-slate-500 hover:text-brand-700 hover:underline"
-                  title="참여 기간·역할·재원 수정, 기간 나누기"
-                  aria-label={`${p.name} ${pj.name} 배정 설정`}
-                  onMouseDown={(e) => e.nativeEvent.stopPropagation()}
-                  onClick={() => open()}
-                >
-                  설정
-                </button>
-              )}
+              <button
+                type="button"
+                className="shrink-0 text-[13px] text-slate-500 hover:text-brand-700 hover:underline"
+                title="연차별 참여율·역할·재원 수정, 기간 나누기"
+                aria-label={`${p.name} ${pj.name} 배정 설정`}
+                onClick={open}
+              >
+                설정
+              </button>
               {k === 0 && props.excludedMonths > 0 && (
                 <span className={cx('shrink-0 text-[13px]', level === 'error' ? 'text-red-700' : 'text-orange-700')}>계상 제외 {props.excludedMonths}개월</span>
               )}
             </span>
-            <RateControl person={p} project={pj} assignment={a} onNew={(rate) => open(rate)} />
+            {span.length > 1 ? (
+              <button
+                type="button"
+                aria-label={`${p.name} ${pj.name} 참여율 ${rateLabel(a.rate)} · 연차 ${span.length}개에 같은 참여율, 눌러서 연차별로 수정`}
+                title={`${span[0]}차~${span.at(-1)}차에 같은 참여율 · 눌러서 연차별로 수정`}
+                className="num h-8 w-[132px] text-center font-semibold text-slate-800 underline decoration-dotted underline-offset-4 hover:text-brand-700"
+                onClick={open}
+              >
+                {rateLabel(a.rate)}
+              </button>
+            ) : (
+              <RateControl person={p} project={pj} assignment={a} />
+            )}
             <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined} title={k === 0 && outside ? '고른 과제가 아니라 위 인건비에 넣지 않음' : undefined}>
               {k > 0 ? '' : outside ? '-' : hasNoSalary(p) && amount === 0 ? <NoAmount /> : <Secret kind="amount" text={fmtNum(amount)} label={`${p.name} ${pj.name} 금액`} />}
             </span>
@@ -418,34 +382,25 @@ function ProjectLine(props: {
   );
 }
 
-/**
- * [−] 숫자(소수 둘째 자리) [+]. 비우면 참여율 미정 (A3, D50).
- * 배정이 없는 과제는 0보다 큰 값을 넣으면(또는 +) 그 참여율로 배정 입력 팝오버를 연다
- */
-function RateControl(props: { person: Person; project: Project; assignment?: Assignment; onNew: (rate: number) => void }) {
+/** 한 연차 배정의 [−] 숫자(소수 둘째 자리) [+]. 비우면 참여율 미정 (A3, D50) */
+function RateControl(props: { person: Person; project: Project; assignment: Assignment }) {
   const { person: p, project: pj, assignment: a } = props;
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const [text, setText] = useState<string | null>(null);
   // 참여율 미정(null)은 빈칸 (D50)
-  const undecided = a?.rate === null;
-  const shown = text ?? (a && a.rate !== null ? String(a.rate) : '');
-  const current = a?.rate ?? 0;
+  const undecided = a.rate === null;
+  const shown = text ?? (a.rate !== null ? String(a.rate) : '');
+  const current = a.rate ?? 0;
 
   const setRate = (v: number) => {
     const clamped = Math.min(100, Math.max(0, Math.round(v * 100) / 100));
-    if (a) {
-      if (a.rate !== clamped) upsertAssignment({ ...a, rate: clamped });
-    } else if (clamped > 0) props.onNew(clamped);
+    if (a.rate !== clamped) upsertAssignment({ ...a, rate: clamped });
   };
 
   const commit = () => {
     if (text === null) return;
     const v = parseRate(text);
     setText(null);
-    if (!a) {
-      if (typeof v === 'number' && v > 0) props.onNew(v);
-      return;
-    }
     if (v === null && !undecided) upsertAssignment({ ...a, rate: null }); // 빈칸 = 미정. 삭제는 '설정' 창에서
   };
 
@@ -463,7 +418,7 @@ function RateControl(props: { person: Person; project: Project; assignment?: Ass
         onChange={(e) => {
           setText(e.target.value);
           const v = parseRate(e.target.value);
-          if (typeof v === 'number' && a) setRate(v); // 새 배정은 입력을 마칠 때(commit) 팝오버를 연다
+          if (typeof v === 'number') setRate(v);
         }}
         onBlur={commit}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {

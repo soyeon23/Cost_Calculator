@@ -4,7 +4,6 @@
  */
 import type {
   Assignment,
-  CompanySettings,
   Dataset,
   Issue,
   IssueLevel,
@@ -18,7 +17,6 @@ import { compareYm, endDateOf, indexToYm, isYearMonth, isYmOrDate, startDateOf, 
 import { EMPTY_SUMMARY, type CostSummary } from '../../engine/aggregate';
 import { openSalaryRecord } from '../../engine/estimate';
 import type { CostReport } from '../../engine/report';
-import { suggestFundSource } from '../../engine/suggest';
 
 // ───────── 급여 이력 ─────────
 
@@ -101,40 +99,6 @@ export function projectSpan(p: Project): { start: YearMonth; end: YearMonth } | 
 export function isDefaultAssignment(a: Assignment, p: Project): boolean {
   const span = projectSpan(p);
   return !!span && a.start === span.start && a.end === span.end && a.role === 'member';
-}
-
-/**
- * 새 배정 초안 (D35): 참여 기간은 비워 두고 사용자가 정한다(과제 기간으로 짐작하지 않음).
- * 재원은 제안 규칙(engine/suggest.ts)의 값으로 시작하고, 사용자가 바꾸면 그 값을 따른다.
- */
-export function draftAssignment(id: string, person: Person, project: Project, company: CompanySettings): Assignment {
-  return { id, personId: person.id, projectId: project.id, role: 'member', start: '', end: '', rate: 0, fundSource: suggestFundSource(person, project, company).source };
-}
-
-export interface QuickPick {
-  label: string;
-  value: YearMonth;
-}
-
-/** 참여 시작 빠른 선택: [과제 시작부터] [입사월부터] [이번 달부터] (+ 직접 입력은 화면에서) */
-export function quickStarts(person: Person, project: Project, now = new Date()): QuickPick[] {
-  const span = projectSpan(project);
-  const hire = hireYmOf(person);
-  return [
-    ...(span ? [{ label: '과제 시작부터', value: span.start }] : []),
-    ...(hire ? [{ label: '입사월부터', value: hire }] : []),
-    { label: '이번 달부터', value: thisMonth(now) },
-  ];
-}
-
-/** 참여 종료 빠른 선택: [과제 종료까지] [퇴사월까지] (+ 직접 입력) */
-export function quickEnds(person: Person, project: Project): QuickPick[] {
-  const span = projectSpan(project);
-  const resign = person.resignDate?.slice(0, 7);
-  return [
-    ...(span ? [{ label: '과제 종료까지', value: span.end }] : []),
-    ...(resign && isYearMonth(resign) ? [{ label: '퇴사월까지', value: resign }] : []),
-  ];
 }
 
 /** 참여율 입력 해석: 빈칸 = null, 0~100·소수 둘째 자리까지 = 숫자, 그 외 = undefined(잘못된 값) */
