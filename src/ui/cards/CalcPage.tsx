@@ -1,6 +1,6 @@
 /**
  * 계산기: 두 질문에만 답한다 — 전체 기간 총 인건비는 얼마인가 / 확인이 필요한 사람은 누구인가.
- * 금액은 모두 전체 기간 엔진 값(computeReport). 목록은 오류 → 경고 → 정상 순, 정상은 처음 1명만.
+ * 금액은 모두 엔진 값. 요약은 전체 기간, 목록의 인건비·잔여는 고른 연도·연차 기준(engine/yearView.ts, D55). 목록은 오류 → 경고 → 정상 순, 정상은 처음 1명만.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CostReport } from '../../engine/report';
@@ -14,12 +14,14 @@ import { StartGuide } from './StartGuide';
 import { SummaryCards } from './SummaryCards';
 import { AddPersonDialog } from './AddPersonDialog';
 import { EMPLOYMENT_ORDER, employmentCounts, inProject, matchesQuery, SORT_LABEL, sortItems, type SortableItem, type SortKey } from './listTools';
-import { employmentStatus, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
+import { computeRemaining, remainingScope, scopeAmounts, scopeOptions } from '../../engine/yearView';
+import { employmentStatus, fmtRange, hasNoSalary, isIdle, personStatus, rateSummary, reasonRank, summarize, type EmploymentStatus } from './model';
 import { COLS, PersonRow, type PopoverRequest } from './PersonRow';
 
 type Mode = 'all' | 'check';
 /** 상태 거르기에 더하는 '연봉 미입력' (재직·참여 상태와 겹칠 수 있음, A4) */
 const NO_SALARY_FILTER = '연봉 미입력';
+const BASIS_TEXT = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '기간 전체 기준' } as const;
 interface Item extends SortableItem {
   row: GridRow;
   employment: EmploymentStatus;
@@ -31,7 +33,13 @@ export function CalcPage() {
   const highlight = useNav((s) => s.highlight);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<EmploymentStatus | typeof NO_SALARY_FILTER | undefined>();
-  const [projectFilter, setProjectFilter] = useState('');
+  const [projectFilter, setProjectFilterOnly] = useState('');
+  /** 고른 연도·연차. 없으면 기본값(올해 · 현재 연차) */
+  const [scopeKey, setScopeKey] = useState<string>();
+  const setProjectFilter = (id: string) => {
+    setProjectFilterOnly(id);
+    setScopeKey(undefined);
+  };
   const [sortKey, setSortKey] = useState<SortKey>('problem');
   const [mode, setMode] = useState<Mode>('all');
   const [showIdle, setShowIdle] = useState(false);
@@ -72,6 +80,14 @@ export function CalcPage() {
       };
     });
   }, [dataset, result, grid]);
+  // 인건비·잔여의 기준 기간 (A5·A6, D55): 과제를 고르면 그 과제의 연차, 아니면 연도
+  const scopes = useMemo(() => scopeOptions(dataset, projectFilter || undefined, todayDate()), [dataset, projectFilter]);
+  const scope = scopes.options.find((o) => o.key === scopeKey) ?? scopes.options.find((o) => o.key === scopes.defaultKey);
+  const view = useMemo(() => {
+    if (!result.ok || !scope) return undefined;
+    const rest = remainingScope(scope, thisMonth());
+    return { scope, rest, amounts: scopeAmounts(dataset, result.report, scope), remaining: computeRemaining(dataset, result.report, rest) };
+  }, [dataset, result, scope]);
   if (!result.ok || !grid) return <p className="text-red-700">계산 오류: {result.ok ? '' : result.message}</p>;
   const r = result.report;
   const sum = summarize(dataset, r);
@@ -89,7 +105,7 @@ export function CalcPage() {
     .filter((x) => filtering || showIdle || !x.idle || pinned.has(x.row.person.id) || participants.length === 0)
     .filter((x) => mode === 'all' || x.status.level);
   // 배정 없음(내부·외부 모두 없음)은 맨 아래. 문제 우선: 오류 → 경고 → 정상, 같은 수준은 가장 심각한 사유 순 → 등록 순
-  const sorted = sortItems(pool, sortKey, result.report);
+  const sorted = sortItems(pool, sortKey, (id) => view?.amounts.byPerson.get(id)?.total ?? 0);
   const normals = sorted.filter((x) => !x.status.level && !x.idle);
   const collapseNormals = !filtering && sortKey === 'problem' && !showAllNormal && normals.length > 1;
   const counts = employmentCounts(items.map((x) => x.employment));
@@ -137,7 +153,7 @@ export function CalcPage() {
         projectFilter={projectFilter}
         onCheck={showCheck}
         onProject={(id) => {
-          setProjectFilter((cur) => (cur === id ? '' : id));
+          setProjectFilter(projectFilter === id ? '' : id);
           listRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
         }}
       />
@@ -192,6 +208,24 @@ export function CalcPage() {
                 ))}
               </select>
             </label>
+            {scope && (
+              <label className="flex items-center gap-1 text-[13px] text-slate-600">
+                {projectFilter ? '연차' : '연도'}
+                <select
+                  aria-label="인건비 기준 기간"
+                  title={projectFilter ? '이 과제의 연차 기준으로 인건비와 잔여를 표시' : '과제마다 1차년도가 다른 해라서 전체는 연도 기준 · 과제를 고르면 그 과제의 연차 기준'}
+                  className={cx(inputCls, 'h-9 max-w-60')}
+                  value={scope.key}
+                  onChange={(e) => setScopeKey(e.target.value)}
+                >
+                  {scopes.options.map((o) => (
+                    <option key={o.key} value={o.key}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="flex items-center gap-1 text-[13px] text-slate-600">
               정렬
               <select aria-label="정렬" className={cx(inputCls, 'h-9')} value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)}>
@@ -261,11 +295,19 @@ export function CalcPage() {
           <div className="overflow-hidden rounded-2xl border border-sage-200 bg-white">
             <div className={cx(COLS, 'border-b border-sage-200 bg-sage-50 px-5 py-2.5 text-[13px] text-slate-600')} role="row">
               <span>이름</span>
-              <span>월 최대 참여율 (세로선 = 상한 {participants[0] ? participants[0].rate.limitBp / 100 : 100}%, 넘으면 빨강)</span>
+              <span title={`세로선 = 상한 ${participants[0] ? participants[0].rate.limitBp / 100 : 100}%, 넘으면 빨강`}>월 최대 참여율 (전체 기간)</span>
               <span className="text-right">%</span>
-              <span className="text-right">인건비</span>
+              <span className="text-right">인건비{scope && ` · ${scope.short}`}</span>
+              <span className="text-right">잔여{scope && ` · ${scope.short}`}</span>
               <span>상태</span>
             </div>
+            {view && (
+              <p className="border-b border-sage-200 px-5 py-1.5 text-[13px] text-slate-600" data-testid="scope-note">
+                잔여 = 상한 − 모든 과제 참여율(외부 포함), 금액 = 월 단가 × 잔여 · {BASIS_TEXT[view.rest.basis]} ({fmtRange(view.rest)})
+                {view.amounts.partialProjects.length > 0 &&
+                  ` · 참고: 연차가 해를 걸치는 과제는 ${view.scope.short} 달만 다시 계산 (${view.amounts.partialProjects.map((id) => dataset.projects.find((p) => p.id === id)?.name || '(과제명 없음)').join(', ')})`}
+              </p>
+            )}
             {shown.map((x) => (
               <PersonRow
                 key={x.row.person.id}
@@ -274,6 +316,7 @@ export function CalcPage() {
                 row={x.row}
                 rate={x.rate}
                 status={x.status}
+                view={view}
                 expanded={isExpanded(x.row.person.id)}
                 onToggle={() => toggle(x.row.person.id)}
                 highlight={highlight !== undefined && highlight.kind !== 'project' && highlight.personId === x.row.person.id}

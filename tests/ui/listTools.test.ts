@@ -60,7 +60,8 @@ describe('상태별 인원 수 · 과제 거르기', () => {
 });
 
 describe('정렬', () => {
-  const ids = (k: Parameters<typeof sortItems>[1]) => sortItems(items, k, r).map((x) => x.person.id);
+  const cost = (id: string) => r.persons.find((p) => p.personId === id)?.total.total ?? 0;
+  const ids = (k: Parameters<typeof sortItems>[1]) => sortItems(items, k, cost).map((x) => x.person.id);
   it('배정 없음은 항상 맨 아래, 같은 값은 등록 순', () => {
     expect(ids('problem')).toEqual(['a', 'b', 'c', 'z']);
     expect(ids('name')).toEqual(['a', 'b', 'c', 'z']);
@@ -69,8 +70,8 @@ describe('정렬', () => {
   });
   it('이름순은 가나다', () => {
     const named = items.map((x) => ({ ...x, idle: false }));
-    expect(sortItems(named, 'name', r).map((x) => x.person.name)).toEqual(['김가상', '박샘플', '이예시', '정임시']);
-    expect(sortItems(named, 'cost', r).map((x) => x.person.id)).toEqual(['a', 'b', 'c', 'z']);
-    expect(sortItems(named, 'rate', r).map((x) => x.person.id)).toEqual(['a', 'b', 'c', 'z']);
+    expect(sortItems(named, 'name', cost).map((x) => x.person.name)).toEqual(['김가상', '박샘플', '이예시', '정임시']);
+    expect(sortItems(named, 'cost', cost).map((x) => x.person.id)).toEqual(['a', 'b', 'c', 'z']);
+    expect(sortItems(named, 'rate', cost).map((x) => x.person.id)).toEqual(['a', 'b', 'c', 'z']);
   });
 });

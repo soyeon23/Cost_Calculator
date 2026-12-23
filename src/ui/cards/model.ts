@@ -338,8 +338,3 @@ export function excludedByAssignment(r: CostReport): Map<string, ExcludedMonth[]
   for (const e of r.excluded) m.set(e.assignmentId, [...(m.get(e.assignmentId) ?? []), e]);
   return m;
 }
-
-/** 인력·과제의 전체 기간 계상액 (엔진 값, 없으면 0) */
-export function personProjectTotal(r: CostReport, personId: string, projectId: string) {
-  return r.persons.find((p) => p.personId === personId)?.byProject.find((x) => x.projectId === projectId)?.total ?? { cash: 0, inKind: 0, total: 0 };
-}

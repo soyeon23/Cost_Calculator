@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Dataset } from '../../src/domain/types';
 import { computeReport } from '../../src/engine/report';
+import { scopeAmounts, scopeOptions } from '../../src/engine/yearView';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
@@ -32,6 +33,12 @@ function expectMatchesEngine() {
     expect(screen.getByTestId(`project-year-amount-${row.projectId}`).textContent).toBe(row.current ? fmtNum(row.current.amount) : '-');
     expect(screen.getByTestId(`project-allowance-${row.projectId}`).textContent).toBe(row.current ? fmtNum(Math.floor(row.current.amount * 0.2)) : '-');
   }
+  // 목록의 인건비: 기본은 올해, '전체 기간'을 고르면 전체 (A5). 확인 뒤 원래 기준으로 되돌림
+  const select = screen.getByLabelText('인건비 기준 기간') as HTMLSelectElement;
+  const before = select.value;
+  const view = scopeAmounts(d, r, scopeOptions(d, (screen.getByLabelText('과제로 거르기') as HTMLSelectElement).value || undefined, todayDate()).options.find((o) => o.key === before)!);
+  for (const id of rowIds()) expect(screen.getByTestId(`person-total-${id}`).textContent).toBe(fmtNum(view.byPerson.get(id)?.total ?? 0));
+  fireEvent.change(select, { target: { value: 'all' } });
   for (const id of rowIds()) {
     const pr = r.persons.find((x) => x.personId === id);
     expect(screen.getByTestId(`person-total-${id}`).textContent).toBe(fmtNum(pr?.total.total ?? 0));
@@ -42,6 +49,7 @@ function expectMatchesEngine() {
       if (el) expect(el.textContent).toBe(fmtNum(pr?.byProject.find((x) => x.projectId === pj.id)?.total.total ?? 0));
     }
   }
+  fireEvent.change(select, { target: { value: before } });
   return r;
 }
 
@@ -258,6 +266,57 @@ describe('배정 없는 인원', () => {
     expect(within(pop).getByTestId('fund-note').textContent).toContain('공고일 미입력: 신규채용 판정 불가');
     fireEvent.click(within(pop).getByRole('button', { name: '적용' }));
     expect(current().assignments.filter((a) => a.personId === p.id)).toMatchObject([{ start: '2026-01', end: '2026-12', role: 'member', rate: 20, fundSource: 'inKind' }]);
+  });
+});
+
+describe('연도·연차 기준 인건비와 잔여 (A5·A6, D55)', () => {
+  const periods = [2025, 2026, 2027].map((y, i) => ({ year: i + 1, start: y === 2025 ? '2025-04' : `${y}-01`, end: `${y}-12` }));
+  const rate = (projectId: string, start: string, end: string, r: number | null) => assignment({ personId: 'a', projectId, start, end, rate: r });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 6, 15) });
+    load(
+      dataset({
+        persons: [person({ id: 'a', name: '가상A', salaryByYear: { 2025: salary(48_000_000) } }), person({ id: 'n', name: '무연봉' })],
+        projects: [project({ id: 'x', name: '과제X', periods }), project({ id: 'y', name: '과제Y', periods: [{ year: 1, start: '2027-01', end: '2027-12' }] })],
+        assignments: [
+          rate('x', '2025-04', '2025-12', null),
+          rate('x', '2026-01', '2026-12', null),
+          rate('x', '2027-01', '2027-12', 51),
+          rate('y', '2027-01', '2027-12', 26),
+          { ...rate('y', '2027-01', '2027-12', 40), personId: 'n' },
+        ],
+      }),
+    );
+    render(<CalcPage />);
+  });
+  afterEach(() => vi.useRealTimers());
+  const pick = (v: string) => fireEvent.change(screen.getByLabelText('인건비 기준 기간'), { target: { value: v } });
+  const cell = (k: string, id = 'a') => screen.getByTestId(`${k}-${id}`).textContent;
+
+  it('올해: 인건비는 그 해 전체, 잔여는 이번 달부터 남은 달. 앞·뒤 기간은 전체', () => {
+    expect(cell('person-total')).toBe('36,960,000');
+    expect(cell('remaining')).toBe('23%5,520,000');
+    expect(screen.getByTestId('scope-note').textContent).toContain('이번 달부터 남은 달 기준 (2027-07~2027-12)');
+    pick('y2026');
+    expect(cell('person-total')).toBe('0');
+    expect(cell('remaining')).toBe('100%48,000,000미정 포함');
+    expect(screen.getByTestId('scope-note').textContent).toContain('지난 기간 전체 · 참고용 (2026-01~2026-12)');
+  });
+
+  it('연봉 미입력이면 잔여율만', () => {
+    expect(cell('person-total', 'n')).toBe('연봉 미입력');
+    expect(cell('remaining', 'n')).toBe('60%연봉 미입력');
+  });
+
+  it('과제를 고르면 그 과제의 연차, 펼친 행에 연차별 금액', () => {
+    fireEvent.click(screen.getByLabelText('가상A 펼치기'));
+    expect(cell('years', 'a-x')).toBe('1차 미정2차 미정3차 24,480,000');
+    expect(cell('amount', 'a-y')).toBe('12,480,000');
+    fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: 'x' } });
+    expect((screen.getByLabelText('인건비 기준 기간') as HTMLSelectElement).value).toBe('p3');
+    expect(cell('person-total')).toBe('24,480,000');
+    expect(cell('remaining')).toBe('23%5,520,000'); // 잔여는 모든 과제 기준
+    expect(cell('amount', 'a-y')).toBe('-');
   });
 });
 

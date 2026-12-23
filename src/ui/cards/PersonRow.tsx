@@ -3,6 +3,7 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Assignment, Dataset, Person, Project } from '../../domain/types';
 import { estimateNotice } from '../../engine/estimate';
 import type { CostReport } from '../../engine/report';
+import { yearAmounts, type Remaining, type RemainingScope, type Scope, type ScopeAmounts, type YearAmount } from '../../engine/yearView';
 import { useApp } from '../../store';
 import { issueTitle, parseRate, projectSpan, thisMonth, type GridRow } from '../calculator/model';
 import { cutsForRanges, overlapsRanges } from '../calculator/split';
@@ -10,10 +11,18 @@ import { assignmentTags, fullRange, personTags } from '../calculator/tags';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore } from '../nav';
 import { cx, fmtNum } from '../util';
-import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, hasNoSalary, personProjectTotal, unitPriceText, type PersonStatus, type RateSummary } from './model';
+import { barGeometry, bpToPct, employmentStatus, excludedByAssignment, fmtRange, hasNoSalary, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
 /** 표 머리글과 행이 같은 열 폭을 쓴다 */
-export const COLS = 'grid grid-cols-[minmax(140px,190px)_minmax(140px,1fr)_64px_128px_minmax(200px,300px)] items-center gap-x-5';
+export const COLS = 'grid grid-cols-[minmax(130px,180px)_minmax(110px,1fr)_56px_136px_144px_minmax(180px,270px)] items-center gap-x-4';
+
+/** 고른 연도·연차 기준 값 (engine/yearView.ts) */
+export interface PeriodView {
+  scope: Scope;
+  rest: RemainingScope;
+  amounts: ScopeAmounts;
+  remaining: Map<string, Remaining>;
+}
 
 export interface PopoverRequest {
   personId: string;
@@ -34,6 +43,8 @@ export function PersonRow(props: {
   row: GridRow;
   rate: RateSummary;
   status: PersonStatus;
+  /** 과제 기간이 하나도 없으면 없음 */
+  view: PeriodView | undefined;
   expanded: boolean;
   onToggle: () => void;
   highlight: boolean;
@@ -44,6 +55,7 @@ export function PersonRow(props: {
   const tone = status.level ?? 'none';
   const bar = barGeometry(s.maxBp, s.limitBp);
   const employment = employmentStatus(props.dataset, p, thisMonth());
+  const amount = props.view?.amounts.byPerson.get(p.id)?.total ?? 0;
 
   return (
     <div
@@ -88,7 +100,10 @@ export function PersonRow(props: {
           {bpToPct(s.maxBp)}
         </span>
         <span className="num text-right font-semibold" data-testid={`person-total-${p.id}`}>
-          {hasNoSalary(p) && row.total.total === 0 ? <NoAmount /> : fmtNum(row.total.total)}
+          {hasNoSalary(p) && amount === 0 ? <NoAmount /> : fmtNum(amount)}
+        </span>
+        <span className="text-right leading-tight" data-testid={`remaining-${p.id}`}>
+          <RemainingCell value={props.view?.remaining.get(p.id)} />
         </span>
         <span className={cx('flex min-w-0 items-center gap-2 text-[13px]', TEXT[tone])} title={status.title} data-testid={`status-${p.id}`}>
           <span className={cx('h-2 w-2 shrink-0 rounded-full', DOT[tone])} aria-hidden />
@@ -99,6 +114,35 @@ export function PersonRow(props: {
     </div>
   );
 }
+
+/** 잔여 참여율 + 추가 가능 금액 (A6). 달마다 다르면 가장 빠듯한 달의 잔여율, 금액은 월별 합 */
+function RemainingCell({ value: v }: { value: Remaining | undefined }) {
+  if (!v || v.months === 0)
+    return (
+      <span className="text-[13px] text-slate-400" title="이 기간에 재직하는 달이 없음(휴직 포함)">
+        -
+      </span>
+    );
+  const notes = [
+    `재직 ${v.months}개월`,
+    ...(v.varies ? ['달마다 잔여가 달라 가장 빠듯한 달의 잔여율을 표시, 금액은 월별 합'] : []),
+    ...(v.undecided ? ['참여율 미정 배정은 0%로 보고 계산'] : []),
+    ...(v.someNoSalary ? ['연봉이 없는 달은 금액에서 제외'] : []),
+  ];
+  return (
+    <span title={notes.join('\n')}>
+      <span className="num block font-semibold">
+        {v.varies && <span className="mr-1 text-[13px] font-normal text-slate-500">최소</span>}
+        {bpToPct(v.minBp)}
+      </span>
+      <span className="num block text-[13px] text-slate-600">{v.amount === undefined ? <NoAmount /> : fmtNum(v.amount)}</span>
+      {v.undecided && <span className="block text-[13px] text-slate-500">미정 포함</span>}
+    </span>
+  );
+}
+
+const YEAR_STATE: Record<Exclude<YearAmount['state'], 'amount'>, string> = { none: '배정 없음', undecided: '미정', absent: '불참', noSalary: '연봉 미입력' };
+export const yearAmountText = (y: YearAmount) => (y.state === 'amount' ? fmtNum(y.amount) : YEAR_STATE[y.state]);
 
 /** 연봉이 없어 금액을 계산하지 않음 (0원과 구분) */
 const NoAmount = () => (
@@ -129,7 +173,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
 
   return (
     <div className={cx(COLS, 'px-5 pb-3')}>
-      <div className="col-span-4 col-start-2 space-y-2">
+      <div className="col-span-5 col-start-2 space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[13px]">
           <p className={first ? (first.level === 'error' ? 'text-red-700' : 'text-orange-700') : 'text-slate-500'} data-testid={`hint-${p.id}`}>
             {first ? first.hint : '오류·경고 없음'}
@@ -230,6 +274,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
                   key={pj.id}
                   d={d}
                   r={r}
+                  view={props.view}
                   person={p}
                   project={pj}
                   assignments={cell.assignments}
@@ -259,6 +304,7 @@ function Expanded(props: Parameters<typeof PersonRow>[0]) {
 function ProjectLine(props: {
   d: Dataset;
   r: CostReport;
+  view: PeriodView | undefined;
   person: Person;
   project: Project;
   assignments: Assignment[];
@@ -268,7 +314,10 @@ function ProjectLine(props: {
 }) {
   const { person: p, project: pj } = props;
   const ref = useRef<HTMLDivElement>(null);
-  const amount = personProjectTotal(props.r, p.id, pj.id);
+  // 행의 인건비와 같은 기준. 과제를 골라 보는 중이면 다른 과제는 합계에 없으므로 '-'
+  const outside = props.view?.scope.projectId !== undefined && props.view.scope.projectId !== pj.id;
+  const amount = props.view?.amounts.byPair.get(`${p.id}|${pj.id}`) ?? 0;
+  const years = yearAmounts(props.d, props.r, p.id, pj.id);
   const rows: (Assignment | undefined)[] = props.assignments.length > 0 ? props.assignments : [undefined];
   const open = (initialRate?: number) => ref.current && props.onPopover(ref.current.getBoundingClientRect(), initialRate);
   const level = props.issues.some((i) => i.level === 'error') ? 'error' : props.issues.some((i) => i.level === 'warning') ? 'warning' : undefined;
@@ -308,12 +357,21 @@ function ProjectLine(props: {
               )}
             </span>
             <RateControl person={p} project={pj} assignment={a} onNew={(rate) => open(rate)} />
-            <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined}>
-              {k > 0 ? '' : hasNoSalary(p) && amount.total === 0 ? <NoAmount /> : fmtNum(amount.total)}
+            <span className="num text-right" data-testid={k === 0 ? `amount-${p.id}-${pj.id}` : undefined} title={k === 0 && outside ? '고른 과제가 아니라 위 인건비에 넣지 않음' : undefined}>
+              {k > 0 ? '' : outside ? '-' : hasNoSalary(p) && amount === 0 ? <NoAmount /> : fmtNum(amount)}
             </span>
           </div>
         );
       })}
+      {years.length > 1 && (
+        <p className="flex flex-wrap gap-x-3 pb-1 text-[13px] text-slate-600 tabular-nums" data-testid={`years-${p.id}-${pj.id}`}>
+          {years.map((y) => (
+            <span key={y.year} title={`${y.start}~${y.end}`}>
+              <span className="text-slate-500">{y.year}차</span> {yearAmountText(y)}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }

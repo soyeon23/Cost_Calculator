@@ -7,11 +7,12 @@
 import { useState, type KeyboardEvent } from 'react';
 import type { Assignment, FundSource, Person, Project, Role } from '../../domain/types';
 import { addPeople, autoPeriod, setYearRate, yearCells, type YearCell } from '../../engine/yearRates';
-import type { CostReport } from '../../engine/report';
+import { yearAmounts, type YearAmount } from '../../engine/yearView';
 import { FUND_SOURCE_LABEL, selectableFundSources } from '../../engine/suggest';
 import { useApp } from '../../store';
 import { AssignmentPopover } from '../calculator/AssignmentPopover';
 import { parseRate, thisMonth } from '../calculator/model';
+import { yearAmountText } from '../cards/PersonRow';
 import { navStore } from '../nav';
 import { annualLock, currentAnnual, readWon, setAnnual } from '../people/model';
 import { btn, cx, fmtNum, getReport, inputCls, newId } from '../util';
@@ -90,6 +91,7 @@ export function ParticipantsSection({ project }: { project: Project }) {
                   {people.map((p) => {
                     const list = mine(p.id);
                     const cells = yearCells(d, p.id, project.id);
+                    const amounts = result.ok ? yearAmounts(d, result.report, p.id, project.id) : [];
                     const open = (el: HTMLElement) => setPopover({ personId: p.id, anchor: el.getBoundingClientRect() });
                     return (
                       <tr key={p.id} className="border-t border-sage-100 align-top" data-testid={`participant-${p.id}`}>
@@ -119,7 +121,7 @@ export function ParticipantsSection({ project }: { project: Project }) {
                                   onSave={(rate) => setAssignments((x) => setYearRate(x, { personId: p.id, projectId: project.id, year: y.year, rate, newId: () => newId('asg') }) ?? x.assignments)}
                                 />
                               )}
-                              {cell && <CellNote cell={cell} project={project} person={p} report={result.ok ? result.report : undefined} />}
+                              {cell && <CellNote cell={cell} project={project} person={p} amount={amounts.find((x) => x.year === y.year)} />}
                             </td>
                           );
                         })}
@@ -206,20 +208,10 @@ function RateCell(props: { label: string; cell: YearCell; onSave: (rate: number 
 }
 
 /** 연차 칸 아래 글자: 금액 · 미정 · 불참 · 연봉 미입력 · 재직 기간 아님 */
-function CellNote(props: { cell: YearCell; project: Project; person: Person; report?: CostReport | undefined }) {
-  const { cell, project, person, report } = props;
-  const here = (x: { personId: string; projectId: string; projectYear?: number }) => x.personId === person.id && x.projectId === project.id && x.projectYear === cell.year;
-  let text = '';
-  let tone = 'text-slate-500';
-  if (cell.kind === 'none') text = autoPeriod(project, person, cell.year) ? '배정 없음' : '재직 기간 아님';
-  else if (cell.kind === 'single' && cell.rate === null) text = '미정';
-  else if (cell.kind === 'single' && cell.rate === 0) text = '불참';
-  else {
-    const amount = report?.cells.filter(here).reduce((n, c) => n + c.amount, 0) ?? 0;
-    const noSalary = report?.excluded.some((x) => x.reason === 'NO_SALARY' && here(x));
-    if (amount === 0 && noSalary) [text, tone] = ['연봉 미입력', 'text-orange-700'];
-    else [text, tone] = [fmtNum(amount), 'text-slate-600'];
-  }
+function CellNote(props: { cell: YearCell; project: Project; person: Person; amount: YearAmount | undefined }) {
+  const { cell, project, person, amount: y } = props;
+  const text = cell.kind === 'none' && !autoPeriod(project, person, cell.year) ? '재직 기간 아님' : y ? yearAmountText(y) : '';
+  const tone = y?.state === 'noSalary' ? 'text-orange-700' : 'text-slate-600';
   return (
     <span className={cx('block text-xs whitespace-nowrap tabular-nums', tone)} data-testid={`participant-note-${person.id}-${cell.year}`}>
       {text}

@@ -2,7 +2,6 @@
  * 계산기 목록 도구 (C6~C9, D40): 통합 검색 · 상태별 인원 수 · 과제 거르기 · 정렬. 순수 함수.
  */
 import type { Dataset, Person } from '../../domain/types';
-import type { CostReport } from '../../engine/report';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import type { EmploymentStatus, PersonStatus, RateSummary } from './model';
 
@@ -60,9 +59,9 @@ export interface SortableItem {
 
 const LEVEL = { error: 0, warning: 1, none: 2 } as const;
 
-/** 정렬. 배정 없음은 어느 정렬이든 맨 아래. 같은 값은 등록 순 */
-export function sortItems<T extends SortableItem>(items: readonly T[], key: SortKey, r: CostReport): T[] {
-  const cost = (x: T) => r.persons.find((p) => p.personId === x.person.id)?.total.total ?? 0;
+/** 정렬. 배정 없음은 어느 정렬이든 맨 아래. 같은 값은 등록 순. costOf = 화면에 보이는 인건비(고른 연도·연차 기준) */
+export function sortItems<T extends SortableItem>(items: readonly T[], key: SortKey, costOf: (personId: string) => number): T[] {
+  const cost = (x: T) => costOf(x.person.id);
   const cmp: Record<SortKey, (a: T, b: T) => number> = {
     problem: (a, b) => LEVEL[a.status.level ?? 'none'] - LEVEL[b.status.level ?? 'none'] || a.reasonRank - b.reasonRank,
     name: (a, b) => a.person.name.localeCompare(b.person.name, 'ko'),
