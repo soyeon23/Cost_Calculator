@@ -70,6 +70,7 @@ export function excludedText(x: NeededRaise['excluded']): string {
 }
 
 /** 참여율 미정 안내 (D58) */
+export const DECIDED_ONLY_LABEL = '미정 없는 인원만 합계';
 export const UNDECIDED_TAG = '미정 포함';
 export const UNDECIDED_NOTE = '참여율 미정은 0%로 보고 계산 · 정해지면 가능액이 줄어들 수 있음';
 

@@ -9,7 +9,7 @@ import { CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, type CapacityR
 import { computeCapacityOptions, RAISE_TARGET_LABEL, RATE_READJUST_NOTICE, type CapacityOptions } from '../engine/capacityOptions';
 import { computeNeededRaise, type NeededRaise } from '../engine/raiseNeeded';
 import { FUND_SOURCE_LABEL } from '../engine/suggest';
-import { excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT } from '../ui/capacity/model';
+import { DECIDED_ONLY_LABEL, excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT, UNDECIDED_NOTE, UNDECIDED_TAG } from '../ui/capacity/model';
 import { effectiveRounding, partialMonthOf } from '../engine/cost';
 import type { CostReport } from '../engine/report';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
@@ -356,6 +356,7 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
   rows.push([], ['요약', '현금 가능', '현물', '전체']);
   money(1, 2, 3);
   rows.push(['최대 편성 가능 인건비', ...amounts(cap.total)]);
+  rows.push([DECIDED_ONLY_LABEL, ...amounts(cap.decidedOnly), ...(cap.undecidedCount > 0 ? [`위 금액은 ${UNDECIDED_TAG} ${cap.undecidedCount}명 · ${UNDECIDED_NOTE}`] : [])]);
   if (cap.byYear.length > 1) for (const y of cap.byYear) rows.push([`  ${y.year}차년도 (${y.start}~${y.end})`, ...amounts(y.total)]);
   if (cap.targets) {
     rows.push([], ['목표 대비', '목표', '가능', '차이', '']);
@@ -377,7 +378,7 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
   for (const p of cap.persons) {
     rows.push([
       p.name,
-      p.position + (p.pi ? ' · 연구책임자' : ''),
+      p.position + (p.pi ? ' · 연구책임자' : '') + (p.undecided ? ` · ${UNDECIDED_TAG}` : ''),
       p.concurrent,
       ...p.months.map((m) => (m.reason && m.reason !== 'noSalary' ? `[${CAPACITY_REASON_LABEL[m.reason]}]` : pct(m.usableBp) + (m.reason ? ` [${CAPACITY_REASON_LABEL[m.reason]}]` : ''))),
       p.amount,
@@ -396,6 +397,7 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
     for (const side of need.sides) {
       rows.push([], [`필요 인상률 · ${FUND_LABEL[side.fund]} (참고치)`, '부족', '인상 후 가능액', '인상률']);
       rows.push(side.rate !== undefined ? ['목표를 채우는 최소 인상률', side.shortage, side.after!, `${side.rate.toFixed(2)}%`] : [NO_RAISE_TEXT, side.shortage]);
+      if (side.undecided > 0) rows.push([`  참여율 ${UNDECIDED_TAG} ${side.undecided}명 (0%로 보고 계산)`]);
       if (side.persons.length > 0) {
         rows.push(['인상 대상', '현재 연봉', '인상 후 연봉', '인상액']);
         for (const p of side.persons) rows.push([`  ${p.name}`, p.salaryBefore, p.salaryAfter, p.salaryAfter - p.salaryBefore]);

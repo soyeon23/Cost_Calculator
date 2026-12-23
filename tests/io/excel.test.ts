@@ -172,6 +172,19 @@ describe("추가 과제 여력 시트 (fix-batch-2 F5, D44)", () => {
     expect(wb.SheetNames.some((n) => n.startsWith('추가 과제 여력'))).toBe(false);
   });
 
+  it("참여율 미정: '미정 없는 인원만 합계' 줄과 '미정 포함' (D58)", () => {
+    const base = appendixData();
+    const undecided = { ...base.assignments.find((a) => a.id === 'aD')!, id: 'aD2', projectId: 'PB2', rate: null };
+    const { rows } = roundTrip({ ...base, assignments: [...base.assignments, undecided], capacityScenarios: [{ ...scenario, targetInKind: 15_000_000 }] });
+    const x = rows('추가 과제 여력_2027 신규 가상 과제(검토)');
+    const row = (label: string) => x.find((y) => y[0] === label)!;
+    expect(row('최대 편성 가능 인건비').slice(1, 4)).toEqual([9_000_000, 12_720_000, 21_720_000]);
+    expect(row('미정 없는 인원만 합계').slice(1, 4)).toEqual([9_000_000, 8_400_000, 17_400_000]);
+    expect(row('미정 없는 인원만 합계')[4]).toContain('미정 포함 1명');
+    expect(row('가상D')[1]).toBe('연구원 · 미정 포함');
+    expect(x.some((y) => y[0] === '  참여율 미정 포함 1명 (0%로 보고 계산)')).toBe(true);
+  });
+
   it('가상 과제마다 시트 1개(정보 앞), 다시 읽은 값 = 엔진 값 (부록 예시)', () => {
     const d = { ...appendixData(), capacityScenarios: [scenario, { ...scenario, id: 'cs2', name: '두 번째 검토' }] };
     const { wb, rows, r } = roundTrip(d);

@@ -60,6 +60,7 @@ describe('추가 과제 여력 화면', () => {
     expect(text('capacity-전체')).toBe('21,720,000원');
     expect(text('capacity-현금 가능')).toBe('9,000,000원');
     expect(text('capacity-현물')).toBe('12,720,000원');
+    expect(text('capacity-decided-only')).toBe('미정 없는 인원만 합계 21,720,000원 · 참여율 미정 인원 없음');
     expect(text('target-현금')).toContain('부족 6,000,000원');
     expect(text('target-현물')).toContain('남음 720,000원');
     expect(text('capacity-monthly')).toBe('월별 여력1,520,0001,520,0001,520,0005,720,0005,720,0005,720,00021,720,000원');
@@ -187,6 +188,22 @@ describe('추가 과제 여력 화면', () => {
     expect(issues.filter((i) => ['RATE_OVER', 'RATE_OVERLAP_DAY', 'CONCURRENT_OVER', 'PI_OVER'].includes(i.code) && (i.personId === 'B' || i.personId === 'D'))).toEqual([]);
     expect(computeReport(d).cells.filter((c) => c.projectId === made.id).reduce((s, c) => s + c.amount, 0)).toBe(8_400_000 + 4_320_000);
     expect(screen.getByRole('status').textContent).toBe('과제를 만들었습니다: 2027 신규 가상 과제(검토) · 배정 3건');
+  });
+
+  it("참여율 미정: 가능액에 넣고 '미정 포함', '미정 없는 인원만 합계'에서는 제외 (D58)", () => {
+    const d = appendixData();
+    const undecided = { ...d.assignments.find((a) => a.id === 'aD')!, id: 'aD2', projectId: 'PB2', rate: null };
+    act(() => appStore.getState().replaceDataset({ ...d, assignments: [...d.assignments, undecided] }));
+    render(<CapacityPage />);
+    fillAppendix();
+    type('목표 현물', '15000000');
+    expect(text('capacity-전체')).toBe('21,720,000원'); // 가상D 4,320,000 그대로
+    expect(text('capacity-decided-only')).toContain('미정 없는 인원만 합계 17,400,000원 · 위 금액은 미정 포함 1명');
+    expect(within(screen.getByTestId('capacity-row-D')).getAllByRole('cell')[0]!.textContent).toBe('가상D (연구원)미정 포함');
+    expect(screen.getByRole('list', { name: '제외 인원 목록' }).textContent).not.toContain('미정');
+    expect(text('raise-inKind')).toContain('참여율 미정 포함 1명 (0%로 보고 계산)');
+    fireEvent.click(screen.getByRole('button', { name: '이 결과로 과제 만들기' }));
+    expect(within(screen.getByRole('list', { name: '배정할 사람' })).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['가상A', '가상B', '가상C', '가상D미정 포함', '가상E']);
   });
 
   it('아무도 고르지 않고 만들면 과제만 생기고 배정은 0건 (채우기를 켜도 같음)', () => {

@@ -4,7 +4,7 @@ import type { CapacityScenario, Dataset } from '../../domain/types';
 import type { CapacityResult } from '../../engine/capacity';
 import { computeNeededRaise } from '../../engine/raiseNeeded';
 import { fmtNum, fmtWon } from '../util';
-import { excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT } from './model';
+import { excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT, UNDECIDED_TAG } from './model';
 
 export function NeededRaiseCard({ dataset, draft, result }: { dataset: Dataset; draft: CapacityScenario; result: CapacityResult }) {
   /** 대상에서 뺀 사람. 처음에는 추가 가능 금액이 있는 사람 모두 */
@@ -36,6 +36,7 @@ export function NeededRaiseCard({ dataset, draft, result }: { dataset: Dataset; 
               ) : (
                 <span className="text-orange-700">{NO_RAISE_TEXT}</span>
               )}
+              {side.undecided > 0 && <span className="text-[13px] text-slate-500"> · 참여율 {UNDECIDED_TAG} {side.undecided}명 (0%로 보고 계산)</span>}
             </p>
             {side.candidates.length > 0 && (
               <table className="mt-1 w-full tabular-nums">

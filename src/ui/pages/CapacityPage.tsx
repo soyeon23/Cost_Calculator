@@ -14,7 +14,7 @@ import { navStore } from '../nav';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
 import { btn, cx, fmtNum, fmtWon, inputCls, newId } from '../util';
 import { NeededRaiseCard } from '../capacity/NeededRaiseCard';
-import { diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags } from '../capacity/model';
+import { DECIDED_ONLY_LABEL, diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags, UNDECIDED_NOTE, UNDECIDED_TAG } from '../capacity/model';
 
 type Patch = { [K in keyof CapacityScenario]?: CapacityScenario[K] | undefined };
 /** undefined인 항목은 지워서(선택 항목 없음 = 기본값) 저장 형식을 깔끔하게 */
@@ -423,7 +423,7 @@ function CreateProject({ draft, result }: { draft: CapacityScenario; result: Cap
     if (nameError) return;
     if (
       !window.confirm(
-        `실제 과제를 만듭니다.\n\n- 과제: ${draft.name.trim()} (${draft.start}~${draft.end}, 연차 ${result.project.periods.length}개)\n- 배정: ${preview.assignments.length === 0 ? '0건 (과제만 만듦)' : `${preview.assignments.length}건 · ${fill ? '사용 가능 참여율로 채움' : '참여율 0%'}`}\n- 만든 뒤에는 일반 과제처럼 검증됩니다. 과제번호·연차 한도는 과제 패널에서 입력하세요.\n\n계속할까요?`,
+        `실제 과제를 만듭니다.\n\n- 과제: ${draft.name.trim()} (${draft.start}~${draft.end}, 연차 ${result.project.periods.length}개)\n- 배정: ${preview.assignments.length === 0 ? '0건 (과제만 만듦)' : `${preview.assignments.length}건 · ${fill ? '사용 가능 참여율로 채움' : '참여율 0%'}`}\n- 만든 뒤에는 일반 과제처럼 검증됩니다. 과제번호·협약 인건비는 과제 패널에서 입력하세요.\n\n계속할까요?`,
       )
     )
       return;
@@ -479,6 +479,7 @@ function CreateProject({ draft, result }: { draft: CapacityScenario; result: Cap
                 }
               />
               {p.name}
+              {p.undecided && <UndecidedTag />}
             </label>
           </li>
         ))}
@@ -533,6 +534,12 @@ function CreateProject({ draft, result }: { draft: CapacityScenario; result: Cap
   );
 }
 
+const UndecidedTag = () => (
+  <span className="ml-1 rounded-full bg-slate-100 px-1.5 text-[13px] text-slate-600" title={UNDECIDED_NOTE}>
+    {UNDECIDED_TAG}
+  </span>
+);
+
 function Money({ value, className }: { value: number; className?: string }) {
   return <span className={cx('whitespace-nowrap tabular-nums', className)}>{fmtWon(value)}</span>;
 }
@@ -570,6 +577,13 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
             </div>
           ))}
         </dl>
+        <p className="mt-2 text-sm" data-testid="capacity-decided-only">
+          {DECIDED_ONLY_LABEL} <Money value={r.decidedOnly.total} className="font-semibold" />
+          <span className="text-[13px] text-slate-500">
+            {' '}
+            {r.undecidedCount > 0 ? `· 위 금액은 ${UNDECIDED_TAG} ${r.undecidedCount}명 · ${UNDECIDED_NOTE}` : '· 참여율 미정 인원 없음'}
+          </span>
+        </p>
         {r.byYear.length > 1 && (
           <table className="mt-2 w-full text-sm" aria-label="연차별 편성 가능액">
             <thead className="text-[13px] text-slate-500">
@@ -669,6 +683,7 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
                   <td className="sticky left-0 bg-white pr-2 whitespace-nowrap">
                     {p.name} <span className="text-[13px] text-slate-500">({p.position})</span>
                     {p.pi && <span className="ml-1 text-[13px] text-slate-600">· 연구책임자</span>}
+                    {p.undecided && <UndecidedTag />}
                   </td>
                   <td className="px-1 text-right tabular-nums">{p.concurrent}개</td>
                   {p.months.map((m) => (
