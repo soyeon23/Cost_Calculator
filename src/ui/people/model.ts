@@ -1,5 +1,5 @@
 /**
- * 조직 인원 표의 순수 함수 (수정 묶음 A2, D54): 표 줄 ↔ 인력, 엑셀에서 복사한 여러 행 붙여넣기, 칸별 점검.
+ * 인원·참여율 표의 사람 칸 순수 함수 (D54·D61): 표 줄 ↔ 인력, 엑셀에서 복사한 글자 읽기, 칸별 점검.
  * 칸은 글자로 들고 있다가 저장할 때만 인력으로 바꾼다.
  */
 import { DATE_HINT, readDate } from '../../domain/dateInput';
@@ -98,40 +98,6 @@ export function tidy(col: Column, text: string): string {
     return typeof n === 'number' ? n.toLocaleString('ko-KR') : t;
   }
   return t;
-}
-
-export interface PasteResult {
-  rows: PeopleRow[];
-  /** 붙여넣은 줄 수 (머리글 제외) */
-  pasted: number;
-  /** 연봉을 고칠 수 없어 건너뛴 칸 수 */
-  skipped: number;
-}
-
-/** (at, col) 칸부터 오른쪽·아래로 채운다. 모자란 줄은 추가. 첫 줄이 머리글('이름'…)이면 건너뜀 */
-export function pasteCells(rows: readonly PeopleRow[], at: number, col: Column, cells: string[][], newId: () => string): PasteResult {
-  const from = COLUMNS.indexOf(col);
-  const isHeader = cells[0]?.some((c, i) => {
-    const target = COLUMNS[from + i];
-    return target !== undefined && c.replace(/\(.*\)|\*/g, '').trim() === COLUMN_LABEL[target];
-  });
-  const body = isHeader ? cells.slice(1) : cells;
-  const out = [...rows];
-  let skipped = 0;
-  body.forEach((line, i) => {
-    const row = { ...(out[at + i] ?? emptyRow(newId())) };
-    line.forEach((text, j) => {
-      const c = COLUMNS[from + j];
-      if (!c) return;
-      if (c === 'annual' && row.locked) {
-        if (text !== '' && tidy(c, text) !== row.annual) skipped++;
-        return;
-      }
-      row[c] = tidy(c, text);
-    });
-    out[at + i] = row;
-  });
-  return { rows: out, pasted: body.length, skipped };
 }
 
 /** 칸별 오류. 빈 줄은 점검하지 않음(저장할 때 버림) */

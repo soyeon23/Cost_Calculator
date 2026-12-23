@@ -442,13 +442,13 @@ describe('빈 화면', () => {
   const guide = () => within(screen.getByTestId('start-guide'));
   const step = () => screen.getByTestId('start-guide').querySelector('[aria-current=step]')!.textContent;
 
-  it('처음: 조직 인원 등록부터 안내 + 예시 데이터로 둘러보기, 요약은 0원·0명·과제 없음', () => {
+  it('처음: 사람 등록부터 안내 + 예시 데이터로 둘러보기, 요약은 0원·0명·과제 없음', () => {
     load(dataset({}));
     render(<CalcPage />);
-    expect(step()).toContain('조직 인원 등록');
-    expect((guide().getByRole('button', { name: '과제 열기' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(guide().getByRole('button', { name: '조직 인원 등록' }));
-    expect(navStore.getState().tab).toBe('people');
+    expect(step()).toContain('사람 등록');
+    expect((guide().getByRole('button', { name: '참여율 입력' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(guide().getByRole('button', { name: '사람 등록' }));
+    expect(navStore.getState().tab).toBe('sheet');
     expect(screen.getByTestId('total').textContent).toBe('0원');
     expect(screen.getByTestId('check-count').textContent).toBe('0명');
     expect(screen.getByTestId('project-summary').textContent).toBe('과제 없음');
@@ -459,18 +459,18 @@ describe('빈 화면', () => {
     expect(current().persons.length).toBe(createSampleDataset().persons.length);
   });
 
-  it('과제만 있으면 조직 인원 등록, 둘 다 있고 배정이 없으면 과제에서 인원 불러오기 + 목록', () => {
+  it('과제만 있으면 사람 등록, 둘 다 있고 배정이 없으면 참여율 입력 + 목록', () => {
     const projects = [project({ id: 'pj', name: '과제', periods: [{ year: 1, start: '2026-01', end: '2026-12' }] })];
     load(dataset({ projects }));
     render(<CalcPage />);
-    expect(step()).toContain('조직 인원 등록');
+    expect(step()).toContain('사람 등록');
     expect(screen.getByTestId('check-count').textContent).toBe('0명');
     cleanup();
     load(dataset({ projects, persons: [person({ id: 'p1', name: '가나다' })] }));
     render(<CalcPage />);
-    expect(step()).toContain('과제에서 인원 불러오기');
-    fireEvent.click(guide().getByRole('button', { name: '과제 열기' }));
-    expect(navStore.getState().panel).toEqual({ kind: 'project', id: 'pj' });
+    expect(step()).toContain('참여율 입력');
+    fireEvent.click(guide().getByRole('button', { name: '참여율 입력' }));
+    expect(navStore.getState().tab).toBe('sheet');
     expect(screen.getByTestId('row-p1')).toBeTruthy();
   });
 });

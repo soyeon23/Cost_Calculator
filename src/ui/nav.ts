@@ -4,7 +4,7 @@ import { createStore } from 'zustand/vanilla';
 import type { Issue, IssueLevel } from '../domain/types';
 import type { OptionalColumn } from './sheet/model';
 
-export type TabId = 'sheet' | 'calc' | 'people' | 'detail' | 'capacity' | 'settings';
+export type TabId = 'sheet' | 'calc' | 'detail' | 'capacity' | 'settings';
 export type DetailView = 'table' | 'heatmap' | 'issues' | 'agreement';
 
 export type Panel = { kind: 'person'; id: string; section?: 'salary' | 'externals' } | { kind: 'project'; id: string };
@@ -61,7 +61,7 @@ interface NavState {
 
 let seq = 0;
 export const navStore = createStore<NavState>()((set) => ({
-  tab: 'calc',
+  tab: 'sheet',
   detailView: 'table',
   addPersonOpen: false,
   showSecrets: false,

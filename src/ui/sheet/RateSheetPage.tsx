@@ -2,7 +2,7 @@
  * 인원·참여율 (수정 묶음 3, D61): 사람 × 과제 표 한 화면에서 연봉과 연차별 참여율을 본다.
  * 합계·잔여·상태는 엔진 값과 계산기 목록의 함수를 그대로 쓴다.
  */
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type ClipboardEvent, type MouseEvent } from 'react';
 import type { Assignment, Dataset, Person } from '../../domain/types';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
 import { FUND_SOURCE_LABEL, selectableFundSources, suggestFundSource } from '../../engine/suggest';
@@ -14,13 +14,17 @@ import { fullRange } from '../calculator/tags';
 import { employmentOf, employmentReason, statusScope, UNDECIDED_RATE_TAG } from '../cards/employment';
 import { fmtRange } from '../cards/model';
 import { RemainingAmount, RemainingRate } from '../cards/PersonRow';
+import { StartGuide } from '../cards/StartGuide';
 import { HintTag } from '../components/HintTag';
+import { SampleBanner } from '../components/SampleBanner';
 import { GUESS_NOTE, HIDE_NOTE, RevealAllButton } from '../components/Secret';
 import { navStore, useNav } from '../nav';
 import { COLUMN_LABEL, duplicateNames } from '../people/model';
 import { btn, cx, getReport, inputCls, newId, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
 import { OPTIONAL_COLUMNS, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { hiddenColumnsIn, looksLikeRatio } from './paste';
+import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
 import { CellMarks, RateCell } from './RateCell';
 import { useUndo } from './useUndo';
@@ -48,6 +52,7 @@ export function RateSheetPage() {
   const status = statusScope(scope, thisMonth());
   const area = useRef<HTMLDivElement>(null);
   const { edit, undo, label: undoLabel } = useUndo(area);
+  const [paste, setPaste] = useState<{ text?: string; at?: { row: number; col: number } }>();
   const [menu, setMenu] = useState<{ label: string; anchor: HTMLElement; groups: MenuGroup[] }>();
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
 
@@ -87,11 +92,21 @@ export function RateSheetPage() {
 
   const duplicates = duplicateNames(d.persons);
 
+  /** 여러 칸이면 그 칸부터 미리보기. 한 칸은 보통 붙여넣기, 단 참여율의 1 이하 숫자(0.51)는 % 서식일 수 있어 미리보기로 */
+  const pasteAt = (e: ClipboardEvent<HTMLInputElement>, row: number, col: number) => {
+    const text = e.clipboardData.getData('text/plain');
+    if (!/[\t\n\r]/.test(text.trim()) && !(columns[col]?.kind === 'rate' && looksLikeRatio([text]))) return;
+    e.preventDefault();
+    setPaste({ text, at: { row, col } });
+  };
+
   /** 옆 칸으로 (사람 행의 아래 끝은 '+ 사람 추가') */
   const move = (row: number, col: number, dx: number, dy: number) => focusCell(area.current, row + dy, row + dy === d.persons.length ? 0 : col + dx);
 
   return (
     <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
+      <SampleBanner d={d} />
+      {(d.projects.length === 0 || d.persons.length === 0 || d.assignments.length === 0) && <StartGuide d={d} />}
       <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600">
         <h2 className="text-base font-bold text-slate-900">인원·참여율</h2>
         {scope && (
@@ -121,6 +136,9 @@ export function RateSheetPage() {
         )}
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <RevealAllButton />
+          <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setPaste({})}>
+            엑셀에서 붙여넣기
+          </button>
           <ColumnSettings />
           <button type="button" className={cx(btn.base, btn.secondary)} disabled={!undoLabel} title={undoLabel ? `${undoLabel} (Ctrl+Z)` : '되돌릴 입력 없음'} onClick={undo}>
             되돌리기
@@ -206,9 +224,10 @@ export function RateSheetPage() {
                           onRemove={() => change(p, c, '참여 빼기', removeYear)}
                           onMixed={() => navStore.getState().focus({ kind: 'cell', personId: p.id, projectId: c.projectId })}
                           onMove={(dx, dy) => move(i, k, dx, dy)}
+                          onPaste={(ev) => pasteAt(ev, i, k)}
                         />
                       ) : (
-                        <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} />
+                        <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} onPaste={(ev) => pasteAt(ev, i, k)} />
                       )}
                     </td>
                     );
@@ -242,10 +261,11 @@ export function RateSheetPage() {
                   exists={(name) => d.persons.some((p) => p.name.trim() === name)}
                   onAdd={(name) => edit(`${name} 추가`, (x) => ({ ...x, persons: [...x.persons, createQuickPerson(newId('person'), { name })] }))}
                   onMove={(_, dy) => move(d.persons.length, 0, 0, dy)}
+                  onPaste={(ev) => pasteAt(ev, d.persons.length, 0)}
                 />
               </td>
               <td colSpan={columns.length + 3} className={cx(TD, 'text-[13px] text-slate-500')}>
-                이름을 넣고 Enter
+                이름을 넣고 Enter · 엑셀에서 복사한 여러 행은 여기에 Ctrl+V
               </td>
             </tr>
           </tbody>
@@ -260,6 +280,19 @@ export function RateSheetPage() {
         </li>
       </ul>
       {menu && <CellMenu label={menu.label} anchor={menu.anchor} groups={menu.groups} onClose={closeMenu} />}
+      {paste && (
+        <PasteDialog
+          dataset={d}
+          cols={columns}
+          {...paste}
+          onClose={() => setPaste(undefined)}
+          onApply={(plan) => {
+            edit(`붙여넣기 ${plan.changes.length}칸`, plan.apply);
+            setSheet({ shown: OPTIONAL_COLUMNS.filter((c) => shown.includes(c) || hiddenColumnsIn(plan).includes(c)) });
+            setPaste(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

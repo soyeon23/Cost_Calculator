@@ -5,7 +5,6 @@ import { SaveStatus } from './components/SaveStatus';
 import { navStore, useNav, type TabId } from './nav';
 import { CapacityPage } from './pages/CapacityPage';
 import { DetailPage } from './pages/DetailPage';
-import { PeoplePage } from './pages/PeoplePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { GoalSeekDialog } from './panels/GoalSeekDialog';
 import { PersonPanel } from './panels/PersonPanel';
@@ -16,7 +15,6 @@ import { cx } from './util';
 const TABS = [
   { id: 'sheet', label: '인원·참여율', Page: RateSheetPage },
   { id: 'calc', label: '계산기', Page: CalcPage },
-  { id: 'people', label: '조직 인원', Page: PeoplePage },
   { id: 'detail', label: '상세 결과', Page: DetailPage },
   { id: 'capacity', label: '추가 과제 여력', Page: CapacityPage },
   { id: 'settings', label: '설정', Page: SettingsPage },

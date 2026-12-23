@@ -8,9 +8,9 @@ import { buildExcelSheets } from '../../src/io/excel';
 import { appStore } from '../../src/store';
 import { CalcPage } from '../../src/ui/cards/CalcPage';
 import { navStore } from '../../src/ui/nav';
-import { PeoplePage } from '../../src/ui/pages/PeoplePage';
 import { SettingsPage } from '../../src/ui/pages/SettingsPage';
 import { PersonPanel } from '../../src/ui/panels/PersonPanel';
+import { RateSheetPage } from '../../src/ui/sheet/RateSheetPage';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 
 const html = () => document.body.innerHTML;
@@ -36,56 +36,56 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('조직 인원 표', () => {
+describe('인원·참여율 표', () => {
   it('처음에는 가림: 값이 화면 요소에 없고 낭독기에는 연봉 가림, 빈칸은 그대로', () => {
-    render(<PeoplePage />);
+    render(<RateSheetPage />);
     expect(html()).not.toMatch(/48,000,000|37,000,000/);
-    expect((screen.getByLabelText('1행 연봉 가림') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('가상A 연봉 가림') as HTMLInputElement).value).toBe('');
     expect(screen.getAllByText('●●●●●●')).toHaveLength(2);
     expect(screen.getAllByText('●●●●●●').every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(screen.getByText('연봉 가림')).toBeTruthy(); // 표시만 하는 칸 (항목별 입력)
-    expect((screen.getByLabelText('3행 연봉') as HTMLInputElement).placeholder).toBe('미입력');
+    expect((screen.getByLabelText('가상C 연봉') as HTMLInputElement).placeholder).toBe('연봉 미입력');
     expect(screen.getByText(/가리기는 화면 표시용입니다\. 내보낸 파일에는 연봉이 들어 있습니다/)).toBeTruthy();
   });
 
   it('눈 버튼은 그 칸만, 다시 누르면 가림', () => {
-    render(<PeoplePage />);
-    fireEvent.click(button('1행 연봉 보기'));
-    expect((screen.getByLabelText('1행 연봉') as HTMLInputElement).value).toBe('48,000,000');
+    render(<RateSheetPage />);
+    fireEvent.click(button('가상A 연봉 보기'));
+    expect((screen.getByLabelText('가상A 연봉') as HTMLInputElement).value).toBe('48,000,000');
     expect(html()).not.toContain('37,000,000');
-    fireEvent.click(button('1행 연봉 가리기'));
+    fireEvent.click(button('가상A 연봉 가리기'));
     expect(html()).not.toContain('48,000,000');
   });
 
   it('쓰는 동안에는 보이고 벗어나면 가림. 가린 채로 두면 값은 바뀌지 않음', () => {
-    render(<PeoplePage />);
-    const input = screen.getByLabelText('1행 연봉 가림') as HTMLInputElement;
+    render(<RateSheetPage />);
+    const before = appStore.getState().dataset;
+    const input = screen.getByLabelText('가상A 연봉 가림') as HTMLInputElement;
     fireEvent.focus(input);
     expect(input.value).toBe('48,000,000');
     fireEvent.blur(input);
     expect(input.value).toBe('');
-    expect(screen.getByTestId('people-count').textContent).toBe('3명');
+    expect(appStore.getState().dataset).toBe(before);
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: '50000000' } });
     expect(input.value).toBe('50000000');
     fireEvent.blur(input);
     expect(input.value).toBe('');
-    fireEvent.click(button('저장'));
     expect(appStore.getState().dataset.persons[0]!.salaryHistory[0]!.components.baseSalary).toBe(50_000_000);
   });
 
   it('연봉 모두 보기 / 가리기: 칸별 선택보다 나중 것이 우선, 화면을 다시 열면 칸별 보기는 풀림', () => {
-    render(<PeoplePage />);
-    fireEvent.click(button('1행 연봉 보기'));
+    render(<RateSheetPage />);
+    fireEvent.click(button('가상A 연봉 보기'));
     fireEvent.click(button('연봉 모두 보기'));
     expect(html()).toContain('37,000,000');
-    fireEvent.click(button('1행 연봉 가리기'));
+    fireEvent.click(button('가상A 연봉 가리기'));
     expect(html()).not.toContain('48,000,000');
     fireEvent.click(button('연봉 모두 가리기'));
     expect(html()).not.toMatch(/48,000,000|37,000,000/);
-    fireEvent.click(button('1행 연봉 보기'));
+    fireEvent.click(button('가상A 연봉 보기'));
     cleanup();
-    render(<PeoplePage />);
+    render(<RateSheetPage />);
     expect(html()).not.toContain('48,000,000');
   });
 

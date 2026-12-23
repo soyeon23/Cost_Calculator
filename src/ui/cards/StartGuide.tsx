@@ -1,4 +1,4 @@
-/** 첫 화면 안내: 조직 인원 등록 → 과제 추가 → 과제에서 인원 불러오기 (수정 묶음 A2, D54). 아직 안 한 첫 단계의 버튼만 채운 버튼 */
+/** 첫 화면 안내: 사람 등록 → 과제 추가 → 참여율 입력 (수정 묶음 3, D61). 과제가 있어야 참여율 열이 생김. 아직 안 한 첫 단계의 버튼만 채운 버튼 */
 import type { Dataset } from '../../domain/types';
 import { navStore } from '../nav';
 import { NEW_PROJECT } from '../panels/ProjectPanel';
@@ -7,11 +7,15 @@ import { cx } from '../util';
 
 export function StartGuide({ d }: { d: Dataset }) {
   const nav = navStore.getState();
-  const first = d.projects[0];
+  /** 인원·참여율 표의 칸으로 (표가 그려진 뒤) */
+  const toSheet = (selector: string) => {
+    nav.setTab('sheet');
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+  };
   const steps = [
-    { title: '조직 인원 등록', note: '이름 · 연봉 · 입사일을 표에 입력하거나 엑셀에서 붙여넣기', done: d.persons.length > 0 && `${d.persons.length}명`, action: '조직 인원 등록', run: () => nav.setTab('people') },
+    { title: '사람 등록', note: '인원·참여율 표에 이름 · 연봉을 입력하거나 엑셀에서 붙여넣기', done: d.persons.length > 0 && `${d.persons.length}명`, action: '사람 등록', run: () => toSheet('[aria-label="사람 추가: 이름"]') },
     { title: '과제 추가', note: '협약 기간을 넣으면 연차가 나뉨', done: d.projects.length > 0 && `${d.projects.length}개`, action: '+ 과제', run: () => nav.openPanel({ kind: 'project', id: NEW_PROJECT }) },
-    { title: '과제에서 인원 불러오기', note: '연차별 참여율 입력 → 인건비 계산', done: false, action: '과제 열기', run: () => first && nav.openPanel({ kind: 'project', id: first.id }) },
+    { title: '참여율 입력', note: '인원·참여율 표에서 사람 × 과제 칸에 연차별 참여율 입력 → 인건비 계산', done: false, action: '참여율 입력', run: () => toSheet('input[aria-label$="참여율"]') },
   ];
   const next = steps.findIndex((s) => !s.done);
   return (

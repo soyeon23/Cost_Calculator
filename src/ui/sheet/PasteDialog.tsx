@@ -1,0 +1,134 @@
+/** 붙여넣기 미리보기 (수정 묶음 3, D62): 바뀌는 칸·새로 만들 사람·못 읽은 값을 보고 [반영]을 눌러야 저장된다 */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Dataset } from '../../domain/types';
+import { thisMonth } from '../calculator/model';
+import { MASK, Secret } from '../components/Secret';
+import { parseClipboard } from '../people/model';
+import { btn, cx, newId } from '../util';
+import type { SheetCol } from './model';
+import { planPaste, type PastePlan, type RatioMode } from './paste';
+
+export function PasteDialog(props: {
+  dataset: Dataset;
+  cols: readonly SheetCol[];
+  /** 칸에 바로 붙여넣은 글자. 없으면 붙여넣을 자리를 먼저 보임 */
+  text?: string;
+  at?: { row: number; col: number };
+  onApply: (plan: PastePlan) => void;
+  onClose: () => void;
+}) {
+  const { dataset, cols, at, onClose } = props;
+  const [text, setText] = useState(props.text);
+  const [mode, setMode] = useState<RatioMode>('ratio');
+  const ref = useRef<HTMLDivElement>(null);
+  const plan = useMemo(
+    () => (text === undefined ? undefined : planPaste(dataset, { cells: parseClipboard(text), cols, at, mode, ym: thisMonth(), newId: () => newId('id') })),
+    [dataset, cols, text, at, mode],
+  );
+  useEffect(() => ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(), [text]);
+  const checks = plan?.changes.filter((c) => c.check).length ?? 0;
+  const empty = !plan || (plan.changes.length === 0 && plan.newPeople.length === 0);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/20 py-12" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label="붙여넣기 미리보기" className="w-[46rem] max-w-[95vw] space-y-3 rounded-2xl bg-white p-5 text-sm shadow-xl" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+        <h2 className="text-lg font-bold">붙여넣기 미리보기</h2>
+        {!plan ? (
+          <>
+            <textarea
+              data-autofocus
+              aria-label="엑셀에서 복사한 내용"
+              placeholder="여기를 누르고 Ctrl+V"
+              className="h-24 w-full rounded-md border border-dashed border-sage-300 p-3 focus:border-brand-500 focus:outline-none"
+              value=""
+              onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => {
+                e.preventDefault();
+                setText(e.clipboardData.getData('text/plain'));
+              }}
+            />
+            <ul className="list-disc pl-5 text-[13px] text-slate-600">
+              <li>엑셀에서 이름이 든 범위를 복사 · 첫 줄이 머리글이면 열 이름으로 맞춤 (이름, 직급, 입사일, 연봉, 퇴사일, 과제명 또는 '과제명 3차')</li>
+              <li>머리글이 없으면 표에 보이는 순서: {cols.map((c) => c.label).join(' · ')}</li>
+              <li>표의 칸을 고르고 Ctrl+V를 눌러도 됨 (그 칸부터 채움)</li>
+            </ul>
+          </>
+        ) : (
+          <>
+            <p data-testid="paste-summary" className="font-medium">
+              바뀌는 칸 {plan.changes.length} · 새로 만들 사람 {plan.newPeople.length}명 · 못 읽은 값 {plan.problems.length}
+              {checks > 0 && <span className="text-orange-700"> · 확인 필요 {checks}</span>}
+              {plan.kept > 0 && <span className="font-normal text-slate-600"> · 빈칸 {plan.kept}개는 기존 값 유지</span>}
+            </p>
+            {plan.newPeople.length > 0 && <p className="text-[13px] text-slate-700">새 사람: {plan.newPeople.join(', ')}</p>}
+            {plan.ratioChoice && (
+              <fieldset className="flex flex-wrap items-center gap-4 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-[13px]">
+                <legend className="sr-only">참여율 숫자 읽기</legend>
+                <span>참여율 숫자가 모두 0~1 사이:</span>
+                {(
+                  [
+                    ['ratio', '비율로 읽기 (0.51 → 51%)'],
+                    ['asis', '그대로 읽기 (0.51 → 0.51%)'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <label key={m} className="flex items-center gap-1">
+                    <input type="radio" name="ratio-mode" checked={mode === m} onChange={() => setMode(m)} />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {plan.changes.length > 0 && (
+              <div className="max-h-64 overflow-auto rounded-lg border border-sage-200">
+                <table className="w-full text-[13px]" data-testid="paste-changes">
+                  <thead className="sticky top-0 bg-sage-50 text-left text-slate-600">
+                    <tr>
+                      <th className="px-3 py-1 font-normal">이름</th>
+                      <th className="px-3 py-1 font-normal">열</th>
+                      <th className="px-3 py-1 font-normal">지금 → 붙여넣은 뒤</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plan.changes.map((c, i) => (
+                      <tr key={i} className="border-t border-sage-100">
+                        <td className="px-3 py-1">{c.person}</td>
+                        <td className="px-3 py-1">{c.column}</td>
+                        <td className="px-3 py-1 tabular-nums">
+                          {c.secret ? <Secret text={`${c.from || '미입력'} → ${c.to}`} maskedText={`${c.from ? MASK : '미입력'} → ${MASK}`} label={`${c.person} 연봉`} /> : `${c.from || '-'} → ${c.to}`}
+                          {c.check && <span className="ml-2 rounded bg-orange-100 px-1 text-orange-800">확인 필요 · {c.check}</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {plan.problems.length > 0 && (
+              <div className="max-h-40 overflow-auto rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
+                <p className="font-medium">바꾸지 않는 값</p>
+                <ul data-testid="paste-problems" className="list-disc pl-5">
+                  {plan.problems.map((x, i) => (
+                    <li key={i}>
+                      {x.line}번째 줄 · {x.column} {x.text && <>'{x.secret ? <Secret text={x.text} label={`${x.line}번째 줄 값`} /> : x.text}'</>} · {x.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {empty && <p className="text-[13px] text-slate-600">바뀌는 값이 없음</p>}
+          </>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" className={cx(btn.base, btn.secondary)} onClick={onClose}>
+            취소
+          </button>
+          {plan && (
+            <button type="button" data-autofocus disabled={empty} className={cx(btn.base, btn.primary)} onClick={() => props.onApply(plan)}>
+              반영
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

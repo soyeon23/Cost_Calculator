@@ -298,7 +298,7 @@ function PeoplePicker(props: { project: Project; persons: Person[]; joined: Set<
             className={btn.link}
             onClick={() => {
               navStore.getState().openPanel(undefined);
-              navStore.getState().setTab('people');
+              navStore.getState().setTab('sheet');
             }}
           >
             조직 인원 등록 ›

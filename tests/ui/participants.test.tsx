@@ -127,6 +127,6 @@ describe('참여 인원', () => {
     render(<ProjectPanel projectId={id} />);
     fireEvent.click(screen.getByRole('button', { name: '인원 불러오기' }));
     fireEvent.click(screen.getByRole('button', { name: '조직 인원 등록 ›' }));
-    expect(navStore.getState()).toMatchObject({ tab: 'people', panel: undefined });
+    expect(navStore.getState()).toMatchObject({ tab: 'sheet', panel: undefined });
   });
 });

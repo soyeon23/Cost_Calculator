@@ -249,6 +249,68 @@ describe('칸 메뉴와 표시', () => {
   });
 });
 
+describe('붙여넣기', () => {
+  const pasteInto = (el: HTMLElement, value: string) => {
+    act(() => el.focus());
+    return fireEvent.paste(el, { clipboardData: { getData: () => value } });
+  };
+  const dialog = () => within(screen.getByRole('dialog', { name: '붙여넣기 미리보기' }));
+
+  it('여러 칸: 미리보기 → 취소하면 그대로, 반영하면 한꺼번에, 한 번에 되돌림. 연봉은 미리보기에서도 가림', () => {
+    open(base(), { year: 2027 });
+    const before = current();
+    const copied = '가상A\t50,000,000\t51\t26\n가상N\t30,000,000\t10\tabc';
+    pasteInto(field('사람 추가: 이름'), copied);
+    expect(dialog().getByTestId('paste-summary').textContent).toBe('바뀌는 칸 5 · 새로 만들 사람 1명 · 못 읽은 값 1');
+    expect(dialog().getByText('새 사람: 가상N')).toBeTruthy();
+    expect(dialog().getByTestId('paste-problems').textContent).toContain("2번째 줄 · 과제Y 3차 'abc'");
+    expect(screen.getByRole('dialog').innerHTML).not.toMatch(/50,000,000|30,000,000|48,000,000/);
+    expect(dialog().queryByText(/비율로 읽기/)).toBeNull();
+    fireEvent.click(dialog().getByRole('button', { name: '취소' }));
+    expect(current()).toBe(before);
+    pasteInto(field('사람 추가: 이름'), copied);
+    fireEvent.click(dialog().getByRole('button', { name: '반영' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(current().persons.map((p) => p.name)).toEqual(['가상A', '가상B', '가상N']);
+    expect(text('total-a')).toBe('77%');
+    ctrlZ();
+    expect(current()).toBe(before);
+  });
+
+  it('0~1 숫자는 비율로 읽기가 기본, 그대로 읽기로 바꿀 수 있음. 한 칸 붙여넣기도 같음', () => {
+    open(base(), { year: 2027 });
+    pasteInto(rate('가상A', '과제X 3차'), '0.51');
+    const radio = (name: RegExp) => dialog().getByRole('radio', { name }) as HTMLInputElement;
+    expect(radio(/비율로 읽기/).checked).toBe(true);
+    expect(dialog().getByTestId('paste-changes').textContent).toContain('· → 51%');
+    fireEvent.click(radio(/그대로 읽기/));
+    expect(dialog().getByTestId('paste-changes').textContent).toContain('· → 0.51%');
+    fireEvent.click(radio(/비율로 읽기/));
+    fireEvent.click(dialog().getByRole('button', { name: '반영' }));
+    expect(saved().map((a) => a[5])).toEqual([51]);
+    expect(pasteInto(rate('가상B', '과제X 3차'), '30')).toBe(true); // 보통 붙여넣기에 맡김
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('[엑셀에서 붙여넣기]: 붙여넣을 자리 → 미리보기, 꺼 둔 열을 채우면 그 열을 켬', () => {
+    open(base({ persons: [] }), { year: 2027 });
+    fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));
+    fireEvent.paste(dialog().getByLabelText('엑셀에서 복사한 내용'), { clipboardData: { getData: () => '이름\t직급\t과제X\n가상A\t책임\t51' } });
+    fireEvent.click(dialog().getByRole('button', { name: '반영' }));
+    expect(heads().slice(0, 3)).toEqual(['이름', '직급', '연봉']);
+    expect(current().persons[0]).toMatchObject({ name: '가상A', position: '책임' });
+    expect(saved()).toEqual([[current().persons[0]!.id, 'x', 3, '2027-01', '2027-12', 51]]);
+  });
+
+  it('처음 화면: 안내와 예시 데이터', () => {
+    open(dataset({}));
+    fireEvent.click(within(screen.getByTestId('start-guide')).getByRole('button', { name: '예시 데이터로 둘러보기' }));
+    expect(screen.queryByTestId('start-guide')).toBeNull();
+    fireEvent.click(within(screen.getByTestId('sample-banner')).getByRole('button', { name: '예시 지우고 시작하기' }));
+    expect(current().persons).toEqual([]);
+  });
+});
+
 const saved = () => current().assignments.map((a) => [a.personId, a.projectId, a.autoYear, a.start, a.end, a.rate]);
 const ctrlZ = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'z', ctrlKey: true });
 
