@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { addPeople } from '../../src/engine/yearRates';
-import { createAppStore,emptyDataset, hasUserData } from '../../src/store/appStore';
+import { createAppStore, emptyDataset, hasUserData } from '../../src/store/appStore';
 import { createIdbStorage, type AppStorage } from '../../src/store/storage';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
