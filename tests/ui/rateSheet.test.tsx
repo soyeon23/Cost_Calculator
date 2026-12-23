@@ -134,3 +134,106 @@ describe('표 보기', () => {
     expect(text('left-amount-b')).toBe('35,000,000');
   });
 });
+
+const rate = (who: string, what: string, year = 2027) => screen.getByLabelText(`${who} ${what} ${year}년 참여율`) as HTMLInputElement;
+const type = (el: HTMLElement, value: string, key = 'Enter') => {
+  act(() => el.focus());
+  fireEvent.change(el, { target: { value } });
+  fireEvent.keyDown(el, { key });
+};
+const saved = () => current().assignments.map((a) => [a.personId, a.projectId, a.autoYear, a.start, a.end, a.rate]);
+const ctrlZ = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'z', ctrlKey: true });
+
+describe('참여율 칸 입력', () => {
+  it('숫자 → 자동 기간 배정, ? 또는 미정 → 미정, 0 → 불참, 입사일·퇴사일·과제 기간에 맞춰 자름', () => {
+    const d = base();
+    open({ ...d, persons: [{ ...d.persons[0]!, hireDate: '2027-03-02', resignDate: '2027-10-31' }, d.persons[1]!] }, { year: 2027 });
+    type(rate('가상A', '과제X 3차'), '51');
+    type(rate('가상A', '과제Y 3차'), '?');
+    type(rate('가상B', '과제X 3차'), '미정');
+    type(rate('가상B', '과제Y 3차'), '0%');
+    expect(saved()).toEqual([
+      ['a', 'x', 3, '2027-03-02', '2027-10', 51],
+      ['a', 'y', 3, '2027-03-02', '2027-10', null],
+      ['b', 'x', 3, '2027-01', '2027-12', null],
+      ['b', 'y', 3, '2027-01', '2027-12', 0],
+    ]);
+    expect(rate('가상A', '과제X 3차').value).toBe('51%');
+    expect(rate('가상A', '과제Y 3차').value).toBe('미정');
+  });
+
+  it('읽을 수 없는 값은 저장하지 않고 안내, Esc로 취소', () => {
+    open(base({ assignments: [asg('x', 3, 30)] }), { year: 2027 });
+    const el = rate('가상A', '과제X 3차');
+    type(el, '101');
+    expect(screen.getByRole('alert').textContent).toContain('0~100');
+    fireEvent.keyDown(el, { key: 'Escape' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(el.value).toBe('30%');
+    expect(saved()).toHaveLength(1);
+  });
+
+  it('배정된 칸을 비우면 묻기: 미정으로 두기 / 이 해 참여 빼기 / 취소. 여러 연차에 걸친 배정은 그 연차만', () => {
+    open(base({ assignments: [assignment({ id: 'q', personId: 'a', projectId: 'x', start: '2025-04', end: '2027-12', rate: 30 })] }), { year: 2026 });
+    const el = () => rate('가상A', '과제X 2차', 2026);
+    act(() => el().focus());
+    fireEvent.keyDown(el(), { key: 'Delete' });
+    const ask = () => screen.getByRole('dialog', { name: /비우기$/ });
+    expect(ask().textContent).toContain('미정으로 둘까요, 이 해 참여를 뺄까요?');
+    fireEvent.click(within(ask()).getByRole('button', { name: '취소' }));
+    expect(current().assignments).toHaveLength(1);
+    type(el(), ''); // 글자를 지우고 Enter도 같음
+    fireEvent.click(within(ask()).getByRole('button', { name: '미정으로 두기' }));
+    expect(current().assignments.map((a) => [a.start, a.end, a.rate])).toEqual([['2025-04', '2025-12', 30], ['2026-01', '2026-12', null], ['2027-01', '2027-12', 30]]);
+    fireEvent.keyDown(el(), { key: 'Delete' });
+    fireEvent.click(within(ask()).getByRole('button', { name: '이 해 참여 빼기' }));
+    expect(current().assignments.map((a) => a.start)).toEqual(['2025-04', '2027-01']);
+    // 빈칸을 비우면 묻지 않음
+    fireEvent.keyDown(el(), { key: 'Delete' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('키보드 이동: 방향키·Enter는 옆·아래 칸, 입력 중 좌우는 칸을 옮기지 않음', () => {
+    open(base(), { year: 2027 });
+    const focused = () => document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent;
+    act(() => rate('가상A', '과제X 3차').focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(focused()).toBe('가상A 과제Y 3차 2027년 참여율');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(focused()).toBe('가상B 과제Y 3차 2027년 참여율');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    type(rate('가상A', '과제X 3차'), '20');
+    expect(focused()).toBe('가상B 과제X 3차 2027년 참여율');
+    fireEvent.change(document.activeElement!, { target: { value: '30' } });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(focused()).toBe('가상B 과제X 3차 2027년 참여율');
+    fireEvent.blur(document.activeElement!); // Tab·다른 곳 누르기 = 저장
+    expect(saved().map((a) => a[5])).toEqual([20, 30]);
+  });
+
+  it('되돌리기: 마지막 입력 1회만(Ctrl+Z·버튼), 다른 화면에서 고친 뒤에는 되돌리지 않음', () => {
+    open(base(), { year: 2027 });
+    const button = () => screen.getByRole('button', { name: '되돌리기' }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    type(rate('가상A', '과제X 3차'), '20');
+    type(rate('가상B', '과제X 3차'), '30');
+    ctrlZ();
+    expect(saved().map((a) => a[5])).toEqual([20]);
+    expect(button().disabled).toBe(true);
+    ctrlZ();
+    expect(saved()).toHaveLength(1);
+    type(rate('가상A', '과제X 3차'), '40');
+    fireEvent.click(button());
+    expect(saved().map((a) => a[5])).toEqual([20]);
+    type(rate('가상A', '과제X 3차'), '50');
+    act(() => appStore.getState().setCompany({ size: 'large', specialistRegistered: false }));
+    expect(button().disabled).toBe(true);
+    // 글자를 쓰는 중의 Ctrl+Z는 표를 되돌리지 않음
+    type(rate('가상A', '과제X 3차'), '60');
+    act(() => rate('가상A', '과제Y 3차').focus());
+    fireEvent.change(rate('가상A', '과제Y 3차'), { target: { value: '7' } });
+    ctrlZ();
+    expect(saved().map((a) => a[5])).toEqual([60]);
+  });
+});

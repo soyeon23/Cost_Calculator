@@ -2,10 +2,10 @@
  * 인원·참여율 (수정 묶음 3, D61): 사람 × 과제 표 한 화면에서 연봉과 연차별 참여율을 본다.
  * 합계·잔여·상태는 엔진 값과 계산기 목록의 함수를 그대로 쓴다.
  */
-import { useMemo } from 'react';
-import type { Person } from '../../domain/types';
+import { useMemo, useRef } from 'react';
+import type { Assignment, Dataset, Person } from '../../domain/types';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
-import { yearCells } from '../../engine/yearRates';
+import { removeYear, setYearRate, yearCells } from '../../engine/yearRates';
 import { computeRemaining, remainingScope, scopeOptions, type Scope } from '../../engine/yearView';
 import { useApp } from '../../store';
 import { thisMonth } from '../calculator/model';
@@ -17,8 +17,10 @@ import { HintTag } from '../components/HintTag';
 import { HIDE_NOTE, RevealAllButton, Secret } from '../components/Secret';
 import { navStore, useNav } from '../nav';
 import { COLUMN_LABEL, currentAnnual } from '../people/model';
-import { cx, fmtNum, getReport, inputCls, todayDate } from '../util';
-import { cellText, OPTIONAL_COLUMNS, visibleColumns, type SheetCol } from './model';
+import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
+import { OPTIONAL_COLUMNS, rateLabel, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { RateCell } from './RateCell';
+import { useUndo } from './useUndo';
 
 const BASIS = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '그 해 전체 기준' } as const;
 /** 고정 열·머리줄은 뒤 칸이 비치지 않게 바탕색이 있어야 한다 */
@@ -41,10 +43,22 @@ export function RateSheetPage() {
   const rest = scope && remainingScope(scope, thisMonth());
   const remaining = useMemo(() => (rest ? computeRemaining(d, rest) : undefined), [d, rest?.start, rest?.end]); // eslint-disable-line react-hooks/exhaustive-deps
   const status = statusScope(scope, thisMonth());
+  const area = useRef<HTMLDivElement>(null);
+  const { edit, undo, label: undoLabel } = useUndo(area);
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
 
+  /** 참여율 칸 하나 바꾸기 */
+  const change = (p: Person, c: RateColumn, what: string, fn: (d: Dataset, ref: { personId: string; projectId: string; year: number; newId: () => string }) => Assignment[] | null) =>
+    edit(`${p.name} ${c.label} ${what}`, (x) => {
+      const assignments = fn(x, { personId: p.id, projectId: c.projectId, year: c.projectYear, newId: () => newId('asg') });
+      return assignments === null || assignments === x.assignments ? x : { ...x, assignments };
+    });
+
+  /** 옆 칸으로. 저장으로 표가 다시 그려진 뒤에 포커스 */
+  const move = (row: number, col: number, dx: number, dy: number) => focusCell(area.current, row + dy, col + dx);
+
   return (
-    <div className="mx-auto max-w-[1600px] space-y-2">
+    <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
       <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600">
         <h2 className="text-base font-bold text-slate-900">인원·참여율</h2>
         {scope && (
@@ -75,6 +89,9 @@ export function RateSheetPage() {
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <RevealAllButton />
           <ColumnSettings />
+          <button type="button" className={cx(btn.base, btn.secondary)} disabled={!undoLabel} title={undoLabel ? `${undoLabel} (Ctrl+Z)` : '되돌릴 입력 없음'} onClick={undo}>
+            되돌리기
+          </button>
         </span>
       </div>
       {scope && (
@@ -119,7 +136,15 @@ export function RateSheetPage() {
                   {columns.map((c, k) => (
                     <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
                       {c.kind === 'rate' ? (
-                        <span className={cx(total.overProjects.has(c.projectId) && 'font-semibold text-red-700')}>{cellText(cells.get(c.projectId)!.find((x) => x.year === c.projectYear)!) || <Dot />}</span>
+                        <RateCell
+                          cell={cells.get(c.projectId)!.find((x) => x.year === c.projectYear)!}
+                          label={`${p.name || '(이름 없음)'} ${c.label} ${scope!.year}년 참여율`}
+                          over={total.overProjects.has(c.projectId)}
+                          onRate={(rate) => change(p, c, rateLabel(rate), (x, ref) => setYearRate(x, { ...ref, rate }))}
+                          onRemove={() => change(p, c, '참여 빼기', removeYear)}
+                          onMixed={() => navStore.getState().focus({ kind: 'cell', personId: p.id, projectId: c.projectId })}
+                          onMove={(dx, dy) => move(i, k, dx, dy)}
+                        />
                       ) : (
                         <PersonField person={p} col={c.kind} />
                       )}
@@ -153,18 +178,15 @@ export function RateSheetPage() {
         {d.persons.length === 0 && <p className="px-5 py-6 text-center text-[13px] text-slate-500">인원 없음</p>}
       </div>
       <p className="text-[13px] text-slate-500">
-        빈칸(·) = 그 연차 미참여 · 미정 = 참여하지만 참여율 모름 · 0% = 불참 · {HIDE_NOTE}
+        빈칸(·) = 그 연차 미참여 · 미정(? 입력) = 참여하지만 참여율 모름 · 0% = 불참 · 방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소 · {HIDE_NOTE}
       </p>
     </div>
   );
 }
 
-const Dot = () => (
-  <span className="text-slate-300">
-    <span aria-hidden>·</span>
-    <span className="sr-only">미참여</span>
-  </span>
-);
+function focusCell(area: HTMLElement | null, row: number, col: number) {
+  area?.querySelector(`[data-cell="${row}-${col}"]`)?.querySelector<HTMLElement>('input, button')?.focus();
+}
 
 function HeadCell({ col }: { col: SheetCol }) {
   if (col.kind !== 'rate')

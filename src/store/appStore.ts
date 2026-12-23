@@ -42,6 +42,8 @@ export interface AppState {
   deleteAssignment(id: string): void;
   /** 배정 목록을 한 번에 바꿈 (연차별 참여율 칸·인원 불러오기, D53) */
   setAssignments(fn: (d: Dataset) => Assignment[]): void;
+  /** 데이터를 한 번에 바꿈 (인원·참여율 표의 입력·붙여넣기·되돌리기, 배정 창, D61). 저장 차단 상태는 그대로 */
+  update(fn: (d: Dataset) => Dataset): void;
   upsertExternal(external: ExternalParticipation): void;
   /** 회사 설정 (기업 유형·전문연구사업자 신고) */
   setCompany(company: CompanySettings): void;
@@ -155,6 +157,7 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
           const assignments = fn(d);
           return assignments === d.assignments ? d : { ...d, assignments };
         }),
+      update: editDataset,
       upsertExternal: (external) =>
         editDataset((d) => ({ ...d, externalParticipations: upsert(d.externalParticipations, external) })),
       deleteExternal: (id) =>
