@@ -208,6 +208,47 @@ describe('사람 칸', () => {
   });
 });
 
+describe('칸 메뉴와 표시', () => {
+  const menu = (el: HTMLElement) => {
+    act(() => el.focus());
+    fireEvent.contextMenu(el);
+    return within(screen.getByRole('menu'));
+  };
+  const cellOf = (el: HTMLElement) => el.closest('td')!;
+
+  it('재원·역할은 그 연차만, 현금·연구책임자 표시와 낭독 문구', () => {
+    open(base({ assignments: [assignment({ id: 'q', personId: 'a', projectId: 'x', start: '2025-04', end: '2027-12', rate: 30 })] }), { year: 2027 });
+    const el = () => rate('가상A', '과제X 3차');
+    expect(cellOf(el()).textContent).toBe('');
+    const m = menu(el());
+    expect(m.getByRole('menuitemradio', { name: '현물 (제안)' }).getAttribute('aria-checked')).toBe('true');
+    expect(m.queryByRole('menuitemradio', { name: '현금-전문연구사업자' })).toBeNull(); // 신고 안 함
+    fireEvent.click(m.getByRole('menuitemradio', { name: '현금-신규채용' }));
+    fireEvent.click(menu(el()).getByRole('menuitemradio', { name: '연구책임자' }));
+    expect(current().assignments.map((a) => [a.start, a.end, a.fundSource, a.role])).toEqual([
+      ['2025-04', '2026-12', 'inKind', 'member'],
+      ['2027-01', '2027-12', 'cashNewHire', 'PI'],
+    ]);
+    expect(cellOf(el()).textContent).toBe('연구책임자현금');
+    expect(document.activeElement).toBe(el()); // 메뉴를 닫으면 칸으로
+  });
+
+  it('빈칸은 미정으로 참여, 배정된 칸은 미정으로 두기·이 해 참여 빼기. 방향키로 고르고 Esc로 닫음', () => {
+    open(base(), { year: 2027 });
+    const el = rate('가상A', '과제X 3차');
+    fireEvent.click(menu(el).getByRole('menuitem', { name: '미정으로 참여' }));
+    expect(saved()).toEqual([['a', 'x', 3, '2027-01', '2027-12', null]]);
+    const m = menu(el);
+    expect(m.queryByRole('menuitem', { name: '미정으로 두기' })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' }); // 첫 항목에서 위 = 마지막 항목
+    expect(document.activeElement!.textContent).toBe('이 해 참여 빼기');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(menu(el).getByRole('menuitem', { name: '이 해 참여 빼기' }));
+    expect(saved()).toEqual([]);
+  });
+});
+
 const saved = () => current().assignments.map((a) => [a.personId, a.projectId, a.autoYear, a.start, a.end, a.rate]);
 const ctrlZ = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'z', ctrlKey: true });
 

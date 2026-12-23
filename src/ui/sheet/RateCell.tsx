@@ -5,6 +5,8 @@
  * - 배정된 칸을 비우면(Delete 포함) '미정으로 두기 / 이 해 참여 빼기'를 묻는다.
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import type { Assignment } from '../../domain/types';
+import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import type { YearCell } from '../../engine/yearRates';
 import { useDismiss } from '../components/inputs';
 import { btn, cx } from '../util';
@@ -142,6 +144,29 @@ export function RateCell(props: {
         />
       )}
     </span>
+  );
+}
+
+/** 칸 왼쪽의 작은 표시: 연구책임자 아이콘, '현금' (현물·참여연구원은 표시 없음) */
+export function CellMarks({ assignments }: { assignments: readonly Assignment[] }) {
+  const cash = [...new Set(assignments.map((a) => a.fundSource).filter((f) => f !== 'inKind'))];
+  return (
+    <>
+      {assignments.some((a) => a.role === 'PI') && (
+        <span title="연구책임자" className="shrink-0 text-brand-700">
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor" aria-hidden>
+            <circle cx="12" cy="7" r="4.5" />
+            <path d="M3 21c0-5 4-8 9-8s9 3 9 8z" />
+          </svg>
+          <span className="sr-only">연구책임자</span>
+        </span>
+      )}
+      {cash.length > 0 && (
+        <span title={cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ')} className="shrink-0 rounded bg-brand-50 px-1 text-xs text-brand-800">
+          현금
+        </span>
+      )}
+    </>
   );
 }
 

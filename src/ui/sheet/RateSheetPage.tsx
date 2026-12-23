@@ -5,7 +5,8 @@
 import { useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Assignment, Dataset, Person } from '../../domain/types';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
-import { refitAuto, removeYear, setYearRate, yearCells } from '../../engine/yearRates';
+import { FUND_SOURCE_LABEL, selectableFundSources, suggestFundSource } from '../../engine/suggest';
+import { refitAuto, removeYear, setYearAttrs, setYearRate, yearCells, type Attrs, type YearCell } from '../../engine/yearRates';
 import { computeRemaining, remainingScope, scopeOptions, type Scope } from '../../engine/yearView';
 import { useApp } from '../../store';
 import { createQuickPerson, thisMonth } from '../calculator/model';
@@ -19,9 +20,9 @@ import { navStore, useNav } from '../nav';
 import { COLUMN_LABEL, duplicateNames } from '../people/model';
 import { btn, cx, getReport, inputCls, newId, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
-import { OPTIONAL_COLUMNS, rateLabel, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { OPTIONAL_COLUMNS, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
-import { RateCell } from './RateCell';
+import { CellMarks, RateCell } from './RateCell';
 import { useUndo } from './useUndo';
 
 const BASIS = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '그 해 전체 기준' } as const;
@@ -162,17 +163,44 @@ export function RateSheetPage() {
               const total = totals?.get(p.id) ?? NO_TOTAL;
               const left = remaining?.get(p.id);
               const e = employmentOf(d, p, status);
+              /** 칸 메뉴: 재원·역할은 그 연차만 (배정 창은 과제의 모든 연차) */
+              const rateMenu = (c: RateColumn, cell: YearCell): MenuGroup[] => {
+                const undecide = { label: cell.kind === 'none' ? '미정으로 참여' : '미정으로 두기', onSelect: () => change(p, c, '미정', (x, ref) => setYearRate(x, { ...ref, rate: null })) };
+                if (cell.kind === 'none') return [{ items: [undecide] }];
+                const all = <K extends 'role' | 'fundSource'>(key: K, v: Assignment[K]) => cell.assignments.every((a) => a[key] === v);
+                const attrs = (what: string, a: Attrs) => () => change(p, c, what, (x, ref) => setYearAttrs(x, { ...ref, attrs: a }));
+                const suggested = suggestFundSource(p, d.projects.find((x) => x.id === c.projectId)!, d.company).source;
+                return [
+                  {
+                    title: `재원 (${c.projectYear}차만)`,
+                    items: selectableFundSources(d.company, cell.assignments[0]!.fundSource).map((f) => ({
+                      label: `${FUND_SOURCE_LABEL[f]}${f === suggested ? ' (제안)' : ''}`,
+                      checked: all('fundSource', f),
+                      onSelect: attrs(FUND_SOURCE_LABEL[f], { fundSource: f }),
+                    })),
+                  },
+                  {
+                    title: `역할 (${c.projectYear}차만)`,
+                    items: (['member', 'PI'] as const).map((r) => ({ label: ROLE_LABEL[r], checked: all('role', r), onSelect: attrs(ROLE_LABEL[r], { role: r }) })),
+                  },
+                  { items: [...(cell.kind === 'single' && cell.rate !== null ? [undecide] : []), { label: '이 해 참여 빼기', danger: true, onSelect: () => change(p, c, '참여 빼기', removeYear) }] },
+                ];
+              };
               const cells = new Map(d.projects.map((pj) => [pj.id, yearCells(d, p.id, pj.id)]));
               return (
                 <tr key={p.id} data-testid={`sheet-row-${p.id}`}>
-                  {columns.map((c, k) => (
+                  {columns.map((c, k) => {
+                    const cell = c.kind === 'rate' ? cells.get(c.projectId)!.find((x) => x.year === c.projectYear)! : undefined;
+                    return (
                     <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
                       {c.kind === 'name' ? (
                         <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
                       ) : c.kind === 'rate' ? (
                         <RateCell
-                          cell={cells.get(c.projectId)!.find((x) => x.year === c.projectYear)!}
+                          cell={cell!}
                           label={`${p.name || '(이름 없음)'} ${c.label} ${scope!.year}년 참여율`}
+                          marks={<CellMarks assignments={cell!.assignments} />}
+                          onContextMenu={(ev) => openMenu(ev, `${p.name} ${c.label}`, rateMenu(c, cell!))}
                           over={total.overProjects.has(c.projectId)}
                           onRate={(rate) => change(p, c, rateLabel(rate), (x, ref) => setYearRate(x, { ...ref, rate }))}
                           onRemove={() => change(p, c, '참여 빼기', removeYear)}
@@ -183,7 +211,8 @@ export function RateSheetPage() {
                         <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} />
                       )}
                     </td>
-                  ))}
+                    );
+                  })}
                   {scope && (
                     <>
                       <td

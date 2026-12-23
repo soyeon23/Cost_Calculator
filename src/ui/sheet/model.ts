@@ -29,6 +29,8 @@ export function visibleColumns(d: Pick<Dataset, 'projects'>, year: number | unde
   ];
 }
 
+export const ROLE_LABEL = { member: '참여연구원', PI: '연구책임자' } as const;
+
 export const rateLabel = (rate: number | null) => (rate === null ? '미정' : `${rate}%`);
 
 /** 칸 글자: 빈칸(미참여) '' · '51%' · '미정' · '30→50%' · '30+20%' */
