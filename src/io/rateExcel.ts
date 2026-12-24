@@ -1,0 +1,195 @@
+/**
+ * 엑셀 내보내기의 기본 시트 (개편 4차, D69): '참여율 현황'(기준 시점, 화면과 같은 열)과 저장한 검토안마다 '신규 과제 검토'.
+ * 급여 정산 시트(excel.ts)는 급여 정산 기능을 켰을 때만 뒤에 붙인다. 값은 모두 화면과 같은 엔진 결과 그대로.
+ * 연봉 포함 여부는 내려받기 직전에 고른다. 연봉을 빼도 금액과 참여율로 역산할 수 있어 사람별 금액까지 빼는 선택을 따로 둔다.
+ */
+import type { CapacityScenario, Dataset } from '../domain/types';
+import { pairRate } from '../engine/pairRate';
+import { computeReview, type ReviewPerson } from '../engine/projectReview';
+import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
+import { computeReport } from '../engine/report';
+import { fmtBp } from '../ui/capacity/model';
+import { FUND_NOTE, fundText, headcount, judgeText, laterText, limitText, REVIEW_NOTICE, sortReview, staffingText, verdictText } from '../ui/capacity/review';
+import { fullRange } from '../ui/calculator/tags';
+import { fundKindText, ROLE_LABEL, visibleColumns, type RateColumn } from '../ui/sheet/model';
+import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
+import { fileStamp } from './fileName';
+
+/** 연봉 포함(기본) / 연봉 뺌 / 연봉과 사람별 금액 뺌 */
+export type SalaryChoice = 'all' | 'noSalary' | 'noAmounts';
+
+export interface ExportOptions {
+  /** 기준 시점 YYYY-MM-DD */
+  date: string;
+  /** 기준 시점에 끝난 과제도 넣음 */
+  showEnded?: boolean;
+  /** 급여 정산 기능을 켰는지 */
+  settlement: boolean;
+  salary: SalaryChoice;
+}
+
+export const RATE_SHEET = '참여율 현황';
+export const REVIEW_SHEET = '신규 과제 검토';
+const WON = '#,##0';
+const PRESENCE: Record<Presence, string> = { active: '', beforeHire: '입사 전', afterResign: '퇴사', leave: '휴직' };
+const STATE = { active: '', before: ' · 시작 전', ended: ' · 종료', none: '' } as const;
+const pct = (bp: number) => bp / 100;
+
+/** 한 사람의 금액만 들어 있는 합계는 곧 그 사람의 금액이라, 사람별 금액을 뺄 때는 함께 뺀다 */
+const sumText = (value: number, people: number, choice: SalaryChoice): CellValue => (choice === 'noAmounts' && people < 2 ? '제외' : value);
+
+export function rateStatusSheet(d: Dataset, o: ExportOptions): SheetData {
+  const cols = visibleColumns(d, { date: o.date, showEnded: o.showEnded ?? false }).filter((c): c is RateColumn => c.kind === 'rate');
+  const status = computeRateStatus(d, o.date);
+  const position = d.persons.some((p) => p.position.trim() !== '');
+  const external = [...status.values()].some((s) => s.externalBp > 0);
+  const salary = o.salary === 'all';
+  const amount = o.salary !== 'noAmounts';
+
+  const lead = ['이름', ...(position ? ['직급'] : [])];
+  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', '3책5공', ...(salary ? ['연봉'] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '비고'];
+  const at = (label: string) => lead.length + cols.length * 2 + tail.indexOf(label);
+  const width = lead.length + cols.length * 2 + tail.length;
+
+  const rows: CellValue[][] = [
+    [`기준 시점 ${o.date}`],
+    ['합계 = 기준 시점에 진행 중인 과제의 참여율 합 · 잔여 = 상한 − 합계 · 추가 가능 인건비 = 연봉 × 잔여, 12개월 기준'],
+    [],
+    [...lead.map(() => null), ...cols.flatMap((c) => [c.span ? `${fullRange(c.span)}${STATE[c.state]}` : '사업기간 없음', null])],
+    [...lead, ...cols.flatMap((c) => [c.label, null]), ...tail],
+    [...lead.map(() => null), ...cols.flatMap(() => ['지급구분', '참여율(%)']), ...tail.map(() => null)],
+  ];
+  const first = rows.length;
+  for (const p of d.persons) {
+    const s = status.get(p.id)!;
+    const absent = s.presence !== 'active';
+    const byYear: string[] = [];
+    const cells = cols.flatMap((c): CellValue[] => {
+      const pair = pairRate(d, { personId: p.id, projectId: c.projectId });
+      if (pair.kind === 'none') return [null, null];
+      if (pair.kind === 'byYear') byYear.push(c.label);
+      const rate = pair.kind === 'single' ? pair.rate : pair.averageBp === null ? null : pct(pair.averageBp);
+      return [fundKindText(pair.assignments), rate ?? '미정'];
+    });
+    rows.push([
+      p.name,
+      ...(position ? [p.position] : []),
+      ...cells,
+      ...(external ? [s.externalBp > 0 ? pct(s.externalBp) : null] : []),
+      pct(s.totalBp),
+      absent ? null : pct(s.remainingBp),
+      `동시수행 ${s.concurrent}/${s.maxConcurrent} · 책임 ${s.pi}/${s.maxPI}`,
+      ...(salary ? [s.annual ?? null] : []),
+      ...(amount ? [absent ? null : (s.amount ?? '연봉 미입력')] : []),
+      noteOf(s, byYear),
+    ]);
+  }
+  const last = rows.length;
+  const sum = summarizeRates(status.values());
+  const total: CellValue[] = Array.from({ length: width }, () => null);
+  total[0] = '합계';
+  total[at('잔여(%)')] = pct(sum.remainingBp);
+  if (salary) total[at('연봉')] = `연봉 있음 ${sum.withSalary}명`;
+  if (amount) total[at('연간 추가 가능 인건비')] = sum.amount;
+  total[at('비고')] = [
+    `잔여 ${headcount(sum.remainingBp)}`,
+    ...(sum.left > 0 ? [`입사 전·퇴사·휴직 ${sum.left}명 제외`] : []),
+    ...(sum.noSalary > 0 ? [`연봉 없는 ${sum.noSalary}명의 잔여 ${fmtBp(sum.noSalaryBp)}는 금액에서 제외`] : []),
+    ...(sum.limited.people > 0 ? [`동시수행 상한 ${sum.limited.people}명의 잔여 ${fmtBp(sum.limited.remainingBp)} 포함`] : []),
+  ].join(' · ');
+  rows.push(total);
+  if (!amount) rows.push(['추가 가능 인건비 합계', ...Array.from({ length: at('잔여(%)') - 1 }, () => null), sumText(sum.amount, sum.withSalary, o.salary)]);
+
+  const money = [...(salary ? [at('연봉')] : []), ...(amount ? [at('연간 추가 가능 인건비')] : [])];
+  const formats = money.flatMap((c) => Array.from({ length: last + 1 - first }, (_, i) => ({ r: first + i, c, z: WON })));
+  if (!amount) formats.push({ r: rows.length - 1, c: at('잔여(%)'), z: WON });
+  const merge = (r1: number, c1: number, r2: number, c2: number) => ({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
+  return {
+    name: RATE_SHEET,
+    headerRow: first - 1,
+    rows,
+    amountCols: [],
+    formats,
+    colWidths: [12, ...(position ? [12] : []), ...cols.flatMap(() => [10, 12]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' ? 24 : t.includes('인건비') ? 20 : t === '연봉' ? 15 : 11))],
+    merges: [
+      ...cols.flatMap((_, i) => [3, 4].map((r) => merge(r, lead.length + i * 2, r, lead.length + i * 2 + 1))),
+      ...[...lead.keys(), ...tail.map((_, i) => lead.length + cols.length * 2 + i)].map((c) => merge(4, c, 5, c)),
+    ],
+  };
+}
+
+function noteOf(s: RateStatus, byYear: string[]): string {
+  return [
+    PRESENCE[s.presence],
+    s.remainingBp < 0 ? '100% 초과' : '',
+    s.undecided ? '미정 포함(0%로 보고 합산)' : '',
+    s.limit?.concurrent !== undefined ? '동시수행 상한' : '',
+    s.limit?.pi !== undefined ? '책임 상한' : '',
+    byYear.length > 0 ? `연차별로 다름(기간 평균): ${byYear.join(', ')}` : '',
+    s.checkYears ? '연차별 참여율 확인 권장' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptions, 'salary'>, name: string): SheetData {
+  const r = computeReview(d, s);
+  const amount = o.salary !== 'noAmounts';
+  const nameOf = (id: string) => d.persons.find((p) => p.id === id)?.name ?? id;
+  const formats: NonNullable<SheetData['formats']> = [];
+  const fit = r.persons.filter((p) => !p.reason && p.amount !== undefined);
+  const fundSum = (fund: ReviewPerson['fund'], value: number) => sumText(value, fit.filter((p) => p.fund === fund).length, value === 0 ? 'all' : o.salary);
+  const chosen = s.personIds ? `${r.persons.length}명 / 전체 ${d.persons.length}명` : `전체 ${d.persons.length}명`;
+  const rows: CellValue[][] = [
+    [`${REVIEW_SHEET} · ${s.name}`],
+    ['사업기간', `${s.start}~${s.end}`],
+    ['3책5공', s.countsTowardLimit ? '산입' : '미산입'],
+    ['필요 인력', staffingText(s.staffing)],
+    ['대상 인원', chosen],
+    ['공고일', s.announceDate ?? '입력 안 함'],
+    [],
+    ...(r.verdict ? [['판정', verdictText(r.verdict)]] : []),
+    ...(r.proposal ? [['배정 제안', r.proposal.map((x) => `${nameOf(x.personId)}(${s.staffing?.kind === 'roles' ? `${ROLE_LABEL[x.role]} ` : ''}${x.rate}%)`).join(', ')]] : []),
+    ['투입 가능 참여율 합(%)', pct(r.summary.usableBp), headcount(r.summary.usableBp)],
+    ['참여할 수 있는 인원', r.summary.people],
+  ];
+  for (const [label, value] of [
+    ['편성 가능 인건비 · 현물', fundSum('inKind', r.summary.inKind)],
+    ['편성 가능 인건비 · 현금 가능', fundSum('cash', r.summary.cash)],
+  ] as const) {
+    formats.push({ r: rows.length, c: 1, z: WON });
+    rows.push([label, value]);
+  }
+  rows.push(['연봉 미입력 인원', r.summary.noSalary]);
+  if (r.summary.undecided > 0) rows.push(['참여율 미정 인원', r.summary.undecided, '미정은 0%로 보고 계산']);
+  rows.push([]);
+  const headerRow = rows.length;
+  const position = r.persons.some((p) => p.position.trim() !== '');
+  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['편성 가능 인건비'] : []), '재원', '판정']);
+  for (const p of sortReview(r.persons)) {
+    if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON });
+    rows.push([
+      p.name,
+      ...(position ? [p.position] : []),
+      pct(p.usableBp),
+      [laterText(p), p.span ? `참여 ${p.span.start}~${p.span.end}` : ''].filter(Boolean).join(' · '),
+      limitText(p),
+      ...(amount ? [p.amount ?? '연봉 미입력'] : []),
+      fundText(p),
+      judgeText(p, s) + (p.undecided ? ' · 미정 포함' : ''),
+    ]);
+  }
+  rows.push([], [REVIEW_NOTICE], [FUND_NOTE]);
+  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 28, 26, ...(amount ? [18] : []), 12, 52] };
+}
+
+/** 급여 정산 시트가 들어가는지: 기능을 켰고, 사람별 금액을 빼지 않을 때 */
+export const includesSettlement = (o: Pick<ExportOptions, 'settlement' | 'salary'>) => o.settlement && o.salary !== 'noAmounts';
+
+export function buildExport(d: Dataset, now: Date, o: ExportOptions): ExcelExport {
+  const used = new Set<string>([RATE_SHEET]);
+  const base = [rateStatusSheet(d, o), ...(d.capacityScenarios ?? []).map((s) => reviewSheet(d, s, o, uniqueSheetName(`${REVIEW_SHEET}_${s.name}`, used)))];
+  if (!includesSettlement(o)) return { fileName: `rnd-rate-${fileStamp(now)}.xlsx`, sheets: base };
+  const cost = buildExcelSheets(d, computeReport(d), now, { hideSalary: o.salary !== 'all' });
+  return { fileName: cost.fileName, sheets: [...base, ...cost.sheets] };
+}

@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import type { ExcludeReason, ExcludedMonth } from '../../engine/cost';
 import type { CostSummary } from '../../engine/aggregate';
 import { useApp } from '../../store';
-import { downloadExcel } from '../fileActions';
+import { ExportButton } from '../components/ExportDialog';
 import { HIDE_NOTE } from '../components/Secret';
 import { navStore } from '../nav';
 import { cx, EXCLUDE_LABEL, fmtNum, getReport } from '../util';
@@ -48,14 +48,6 @@ export function ResultsPage() {
   const personName = new Map(dataset.persons.map((p) => [p.id, p.name]));
   // 과제 필터 (계산기에서 옮겨 옴). 걸러도 금액은 엔진 값 그대로
   const [filter, setFilter] = useState<string | undefined>();
-  const [excel, setExcel] = useState<{ busy?: boolean; msg?: string; error?: boolean }>({});
-  const exportExcel = () => {
-    setExcel({ busy: true });
-    downloadExcel(dataset).then(
-      (name) => setExcel({ msg: `내려받음: ${name}` }),
-      () => setExcel({ msg: '엑셀 파일을 만들지 못함', error: true }),
-    );
-  };
 
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
   const r = result.report;
@@ -189,20 +181,8 @@ export function ResultsPage() {
       </ul>
       {dataset.projects.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button
-            type="button"
-            disabled={excel.busy}
-            onClick={exportExcel}
-            className="rounded-full border border-brand-700 bg-white px-4 py-1.5 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50"
-          >
-            {excel.busy ? '만드는 중…' : '엑셀 내려받기'}
-          </button>
-          <span className="text-[13px] text-slate-500">과제 필터와 관계없이 항상 전체 과제 · 시트: 계상표 · 인원별 · 검증결과 · 정보</span>
-          {excel.msg && (
-            <span role={excel.error ? 'alert' : 'status'} className={cx('text-[13px]', excel.error ? 'text-red-700' : 'text-brand-700')}>
-              {excel.msg}
-            </span>
-          )}
+          <ExportButton />
+          <span className="text-[13px] text-slate-500">과제 필터와 관계없이 항상 전체 과제</span>
         </div>
       )}
       {dataset.projects.length > 0 && (

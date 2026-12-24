@@ -62,6 +62,9 @@ interface NavState {
   /** 사람별 배정 창 */
   assign?: AssignRequest;
   openAssign(req: AssignRequest | undefined): void;
+  /** 엑셀 내보내기 창 (D69) */
+  exportOpen: boolean;
+  setExport(open: boolean): void;
   /** '연봉 모두 보기 / 가리기' (D60). 저장하지 않음 (새로고침하면 다시 가림) */
   showSecrets: boolean;
   /** 모두 보기·가리기를 누를 때마다 늘어남: 그 전의 칸별 보기 상태를 버리는 데 씀 */
@@ -87,6 +90,8 @@ export const navStore = createStore<NavState>()((set) => ({
   setAddPerson: (addPersonOpen) => set({ addPersonOpen }),
   openGoalSeek: (goalSeek) => set({ goalSeek }),
   openAssign: (assign) => set({ assign }),
+  exportOpen: false,
+  setExport: (exportOpen) => set({ exportOpen }),
   sheet: { shown: [] },
   setSheet: (patch) => set((s) => ({ sheet: { ...s.sheet, ...patch } })),
   setTab: (tab) => set({ tab }),

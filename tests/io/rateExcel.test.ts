@@ -1,0 +1,144 @@
+/** 기본 엑셀: 참여율 현황 · 신규 과제 검토 (개편 4차, D69). 파일을 다시 읽어 부록 값과 비교. 모두 가상 */
+import * as XLSX from 'xlsx';
+import { describe, expect, it } from 'vitest';
+import type { CapacityScenario, Dataset } from '../../src/domain/types';
+import { createAgreementSnapshot } from '../../src/engine/agreement';
+import { openSalaryRecord } from '../../src/engine/estimate';
+import { computeReport } from '../../src/engine/report';
+import { writeXlsx } from '../../src/io/excel';
+import { buildExport, type ExportOptions } from '../../src/io/rateExcel';
+import { planPaste } from '../../src/ui/sheet/paste';
+import { visibleColumns } from '../../src/ui/sheet/model';
+import { external } from '../engine/fixtures';
+import { appendixData, TODAY } from '../engine/rateFixture';
+
+const NOW = new Date(2026, 11, 23, 9, 5);
+const SCENARIO: CapacityScenario = {
+  id: 's', name: '2027 신규/과제', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-23T09:00',
+  staffing: { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } },
+};
+const data = (): Dataset => ({ ...appendixData(), capacityScenarios: [SCENARIO] });
+
+function read(d: Dataset, over: Partial<ExportOptions> = {}) {
+  const ex = buildExport(d, NOW, { date: TODAY, settlement: false, salary: 'all', ...over });
+  const wb = XLSX.read(new Uint8Array(writeXlsx(XLSX, ex)), { type: 'array', cellNF: true });
+  const rows = (name: string) => XLSX.utils.sheet_to_json<(string | number | null)[]>(wb.Sheets[name]!, { header: 1, defval: null, raw: true });
+  return { ex, wb, rows, text: JSON.stringify(wb.SheetNames.map(rows)) };
+}
+
+describe('참여율 현황 시트', () => {
+  it('기준 시점이 맨 위, 과제마다 지급구분·참여율, 합계·잔여·3책5공·연봉·추가 가능 인건비가 부록 표와 같음', () => {
+    const { ex, wb, rows } = read(data());
+    expect(ex.fileName).toBe('rnd-rate-20261223-0905.xlsx');
+    expect(wb.SheetNames).toEqual(['참여율 현황', '신규 과제 검토_2027 신규_과제']);
+    const t = rows('참여율 현황');
+    expect(t[0]![0]).toBe(`기준 시점 ${TODAY}`);
+    const head = t[4]!;
+    const at = (h: string) => head.indexOf(h);
+    expect(head.filter(Boolean)).toEqual(['이름', '직급', '과제X', '과제Y', '다른과제 g1', '다른과제 g2', '다른과제 g3', '다른과제 h1', '합계(%)', '잔여(%)', '3책5공', '연봉', '연간 추가 가능 인건비', '비고']);
+    expect(t[3]![at('과제X')]).toBe('2025-04~2027-12');
+    expect(t[5]!.slice(2, 6)).toEqual(['지급구분', '참여율(%)', '지급구분', '참여율(%)']);
+    const people = t.slice(6, 14);
+    expect(people.map((r) => [r[0], r[at('과제X') + 1], r[at('과제Y') + 1], r[at('합계(%)')], r[at('잔여(%)')]])).toEqual([
+      ['가상A', 64, 35, 99, 1], ['가상B', 30, 10, 40, 60], ['가상C', null, 18, 18, 82], ['가상D', 51, 26, 77, 23],
+      ['가상E', null, null, 0, 100], ['가상F', 60, 15, 75, 25], ['가상G', 20, 10, 60, 40], ['가상H', 10, 10, 30, 70],
+    ]);
+    expect(people[1]![at('과제X')]).toBe('현물');
+    expect([people[1]![at('연봉')], people[1]![at('연간 추가 가능 인건비')], people[0]![at('연간 추가 가능 인건비')]]).toEqual([48_000_000, 28_800_000, '연봉 미입력']);
+    expect(people[6]![at('3책5공')]).toBe('동시수행 5/5 · 책임 0/3');
+    expect(people[6]![at('비고')]).toContain('동시수행 상한');
+    const sum = t[14]!;
+    expect([sum[0], sum[at('잔여(%)')], sum[at('연봉')], sum[at('연간 추가 가능 인건비')]]).toEqual(['합계', 401, '연봉 있음 1명', 28_800_000]);
+    expect(sum[at('비고')]).toContain('연봉 없는 7명의 잔여 341%는 금액에서 제외');
+    // 금액만 천 단위 쉼표, 참여율은 소수가 잘리지 않게 일반 형식
+    const cell = (r: number, c: number) => wb.Sheets['참여율 현황']![XLSX.utils.encode_cell({ r, c })];
+    expect([cell(7, at('연봉')).z, cell(14, at('연간 추가 가능 인건비')).z]).toEqual(['#,##0', '#,##0']);
+    expect(cell(7, at('잔여(%)')).z).not.toBe('#,##0');
+  });
+
+  it('기준 시점을 바꾸면 끝난 과제는 빠지고(보기를 켜면 넣음), 미정·연차별 평균·외부 과제·퇴사를 표시', () => {
+    const base = appendixData({ persons: (p) => (p.id === 'E' ? { ...p, resignDate: '2027-08-31' } : p) });
+    const d = {
+      ...base,
+      externalParticipations: [external({ personId: 'C', start: '2027-01', end: '2028-12', rate: 12.5 })],
+      assignments: base.assignments.flatMap((a) => (a.id === 'B-x' ? [{ ...a, end: '2026-12', autoSpan: undefined as never }, { ...a, id: 'B-x2', start: '2027-01', rate: 50, autoSpan: undefined as never }] : a.id === 'D-x' ? [{ ...a, rate: null }] : [a])),
+    };
+    const { rows } = read(d, { date: '2027-09-01' });
+    const t = rows('참여율 현황');
+    const head = t[4]!;
+    const at = (h: string) => head.indexOf(h);
+    expect(head).not.toContain('과제Y');
+    expect(read(d, { date: '2027-09-01', showEnded: true }).rows('참여율 현황')[4]).toContain('과제Y');
+    const of = (n: string) => t.find((r) => r[0] === n)!;
+    expect([of('가상B')[at('합계(%)')], of('가상B')[at('비고')]]).toEqual([50, '연차별로 다름(기간 평균): 과제X · 연차별 참여율 확인 권장']);
+    expect(of('가상D')[at('과제X') + 1]).toBe('미정');
+    expect([of('가상C')[at('외부 과제(%)')], of('가상C')[at('잔여(%)')]]).toEqual([12.5, 87.5]);
+    expect([of('가상E')[at('잔여(%)')], of('가상E')[at('비고')]]).toEqual([null, '퇴사']);
+  });
+
+  it('이 시트의 표를 그대로 붙여넣으면 바뀌는 칸이 없음 (머리글을 모두 알아봄)', () => {
+    const d = appendixData();
+    const cells = read(d).rows('참여율 현황').slice(4).map((r) => r.map((c) => (c === null ? '' : String(c))));
+    const plan = planPaste(d, { cells, cols: visibleColumns(d, { date: TODAY }), ym: '2026-12', newId: () => 'n' });
+    expect(plan.changes).toEqual([]);
+    expect(plan.newPeople).toEqual([]);
+    expect(plan.problems.map((x) => [x.column, x.text])).toEqual([['비고', '비고'], ['이름', '합계']]); // 합계 줄은 넣지 않고 알림
+  });
+});
+
+describe('신규 과제 검토 시트', () => {
+  it('입력 조건 · 요약 · 판정 · 사람별 표가 부록 검토 1과 같음', () => {
+    const { rows, wb } = read(data());
+    const t = rows('신규 과제 검토_2027 신규_과제');
+    const value = (k: string) => t.find((r) => r[0] === k)?.[1];
+    expect(value('사업기간')).toBe('2027-01-01~2027-12-31');
+    expect(value('필요 인력')).toBe('연구책임자 1명 × 30% 이상 + 참여연구원 3명 × 20% 이상');
+    expect([value('판정'), value('투입 가능 참여율 합(%)'), value('참여할 수 있는 인원'), value('편성 가능 인건비 · 현물')]).toEqual(['충족', 360, 6, 28_800_000]);
+    const h = t.findIndex((r) => r[0] === '이름');
+    expect(t[h]!.filter(Boolean)).toEqual(['이름', '직급', '투입 가능(%)', '늘어나는 시점', '3책5공', '편성 가능 인건비', '재원', '판정']);
+    expect(t.slice(h + 1, h + 9).map((r) => [r[0], r[2]])).toEqual([['가상E', 100], ['가상C', 82], ['가상H', 70], ['가상B', 60], ['가상F', 25], ['가상D', 23], ['가상A', 1], ['가상G', 40]]);
+    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09부터 70%', '동시수행 2/5 · 책임 0/3', 28_800_000, '현물', '가능']);
+    expect(wb.Sheets['신규 과제 검토_2027 신규_과제']![XLSX.utils.encode_cell({ r: h + 4, c: 5 })].z).toBe('#,##0');
+  });
+});
+
+describe('연봉 포함 여부와 급여 정산 시트', () => {
+  it('연봉 빼기: 연봉 열이 없고 금액은 남음. 사람별 금액도 빼기: 사람별 금액이 없음', () => {
+    const no = read(data(), { salary: 'noSalary' });
+    expect(no.text).not.toContain('48000000');
+    expect(no.rows('참여율 현황')[4]).not.toContain('연봉');
+    expect(no.text).toContain('28800000');
+    // 연봉 있는 사람이 1명이면 합계가 곧 그 사람의 금액이라 합계도 뺌
+    expect(read(data(), { salary: 'noAmounts' }).text).not.toMatch(/48000000|28800000/);
+  });
+  it('사람별 금액을 빼도 두 명 이상의 합계는 남음', () => {
+    const d = { ...appendixData({ persons: (p) => (p.id === 'C' ? { ...p, salaryHistory: [openSalaryRecord(50_000_000)] } : p) }), capacityScenarios: [SCENARIO] };
+    const { text, rows } = read(d, { salary: 'noAmounts' });
+    expect(text).not.toMatch(/48000000|50000000|28800000|41000000/);
+    expect(rows('참여율 현황').find((r) => r[0] === '추가 가능 인건비 합계')).toContain(69_800_000);
+    expect(rows('신규 과제 검토_2027 신규_과제').find((r) => r[0] === '편성 가능 인건비 · 현물')![1]).toBe(69_800_000);
+  });
+  it('급여 정산 시트는 기능을 켰을 때만 뒤에 붙고, 사람별 금액을 뺄 때는 넣지 않음', () => {
+    const on = read(data(), { settlement: true });
+    expect(on.wb.SheetNames.slice(0, 5)).toEqual(['참여율 현황', '신규 과제 검토_2027 신규_과제', '계상표', '인원별', '검증결과']);
+    expect(on.ex.fileName).toMatch(/^rnd-cost-20261223-0905/);
+    expect(read(data(), { settlement: true, salary: 'noAmounts' }).wb.SheetNames).toEqual(['참여율 현황', '신규 과제 검토_2027 신규_과제']);
+  });
+  it('급여 정산 시트에서도 연봉 빼기를 지킴 (당초·변경 비교의 연봉, 필요 인상률)', () => {
+    const base = data();
+    const d: Dataset = {
+      ...base,
+      projects: base.projects.map((p) => (p.id === 'x' ? { ...p, agreements: [createAgreementSnapshot(base, computeReport(base), 'x', { id: 'g', label: '최초 협약', savedAt: '2026-01-01T09:00' })] } : p)),
+      capacityScenarios: [{ ...SCENARIO, targetInKind: 40_000_000 }],
+    };
+    const salaries = /[[,](48000|48000000)[,\]]/;
+    const all = read(d, { settlement: true });
+    expect(all.wb.SheetNames).toContain('당초·변경 비교');
+    expect(all.text).toMatch(salaries);
+    const no = read(d, { settlement: true, salary: 'noSalary' });
+    expect(no.wb.SheetNames).toEqual(all.wb.SheetNames);
+    expect(no.rows('당초·변경 비교').some((r) => r.includes('연봉(뺌)'))).toBe(true);
+    expect(no.text).not.toMatch(salaries);
+    expect(no.text).toContain('인상 대상 (연봉은 뺌)');
+  });
+});

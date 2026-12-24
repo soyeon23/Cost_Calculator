@@ -14,7 +14,7 @@ export const MASK = '●●●●●●';
 export type SecretKind = 'salary' | 'amount';
 const KIND_LABEL: Record<SecretKind, string> = { salary: '연봉', amount: '금액' };
 
-export const HIDE_NOTE = '가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다';
+export const HIDE_NOTE = '가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다(엑셀은 내보낼 때 뺄 수 있음)';
 
 export const GUESS_NOTE = '연봉을 가려도 인건비 금액으로 연봉을 짐작할 수 있음 · 필요하면 설정에서 금액도 가리기';
 

@@ -4,9 +4,9 @@ import { appStore, hasUserData, useApp, useSettlement } from '../../store';
 import { downloadBackup } from '../fileActions';
 import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
+import { ExportButton } from '../components/ExportDialog';
 import { SaveStatus } from '../components/SaveStatus';
 import { GUESS_NOTE, HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
-import { navStore } from '../nav';
 import { btn, cx, inputCls } from '../util';
 import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
 import type { CompanySize } from '../../domain/types';
@@ -158,6 +158,7 @@ export function SettingsPage() {
             <button className={cx(btn.base, btn.secondary)} onClick={() => fileRef.current?.click()}>
               JSON 불러오기
             </button>
+            <ExportButton />
             <input
               ref={fileRef}
               type="file"
@@ -175,13 +176,7 @@ export function SettingsPage() {
             <li>백업 파일: rnd-cost-backup-YYYYMMDD-HHmm.json (인력·급여 포함, 보관 주의)</li>
             <li className="font-medium text-orange-800" data-testid="backup-salary-note">백업 파일에는 협약 기준 시점의 연봉도 포함됩니다. 공유하지 마세요</li>
             <li>불러오기: 형식 검사 후 현재 데이터를 덮어씀 · 이전 버전 백업은 자동 변환</li>
-            <li>
-              엑셀:{' '}
-              <button className="underline underline-offset-2 hover:text-brand-700" onClick={() => navStore.getState().showDetail('table')}>
-                상세 결과 › 계상표
-              </button>
-              의 '엑셀 내려받기'
-            </li>
+            <li>엑셀 내보내기: 참여율 현황 · 저장한 검토안 (급여 정산 기능을 켜면 계상표 등도) · 내보낼 때 연봉을 뺄 수 있음</li>
           </ul>
           {importMsg && (
             <div

@@ -9,6 +9,7 @@ import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors } from '../capacity/model';
 import { FUND_NOTE, fundText, headcount, judgeText, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
+import { ExportButton } from '../components/ExportDialog';
 import { HintText } from '../components/HintTag';
 import { DateTextInput, ErrorList, Field, YmInput } from '../components/inputs';
 import { GUESS_NOTE, Secret } from '../components/Secret';
@@ -133,6 +134,7 @@ function Review() {
           <button type="button" className={cx(btn.base, btn.primary)} onClick={save}>
             {saved.some((x) => x.id === draft.id) ? '변경 저장' : '검토안 저장'}
           </button>
+          <ExportButton />
           {msg && (
             <span role="status" className="text-[13px] text-slate-600">
               {msg}

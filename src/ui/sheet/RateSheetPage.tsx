@@ -16,6 +16,7 @@ import { fullRange } from '../calculator/tags';
 import { employmentOf, employmentReason, UNDECIDED_RATE_TAG, type StatusScope } from '../cards/employment';
 import { bpToPct, fmtRanges, monthRanges } from '../cards/model';
 import { StartGuide } from '../cards/StartGuide';
+import { ExportButton } from '../components/ExportDialog';
 import { DateTextInput } from '../components/inputs';
 import { HintTag, HintText } from '../components/HintTag';
 import { SampleBanner } from '../components/SampleBanner';
@@ -193,6 +194,7 @@ export function RateSheetPage() {
           <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setPaste({})}>
             엑셀에서 붙여넣기
           </button>
+          <ExportButton />
           <ColumnSettings />
           <button type="button" className={cx(btn.base, btn.secondary)} disabled={!undoLabel} title={undoLabel ? `${undoLabel} (Ctrl+Z)` : '되돌릴 입력 없음'} onClick={undo}>
             되돌리기

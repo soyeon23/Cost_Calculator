@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { useApp } from '../store';
 import { AddPersonDialog } from './cards/AddPersonDialog';
 import { CalcPage } from './cards/CalcPage';
+import { ExportDialog } from './components/ExportDialog';
 import { SaveStatus } from './components/SaveStatus';
 import { navStore, useNav, type TabId } from './nav';
 import { DetailPage } from './pages/DetailPage';
@@ -99,6 +100,7 @@ export function App() {
       {ready && <GoalSeekDialog />}
       {ready && <PersonAssignDialog />}
       {ready && <AddPersonDialog />}
+      {ready && <ExportDialog />}
     </div>
   );
 }

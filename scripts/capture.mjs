@@ -117,7 +117,9 @@ try {
     await click('상세 결과');
     await click('계상표');
     await sleep(300);
-    await click('엑셀 내려받기');
+    await click('엑셀 내보내기');
+    await sleep(300);
+    await click('내려받기');
     for (let i = 0; i < 50 && !downloaded; i++) await sleep(200);
     const name = await ev(`document.querySelector('[role=status]')?.textContent ?? ''`);
     if (!downloaded) throw new Error('엑셀 내려받기 실패: ' + name + ' ' + problems.join(' / '));

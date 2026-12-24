@@ -6,6 +6,9 @@ import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
 import { serializeBackup } from '../../src/io/backup';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
+import { App } from '../../src/ui/App';
+import { ExportDialog } from '../../src/ui/components/ExportDialog';
+import { navStore } from '../../src/ui/nav';
 import { SettingsPage } from '../../src/ui/pages/SettingsPage';
 import { ResultsPage } from '../../src/ui/pages/ResultsPage';
 import v1 from '../fixtures/backup-v1.json';
@@ -105,13 +108,50 @@ describe('자동저장 끄기 확인창', () => {
   });
 });
 
-describe('엑셀 내려받기 (계상표)', () => {
-  it('과제 필터가 걸려 있어도 전체 과제로, 미완성이면 파일 이름에 _미완성', async () => {
-    render(<ResultsPage />);
+describe('엑셀 내보내기', () => {
+  afterEach(async () => {
+    navStore.setState({ exportOpen: false, tab: 'sheet' });
+    await appStore.getState().setSettlement(false);
+  });
+  const sheets = async (i: number) => {
+    const XLSX = await import('xlsx');
+    return XLSX.read(new Uint8Array(await blobs[i]!.blob.arrayBuffer()), { type: 'array' }).SheetNames;
+  };
+
+  it('참여율 현황의 버튼 → 연봉 포함 여부를 고르고 내려받기. 급여 정산을 끄면 기본 시트만', async () => {
+    appStore.setState({ ready: true });
+    navStore.setState({ tab: 'sheet' });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 내보내기' }));
+    const dlg = within(screen.getByRole('dialog', { name: '엑셀 내보내기' }));
+    expect((dlg.getByLabelText('연봉 포함') as HTMLInputElement).checked).toBe(true);
+    expect(dlg.getByRole('list', { name: '들어갈 시트' }).textContent).not.toContain('계상표');
+    expect(blobs).toEqual([]); // 고르기 전에는 만들지 않음
+    fireEvent.click(dlg.getByLabelText(/^연봉 빼고 내보내기/));
+    fireEvent.click(dlg.getByRole('button', { name: '내려받기' }));
+    await dlg.findByText(/^내려받음: rnd-rate-/);
+    expect((await sheets(0))[0]).toBe('참여율 현황');
+    expect(await sheets(0)).not.toContain('계상표');
+    const XLSX = await import('xlsx');
+    const wb = XLSX.read(new Uint8Array(await blobs[0]!.blob.arrayBuffer()), { type: 'array' });
+    expect(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['참여율 현황']!, { header: 1 })[4]).not.toContain('연봉');
+    fireEvent.click(dlg.getByRole('button', { name: '닫기' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('계상표: 과제 필터가 걸려 있어도 전체 과제로, 미완성이면 파일 이름에 _미완성', async () => {
+    await act(() => appStore.getState().setSettlement(true));
+    render(
+      <>
+        <ResultsPage />
+        <ExportDialog />
+      </>,
+    );
     const d = appStore.getState().dataset;
     fireEvent.click(within(screen.getByRole('group', { name: '과제 필터' })).getByRole('button', { name: d.projects[0]!.name }));
     expect(screen.getByText(/과제 필터와 관계없이 항상 전체 과제/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '엑셀 내려받기' }));
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 내보내기' }));
+    fireEvent.click(screen.getByRole('button', { name: '내려받기' }));
     await screen.findByText(/^내려받음: /);
     expect(blobs[0]!.name).toMatch(/^rnd-cost-\d{8}-\d{4}_미완성\.xlsx$/);
     const XLSX = await import('xlsx');

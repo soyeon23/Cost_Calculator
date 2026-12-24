@@ -145,7 +145,7 @@ describe("설정 '인건비 금액도 가리기'", () => {
     expect(box.checked).toBe(false);
     await act(async () => void fireEvent.click(box));
     expect(appStore.getState().settings).toEqual({ autoSave: true, hideAmounts: true });
-    expect(screen.getByText('가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다')).toBeTruthy();
+    expect(screen.getByText('가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다(엑셀은 내보낼 때 뺄 수 있음)')).toBeTruthy();
     await act(async () => void fireEvent.click(box));
     expect(appStore.getState().settings).toEqual({ autoSave: true });
   });

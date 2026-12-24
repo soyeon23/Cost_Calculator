@@ -26,6 +26,8 @@ export interface SheetData {
   /** 금액 열 번호 (숫자 형식 #,##0) */
   amountCols: number[];
   colWidths: number[];
+  /** 칸마다 정하는 숫자 형식 (비율과 금액이 같은 열에 있을 때) */
+  formats?: { r: number; c: number; z: string }[];
   /** 병합 칸 (0부터 센 행·열, 미완성 안내 줄을 포함한 최종 위치) */
   merges?: { s: { r: number; c: number }; e: { r: number; c: number } }[];
 }
@@ -56,7 +58,8 @@ function sheet(r: CostReport, name: string, header: string[], body: CellValue[][
   return { name, headerRow: top.length, rows: [...top, header, ...body], amountCols, colWidths };
 }
 
-export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExport {
+/** 급여 정산 시트. hideSalary = 연봉 칸(당초·변경 비교, 필요 인상률)을 비움. 월 금액은 그대로 (D69) */
+export function buildExcelSheets(d: Dataset, r: CostReport, now: Date, opt: { hideSalary?: boolean } = {}): ExcelExport {
   const person = new Map(d.persons.map((p) => [p.id, p]));
   const project = new Map(d.projects.map((p) => [p.id, p]));
   const pName = (id?: string) => (id ? (person.get(id)?.name ?? id) : '');
@@ -163,7 +166,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
   // 5) 협약 양식 (B4, D43): 당초·변경 비교(협약 기준이 있는 과제), 별지 제3호서식(현금이 있는 과제마다)
   const forms: SheetData[] = [];
   const comparisons = d.projects.flatMap((p) => buildComparison(d, r, p.id) ?? []);
-  if (comparisons.length) forms.push(comparisonSheet(r, d, comparisons));
+  if (comparisons.length) forms.push(comparisonSheet(r, d, comparisons, opt.hideSalary));
   const used = new Set(['계상표', '인원별', '검증결과', '정보', COMPARISON_SHEET]);
   const today = isoDate(now);
   const inKindOnly: string[] = [];
@@ -180,7 +183,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
   // 6) 추가 과제 여력 (fix-batch-2, D44): 저장한 가상 과제마다 시트 1개. 시뮬레이션이라 위 시트의 금액에는 들어가지 않음
   for (const s of d.capacityScenarios ?? []) {
     const cap = computeCapacity(d, s);
-    forms.push(capacitySheet(r, s, cap, computeCapacityOptions(d, s, cap), computeNeededRaise(d, s, cap), uniqueSheetName(`${CAPACITY_SHEET}_${s.name}`, used)));
+    forms.push(capacitySheet(r, s, cap, computeCapacityOptions(d, s, cap), computeNeededRaise(d, s, cap), uniqueSheetName(`${CAPACITY_SHEET}_${s.name}`, used), opt.hideSalary));
   }
   if (d.capacityScenarios?.length) info.push([], ['추가 과제 여력', '저장한 가상 과제마다 시트 1개 (시뮬레이션, 계상표·인원별·서식 금액에는 들어가지 않음)']);
 
@@ -199,6 +202,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date): ExcelExp
 // ───────── 협약 양식 시트 (B4, D43) ─────────
 
 export const COMPARISON_SHEET = '당초·변경 비교';
+const SALARY_LEFT_OUT = '연봉(뺌)';
 type Merge = NonNullable<SheetData['merges']>[number];
 const mg = (r1: number, c1: number, r2: number, c2: number): Merge => ({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
 
@@ -306,11 +310,11 @@ export function form3Sheet(r: CostReport, f: Form3, name: string): SheetData {
 }
 
 /** 당초·변경 비교: 과제 → 연차, 왼쪽 당초(협약 기준) · 오른쪽 변경(지금), 천 원 */
-export function comparisonSheet(r: CostReport, d: Dataset, list: Comparison[]): SheetData {
-  const HEAD = ['인력구분', '직급', '성명', '연봉', '참여기간', '참여율(%)', '지급액'];
+export function comparisonSheet(r: CostReport, d: Dataset, list: Comparison[], hideSalary = false): SheetData {
+  const HEAD = ['인력구분', '직급', '성명', hideSalary ? SALARY_LEFT_OUT : '연봉', '참여기간', '참여율(%)', '지급액'];
   const rows: CellValue[][] = [['단위: 천 원 · 당초 = 가장 최근 협약 기준, 변경 = 지금 계산']];
   const merges: Merge[] = [];
-  const cells = (x: CompareRow | undefined): CellValue[] => (x ? [x.fund, x.position, x.name, x.salary, x.period, x.rate, x.amount] : [null, null, null, null, null, null, null]);
+  const cells = (x: CompareRow | undefined): CellValue[] => (x ? [x.fund, x.position, x.name, hideSalary ? null : x.salary, x.period, x.rate, x.amount] : [null, null, null, null, null, null, null]);
   for (const c of list) {
     const p = d.projects.find((x) => x.id === c.projectId);
     rows.push([]);
@@ -339,7 +343,7 @@ const diffLabel = (diff: number) => (diff < 0 ? '부족' : diff > 0 ? '남음' :
  * 요약 · 사람별 월별 표 · 제외 사유 · 선택지. 금액은 숫자(#,##0), 참여율·제외 사유는 글자.
  * 모든 값은 computeCapacity·computeCapacityOptions·computeNeededRaise(추가 가능 금액이 있는 사람 모두 대상) 결과 그대로(다시 계산하지 않음).
  */
-export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityResult, o: CapacityOptions, need: NeededRaise | undefined, name: string): SheetData {
+export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityResult, o: CapacityOptions, need: NeededRaise | undefined, name: string, hideSalary = false): SheetData {
   const rows: CellValue[][] = [];
   const amountCols = new Set<number>();
   const money = (...cols: number[]) => cols.forEach((c) => amountCols.add(c));
@@ -398,7 +402,8 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
       rows.push([], [`필요 인상률 · ${FUND_LABEL[side.fund]} (참고치)`, '부족', '인상 후 가능액', '인상률']);
       rows.push(side.rate !== undefined ? ['목표를 채우는 최소 인상률', side.shortage, side.after!, `${side.rate.toFixed(2)}%`] : [NO_RAISE_TEXT, side.shortage]);
       if (side.undecided > 0) rows.push([`  참여율 ${UNDECIDED_TAG} ${side.undecided}명 (0%로 보고 계산)`]);
-      if (side.persons.length > 0) {
+      if (side.persons.length > 0 && hideSalary) rows.push([`인상 대상 (연봉은 뺌): ${side.persons.map((p) => p.name).join(', ')}`]);
+      else if (side.persons.length > 0) {
         rows.push(['인상 대상', '현재 연봉', '인상 후 연봉', '인상액']);
         for (const p of side.persons) rows.push([`  ${p.name}`, p.salaryBefore, p.salaryAfter, p.salaryAfter - p.salaryBefore]);
       }
@@ -454,6 +459,10 @@ export function toWorkbook(XLSX: typeof import('xlsx'), ex: ExcelExport): WorkBo
         const cell = ws[XLSX.utils.encode_cell({ r, c })];
         if (cell && cell.t === 'n') cell.z = '#,##0';
       }
+    }
+    for (const f of s.formats ?? []) {
+      const cell = ws[XLSX.utils.encode_cell({ r: f.r, c: f.c })];
+      if (cell && cell.t === 'n') cell.z = f.z;
     }
     ws['!cols'] = s.colWidths.map((wch) => ({ wch }));
     if (s.merges?.length) ws['!merges'] = s.merges;
