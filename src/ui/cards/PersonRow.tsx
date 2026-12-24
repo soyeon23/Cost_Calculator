@@ -333,7 +333,7 @@ function ProjectLine(props: {
         // 기본값 = 과제 전체 기간 · 참여연구원 · 현물. 다른 항목만 이름표로 (단계 C)
         const tags = assignmentTags(a, pj);
         const span = yearsOf(a);
-        const open = () => props.onOpen(span[0]);
+        const open = () => props.onOpen(span.length > 1 ? span[0] : undefined); // 연차가 여럿이면 연차 칸으로
         return (
           <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto_128px] items-center gap-4 py-1">
             <span className="flex min-w-0 items-baseline gap-2">

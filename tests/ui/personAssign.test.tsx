@@ -30,12 +30,18 @@ const base = (over: Partial<Dataset> = {}) =>
     ...over,
   });
 const current = () => appStore.getState().dataset;
-const open = (d: Dataset, req: Partial<AssignRequest> = {}) => {
+const openTotal = (d: Dataset, req: Partial<AssignRequest> = {}) => {
   act(() => {
     appStore.getState().replaceDataset(d);
     navStore.getState().openAssign({ personId: 'a', ...req });
   });
   render(<PersonAssignDialog />);
+};
+/** 모든 과제를 '연차별로 다르게'로 */
+const allYears = () => screen.queryAllByRole('button', { name: /연차별로 다르게$/ }).forEach((b) => fireEvent.click(b));
+const open = (d: Dataset, req: Partial<AssignRequest> = {}) => {
+  openTotal(d, req);
+  allYears();
 };
 const dialog = () => screen.queryByRole('dialog', { name: '가상A 배정' });
 const input = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
@@ -51,14 +57,99 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23) });
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await act(() => appStore.getState().setSettlement(false));
   act(() => navStore.setState({ assign: undefined, sheet: { shown: [] } }));
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-describe('한 번에 여러 과제 × 연차', () => {
+describe('총 사업기간 참여율 하나 (개편 4차 G1)', () => {
+  const rows = () => current().assignments.map((a) => [a.projectId, a.start, a.end, a.rate, a.autoSpan ?? false]);
+
+  it('과제마다 숫자 하나 → 자동 기간 배정 한 줄씩. 참여율 현황 표에 넣은 것과 같음', () => {
+    openTotal(base());
+    expect(screen.queryByLabelText('과제X 참여 시작')).toBeNull(); // 참여율을 넣어야 기간이 생김
+    type(input('과제X 참여율'), '51');
+    type(input('과제Y 참여율'), '26');
+    expect([input('과제X 참여 시작').value, input('과제X 참여 종료').value]).toEqual(['2025-04', '2027-12']);
+    expect([total(2025), total(2026), total(2027)]).toEqual(['2025년 77%', '2026년 77%', '2027년 77%']);
+    expect(current().assignments).toEqual([]); // 적용 전
+    fireEvent.click(button('적용'));
+    expect(rows()).toEqual([['x', '2025-04', '2027-12', 51, true], ['y', '2025-09', '2027-08', 26, true]]);
+    const byDialog = current().assignments.map(({ id: _, ...a }) => a);
+    cleanup();
+    act(() => appStore.getState().replaceDataset(base()));
+    render(<RateSheetPage />);
+    type(input('가상A 과제X 참여율'), '51');
+    type(input('가상A 과제Y 참여율'), '26');
+    expect(current().assignments.map(({ id: _, ...a }) => a)).toEqual(byDialog);
+  });
+
+  it('참여 시작·종료(선택): 직접 정하면 자동 기간이 풀리고, 과제 기간 밖·거꾸로는 받지 않음. 자동 기간으로 되돌리기', () => {
+    openTotal(base({ assignments: [assignment({ id: 'k', personId: 'a', projectId: 'x', start: '2025-04', end: '2027-12', rate: 30, autoSpan: true })] }));
+    type(input('과제X 참여 시작'), '20260302');
+    type(input('과제X 참여 종료'), '2028-02');
+    expect(screen.getByText(/과제 기간\(2025-04~2027-12\) 안에서/)).toBeTruthy();
+    fireEvent.click(button('적용'));
+    expect(dialog()).toBeTruthy();
+    type(input('과제X 참여 종료'), '2027-06');
+    fireEvent.click(button('적용'));
+    expect(rows()).toEqual([['x', '2026-03-02', '2027-06', 30, false]]);
+    act(() => navStore.getState().openAssign({ personId: 'a' }));
+    fireEvent.click(button('자동 기간으로'));
+    fireEvent.click(button('적용'));
+    expect(rows()).toEqual([['x', '2025-04', '2027-12', 30, true]]);
+  });
+
+  it('연차별로 다르게 ↔ 총 사업기간 하나: 다르면 평균을 보이고 확인, 취소하면 그대로', () => {
+    openTotal(
+      base({
+        assignments: [
+          assignment({ id: 'p', personId: 'a', projectId: 'x', start: '2026-01', end: '2026-12', rate: 30, autoYear: 2 }),
+          assignment({ id: 'q', personId: 'a', projectId: 'x', start: '2027-01', end: '2027-12', rate: 50, autoYear: 3 }),
+        ],
+      }),
+    );
+    expect(input('과제X 2차 2026년 참여율').value).toBe('30%'); // 이미 다르면 연차 칸으로 시작
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(button('과제X 총 사업기간 하나로'));
+    expect(vi.mocked(window.confirm).mock.lastCall![0]).toContain('합친 값: 기간 가중평균 40%');
+    expect(screen.queryByLabelText('과제X 참여율')).toBeNull();
+    fireEvent.click(button('과제X 총 사업기간 하나로'));
+    expect(input('과제X 참여율').value).toBe('40%');
+    fireEvent.click(button('적용'));
+    expect(rows()).toEqual([['x', '2026-01', '2027-12', 40, false]]);
+  });
+
+  it('비우면 이 과제 참여 빼기, 초과는 빨강. 급여 정산을 끄면 지급구분(현물·현금)만, 켰을 때의 안내는 없음', () => {
+    openTotal(base({ assignments: [assignment({ personId: 'a', projectId: 'y', start: '2025-09', end: '2027-08', rate: 30, autoSpan: true })] }));
+    type(input('과제X 참여율'), '71');
+    expect(input('과제X 참여율').className).toContain('text-red-700');
+    const kind = input('과제X 지급구분') as unknown as HTMLSelectElement;
+    expect([...kind.options].map((o) => o.textContent)).toEqual(['현물', '현금']);
+    fireEvent.change(kind, { target: { value: 'cash' } });
+    expect(screen.queryByLabelText('과제X 재원')).toBeNull();
+    expect(dialog()!.textContent).not.toMatch(/신규채용|재원 확인/);
+    type(input('과제Y 참여율'), '');
+    fireEvent.click(button('이 과제 참여 빼기'));
+    fireEvent.click(button('적용'));
+    expect(current().assignments).toMatchObject([{ projectId: 'x', rate: 71, fundSource: 'cashMinistry' }]);
+  });
+
+  it('배정 전에 고른 재원을 넣은 뒤 다시 바꾸면 마지막에 고른 값이 남음', () => {
+    openTotal(base());
+    fireEvent.change(input('과제X 지급구분'), { target: { value: 'cash' } });
+    type(input('과제X 참여율'), '10');
+    fireEvent.change(input('과제X 지급구분'), { target: { value: 'inKind' } });
+    type(input('과제X 참여율'), '20');
+    fireEvent.click(button('적용'));
+    expect(current().assignments).toMatchObject([{ rate: 20, fundSource: 'inKind' }]);
+  });
+});
+
+describe('연차별로 다르게: 한 번에 여러 과제 × 연차', () => {
   it('사용자 예시: 과제X 3차 51%, 과제Y 2차 26%·3차 26% → 배정 3줄, 2027년 77%', () => {
     open(base());
     type(input('과제X 3차 2027년 참여율'), '51');
@@ -106,7 +197,8 @@ describe('한 번에 여러 과제 × 연차', () => {
     expect(screen.getByTestId('assign-issues').textContent).toContain('101%');
   });
 
-  it('재원·역할: 과제의 모든 연차에 적용, 배정 전에 골라도 적용, 섞여 있으면 고르기 전까지 그대로', () => {
+  it('재원·역할(급여 정산 켬): 과제의 모든 연차에 적용, 배정 전에 골라도 적용, 섞여 있으면 고르기 전까지 그대로', async () => {
+    await act(() => appStore.getState().setSettlement(true));
     const rows = [1, 2, 3].map((y) => assignment({ id: `r${y}`, personId: 'a', projectId: 'x', start: X[y - 1]!.start, end: X[y - 1]!.end, rate: 10, autoYear: y, fundSource: y === 3 ? 'cashNewHire' : 'inKind' }));
     open(base({ assignments: rows }));
     const fund = input('과제X 재원') as unknown as HTMLSelectElement;
@@ -137,7 +229,10 @@ describe('한 번에 여러 과제 × 연차', () => {
     expect(screen.getByRole('region', { name: '지난 과제' })).toBeTruthy();
     cleanup();
     open(d, { projectId: 'old' });
-    expect(document.activeElement).toBe(input('지난 과제 1차 2024년 참여율'));
+    expect(input('지난 과제 1차 2024년 참여율')).toBeTruthy();
+    cleanup();
+    openTotal(d, { projectId: 'old' });
+    expect(document.activeElement).toBe(input('지난 과제 참여율'));
   });
 
   it('방향키로 칸 이동, 읽지 못한 값이나 고르지 않은 비우기가 있으면 적용하지 않음', () => {
@@ -257,6 +352,7 @@ describe('표에서 열기', () => {
     const cell = () => document.querySelector('[data-cell="0-2"]')!.textContent;
     fireEvent.contextMenu(input('가상A 과제X 참여율'));
     fireEvent.click(screen.getByRole('menuitem', { name: '참여 기간 · 연차별로 다르게' }));
+    fireEvent.click(button('과제X 연차별로 다르게'));
     type(input('과제X 3차 2027년 참여율'), '60');
     expect(input('가상A 과제X 참여율').value).toBe('50%'); // 적용 전: 창에만 보이고 표는 그대로
     fireEvent.click(button('적용'));

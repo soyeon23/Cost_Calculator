@@ -1,7 +1,8 @@
 /**
- * 사람별 배정 창 (수정 묶음 3, D63): 한 사람의 모든 과제 × 연차별 참여율을 한 번에 입력한다.
- * - 고치는 동안에는 배정 목록의 사본(draft)만 바꾸고, [적용]에서 한꺼번에 저장한다. 바꾸는 함수는 인원·참여율 표와 같다(engine/yearRates.ts).
- * - 재원·역할은 그 과제의 모든 연차에 적용. 연차마다 다르면 '연차마다 다름'으로 두고, 고르기 전에는 바꾸지 않는다.
+ * 사람별 배정 창 (D63, 개편 4차 G1 · D65): 한 사람의 모든 과제 참여율을 한 번에 입력한다.
+ * - 과제마다 총 사업기간 참여율 하나 + 참여 시작·종료(선택). [연차별로 다르게]를 누르거나 이미 다르면 연차 칸.
+ * - 고치는 동안에는 배정 목록의 사본(draft)만 바꾸고, [적용]에서 한꺼번에 저장한다. 바꾸는 함수는 참여율 현황 표와 같다(engine/pairRate.ts, yearRates.ts).
+ * - 재원(급여 정산을 끄면 현금/현물)·역할은 그 과제의 모든 연차에 적용. 연차마다 다르면 '연차마다 다름'으로 두고, 고르기 전에는 바꾸지 않는다.
  * - 기간 나누기·기간 직접 정하기는 칸 아래 '기간 – 참여율' 줄에서 (sheet/lines.ts).
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -10,9 +11,10 @@ import type { Assignment, Dataset, FundSource, Person, Project, ProjectPeriod, R
 import { endDateOf, isYmOrDate, ymOf, ymYear } from '../../domain/yearMonth';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
 import { FUND_SOURCE_LABEL, NEW_HIRE_NOTICE, selectableFundSources, SPECIALIST_NOTICE, suggestFundSource } from '../../engine/suggest';
-import { autoPeriod, outsideSpans, removeYear, setPairAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines, type Attrs, type YearCell, type YearLine } from '../../engine/yearRates';
+import { pairRate, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
+import { autoPeriod, autoSpan, outsideSpans, removeYear, setPairAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines, type Attrs, type Span, type YearCell, type YearLine } from '../../engine/yearRates';
 import { computeRemaining, remainingScope } from '../../engine/yearView';
-import { useApp } from '../../store';
+import { useApp, useSettlement } from '../../store';
 import { thisMonth } from '../calculator/model';
 import { overlapsRanges } from '../calculator/split';
 import { fullRange } from '../calculator/tags';
@@ -20,7 +22,9 @@ import { LimitTag, RemainingRate } from '../cards/PersonRow';
 import { navStore, useNav, type AssignRequest } from '../nav';
 import { btn, cx, getReport, inputCls, LEVEL_TEXT, newId, todayDate } from '../util';
 import { byStart, cutLines, halve, lineError, linesOverlap, mergeLines, moveEdge } from './lines';
-import { RATE_HINT, rateLabel, readRateText, ROLE_LABEL } from './model';
+import { visibleIssues } from '../settlement';
+import { fundKindText, projectName, RATE_HINT, rateLabel, readRateText, ROLE_LABEL } from './model';
+import { fundAttrs } from './paste';
 import { focusCell, moveByKey, RateCell, yearCellValue } from './RateCell';
 
 export function PersonAssignDialog() {
@@ -31,7 +35,6 @@ export function PersonAssignDialog() {
 }
 
 const keyOf = (projectId: string, year: number) => `${projectId}|${year}`;
-const projectName = (p: Project) => p.name || p.code || '(과제명 없음)';
 const calendarYears = (x: { start: string; end: string }) => [...new Set([ymYear(ymOf(x.start)), ymYear(ymOf(x.end))])].join('~');
 const validPeriods = (p: Project) => p.periods.filter((x) => isYmOrDate(x.start) && isYmOrDate(x.end));
 const isEnded = (p: Project, today: string) => validPeriods(p).length > 0 && validPeriods(p).every((x) => endDateOf(x.end) < today);
@@ -61,7 +64,10 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
   /** 배정이 아직 없는 과제에서 먼저 고른 재원·역할 */
   const [pending, setPending] = useState<ReadonlyMap<string, Attrs>>(new Map());
   const [open, setOpen] = useState<OpenLines>(() => initialLines(d, req));
+  /** 연차별로 다르게 넣는 과제. 이미 연차마다 다른 과제는 여기 없어도 연차 칸으로 보임 */
+  const [yearly, setYearly] = useState<ReadonlySet<string>>(() => new Set([...(req.projectId && req.year !== undefined ? [req.projectId] : []), ...[...open.keys()].map((k) => k.slice(0, k.lastIndexOf('|')))]));
   const [message, setMessage] = useState<string>();
+  const settlement = useSettlement();
   const area = useRef<HTMLDivElement>(null);
   const now: Dataset = { ...d, assignments: draft };
 
@@ -132,7 +138,28 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
   const setAttrs = (p: Project, attrs: Attrs) => {
     setMessage(undefined);
     if (draft.some((a) => a.personId === person.id && a.projectId === p.id)) setDraft(setPairAttrs(now, person.id, p.id, attrs));
-    else setPending((m) => new Map(m).set(p.id, { ...m.get(p.id), ...attrs }));
+    setPending((m) => new Map(m).set(p.id, { ...m.get(p.id), ...attrs })); // 나중에 참여율을 넣어도 마지막에 고른 값으로
+  };
+  const changeDraft = (next: Assignment[]) => {
+    setMessage(undefined);
+    setDraft(next);
+  };
+  /** 총 사업기간 참여율 하나 (D65) */
+  const changeTotal = (p: Project, e: { rate: number | null; span?: Span | null }, force = false) => {
+    const attrs = pending.get(p.id);
+    const next = setPairRate(now, { personId: person.id, projectId: p.id, ...e, newId: () => newId('asg'), ...(attrs ? { attrs } : {}) }, force);
+    if (next) changeDraft(next);
+  };
+  /** 연차별 ↔ 총 사업기간 하나. 연차마다 다른 값을 하나로 합칠 때는 평균을 보이고 확인 */
+  const setYearlyMode = (p: Project, on: boolean) => {
+    const pair = pairRate(now, { personId: person.id, projectId: p.id });
+    if (!on && pair.kind === 'byYear') {
+      const text = pair.averageBp === null ? '미정' : `기간 가중평균 ${pair.averageBp / 100}%`;
+      if (!window.confirm(`${projectName(p)}의 연차별 참여율을 하나로 합칠까요?\n\n- 합친 값: ${text}${pair.undecided && pair.averageBp !== null ? ' (미정 구간은 빼고 계산)' : ''}\n- 연차마다 넣은 값은 없어짐 ([적용] 전에는 저장하지 않음)`)) return;
+      changeTotal(p, { rate: pair.averageBp === null ? null : pair.averageBp / 100 }, true);
+    }
+    if (!on) setOpen((m) => new Map([...m].filter(([k]) => !k.startsWith(`${p.id}|`))));
+    setYearly((s) => new Set(on ? [...s, p.id] : [...s].filter((id) => id !== p.id)));
   };
 
   const apply = () => {
@@ -149,8 +176,9 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
 
   const move = (row: number, col: number, dx: number, dy: number) => focusCell(area.current, row + dy, col + dx);
   // 이 사람만으로 계산한 보고서라 과제 단위 판정(현금 비율·협약 인건비)은 쓰지 않음
-  const issues = result.ok ? result.report.issues.filter((i) => i.level !== 'info' && (i.personId !== undefined || i.assignmentId !== undefined)) : [];
+  const issues = result.ok ? visibleIssues(result.report.issues, settlement).filter((i) => i.level !== 'info' && (i.personId !== undefined || i.assignmentId !== undefined)) : [];
   const mineNow = draft.filter((a) => a.personId === person.id);
+  const overMonths = result.ok ? result.report.issues.flatMap((i) => (i.code === 'RATE_OVER' && i.month ? [{ start: i.month, end: i.month }] : [])) : [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/20 py-8" onMouseDown={(e) => e.target === e.currentTarget && askClose()}>
@@ -189,7 +217,13 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
               pending={pending.get(p.id)}
               open={open}
               overRanges={req.overRanges ?? []}
-              overOf={(c) => result.ok && c.kind !== 'none' && result.report.issues.some((i) => i.code === 'RATE_OVER' && i.month && overlapsRanges(c.period, [{ start: i.month, end: i.month }]) && c.assignments.some((a) => overlapsRanges(a, [{ start: i.month!, end: i.month! }])))}
+              overOf={(c) => overMonths.some((m) => overlapsRanges(c.period, [m]) && c.kind !== 'none' && c.assignments.some((a) => overlapsRanges(a, [m])))}
+              over={overMonths.some((m) => mineNow.some((a) => a.projectId === p.id && overlapsRanges(a, [m])))}
+              yearly={yearly.has(p.id)}
+              settlement={settlement}
+              onYearly={(on) => setYearlyMode(p, on)}
+              onTotal={(e) => changeTotal(p, e)}
+              onRemovePair={() => changeDraft(removePair(now, { personId: person.id, projectId: p.id }))}
               onRate={(c, rate) => changeRate(p, c, rate)}
               onRemove={(c) => remove(p, c.year)}
               onLines={(c, lines) => changeLines(p, c, lines)}
@@ -213,10 +247,12 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
               ))}
             </ul>
           )}
-          <p className="text-[13px] text-slate-500">
-            {NEW_HIRE_NOTICE}
-            {mineNow.some((a) => a.fundSource === 'cashSpecialist') && ` · ${SPECIALIST_NOTICE}`}
-          </p>
+          {settlement && (
+            <p className="text-[13px] text-slate-500">
+              {NEW_HIRE_NOTICE}
+              {mineNow.some((a) => a.fundSource === 'cashSpecialist') && ` · ${SPECIALIST_NOTICE}`}
+            </p>
+          )}
           <div className="flex items-center justify-end gap-2">
             {message && (
               <p role="alert" className="mr-auto text-[13px] text-red-700">
@@ -236,7 +272,7 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
   );
 }
 
-/** 연도별 합계 (모든 과제 + 외부 과제): 그 해 가장 높은 달. 인원·참여율 표의 '합계'와 같은 값 */
+/** 연도별 합계 (모든 과제 + 외부 과제): 그 해 가장 높은 달 (참여율 현황의 '합계'는 기준일 하루 기준) */
 function Totals({ d, person, projects, result }: { d: Dataset; person: Person; projects: Project[]; result: ReturnType<typeof getReport> }) {
   const spans = [...projects.flatMap(validPeriods), ...d.externalParticipations, ...d.assignments].filter((x) => isYmOrDate(x.start) && isYmOrDate(x.end));
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
@@ -284,6 +320,14 @@ function ProjectRow(props: {
   open: OpenLines;
   overRanges: { start: string; end: string }[];
   overOf: (c: YearCell) => boolean;
+  /** 총 사업기간 칸: 상한을 넘은 달에 이 과제 배정이 있음 */
+  over: boolean;
+  /** '연차별로 다르게'를 고름 */
+  yearly: boolean;
+  settlement: boolean;
+  onYearly: (on: boolean) => void;
+  onTotal: (edit: { rate: number | null; span?: Span | null }) => void;
+  onRemovePair: () => void;
   onRate: (c: YearCell, rate: number | null) => void;
   onRemove: (c: YearCell) => void;
   onLines: (c: YearCell, lines: YearLine[]) => void;
@@ -306,6 +350,10 @@ function ProjectRow(props: {
   const filled = cells.filter((c) => c.kind !== 'none');
   const allOpen = filled.length > 0 && filled.every((c) => open.has(keyOf(p.id, c.year)));
   const linesOf = (c: YearCell) => yearLines(d, person.id, p.id, c.year);
+  const pair = pairRate(d, { personId: person.id, projectId: p.id });
+  const yearly = props.yearly || pair.kind === 'byYear';
+  const kindText = assigned.length === 0 ? (fund === 'inKind' ? '현물' : '현금') : fundKindText(assigned);
+  const kind = kindText === '현물' ? 'inKind' : kindText === '현금' ? 'cash' : MIXED;
 
   return (
     <section aria-label={name} data-project={props.row} className="border-t border-sage-200 py-3 first:border-t-0">
@@ -315,7 +363,12 @@ function ProjectRow(props: {
             {name}
           </p>
           <p className="truncate text-[13px] text-slate-500 tabular-nums">{cells.length > 0 ? fullRange({ start: cells[0]!.period.start, end: cells.at(-1)!.period.end }) : '과제 기간 없음'}</p>
-          {filled.length > 0 && (
+          {yearly && (
+            <button type="button" className="mr-3 text-[13px] text-brand-700 hover:underline" aria-label={`${name} 총 사업기간 하나로`} onClick={() => props.onYearly(false)}>
+              총 사업기간 하나로
+            </button>
+          )}
+          {yearly && filled.length > 0 && (
             <button
               type="button"
               aria-expanded={allOpen}
@@ -326,6 +379,9 @@ function ProjectRow(props: {
             </button>
           )}
         </div>
+        {!yearly ? (
+          <TotalRate {...props} name={name} pair={pair} />
+        ) : (
         <div className="flex flex-wrap gap-x-3 gap-y-2">
           {cells.map((c, col) => (
             <div key={c.year} className="w-28">
@@ -360,28 +416,49 @@ function ProjectRow(props: {
             </div>
           ))}
         </div>
-        <label className="block text-[13px] text-slate-600">
-          재원
-          <select
-            aria-label={`${name} 재원`}
-            title={fund === suggestion.source && suggestion.reason ? `제안 근거: ${suggestion.reason}` : undefined}
-            className={cx(inputCls, 'block w-full')}
-            value={fund}
-            onChange={(e) => props.onAttrs({ fundSource: e.target.value as FundSource })}
-          >
-            {fund === MIXED && (
-              <option value={MIXED} disabled>
-                연차마다 다름
-              </option>
-            )}
-            {selectableFundSources(d.company, fund === MIXED ? suggestion.source : fund).map((f) => (
-              <option key={f} value={f}>
-                {FUND_SOURCE_LABEL[f]}
-                {f === suggestion.source ? ' (제안)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        )}
+        {props.settlement ? (
+          <label className="block text-[13px] text-slate-600">
+            재원
+            <select
+              aria-label={`${name} 재원`}
+              title={fund === suggestion.source && suggestion.reason ? `제안 근거: ${suggestion.reason}` : undefined}
+              className={cx(inputCls, 'block w-full')}
+              value={fund}
+              onChange={(e) => props.onAttrs({ fundSource: e.target.value as FundSource })}
+            >
+              {fund === MIXED && (
+                <option value={MIXED} disabled>
+                  연차마다 다름
+                </option>
+              )}
+              {selectableFundSources(d.company, fund === MIXED ? suggestion.source : fund).map((f) => (
+                <option key={f} value={f}>
+                  {FUND_SOURCE_LABEL[f]}
+                  {f === suggestion.source ? ' (제안)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label className="block text-[13px] text-slate-600">
+            지급구분
+            <select
+              aria-label={`${name} 지급구분`}
+              className={cx(inputCls, 'block w-full')}
+              value={kind}
+              onChange={(e) => props.onAttrs(fundAttrs(d, person.id, p.id, e.target.value as 'cash' | 'inKind'))}
+            >
+              {kind === MIXED && (
+                <option value={MIXED} disabled>
+                  연차마다 다름
+                </option>
+              )}
+              <option value="inKind">현물</option>
+              <option value="cash">현금</option>
+            </select>
+          </label>
+        )}
         <label className="block text-[13px] text-slate-600">
           역할
           <select aria-label={`${name} 역할`} className={cx(inputCls, 'block w-full')} value={role} onChange={(e) => props.onAttrs({ role: e.target.value as Role })}>
@@ -398,7 +475,7 @@ function ProjectRow(props: {
           </select>
         </label>
       </div>
-      {cells.map((c) => {
+      {yearly && cells.map((c) => {
         const lines = open.get(keyOf(p.id, c.year));
         return (
           lines && (
@@ -416,7 +493,7 @@ function ProjectRow(props: {
           )
         );
       })}
-      {assigned.length > 0 && suggestion.notes.length > 0 && <p className="mt-1 text-[13px] text-slate-500">{suggestion.notes.join(' · ')}</p>}
+      {props.settlement && assigned.length > 0 && suggestion.notes.length > 0 && <p className="mt-1 text-[13px] text-slate-500">{suggestion.notes.join(' · ')}</p>}
       {outside.length > 0 && (
         <p className="mt-1 text-[13px] text-red-700">
           과제 기간 밖 {outside.map((x) => `${fullRange(x)} ${rateLabel(x.rate)}`).join(', ')} (계상 제외){' '}
@@ -426,6 +503,79 @@ function ProjectRow(props: {
         </p>
       )}
     </section>
+  );
+}
+
+/** 총 사업기간 참여율 하나 + 참여 시작·종료(선택). 기본 기간은 과제 기간 ∩ 재직 기간 */
+function TotalRate(props: {
+  row: number;
+  name: string;
+  pair: PairRate;
+  project: Project;
+  over: boolean;
+  onTotal: (edit: { rate: number | null; span?: Span | null }) => void;
+  onRemovePair: () => void;
+  onYearly: (on: boolean) => void;
+  onMove: (col: number, dx: number, dy: number) => void;
+}) {
+  const { name, pair } = props;
+  const whole = autoSpan(props.project, {});
+  if (pair.kind === 'byYear') return null;
+  /** 과제 기간 안이고 시작이 종료보다 앞설 때만 */
+  const readEdge = (edge: 'start' | 'end') => (t: string) => {
+    const v = readDay(t);
+    if (v === undefined || pair.kind !== 'single' || !whole) return undefined;
+    return lineError({ ...pair.span, id: '', rate: pair.rate, [edge]: v }, whole) ? undefined : v;
+  };
+  const hint = whole ? `과제 기간(${fullRange(whole)}) 안에서, 시작이 종료보다 앞서게 (예: 2027-03-02)` : DATE_HINT;
+  return (
+    <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+      <div className="w-28">
+        <p className="text-[13px] text-slate-600">총 사업기간</p>
+        <div data-cell={`${props.row}-0`} className="rounded border border-sage-300">
+          <RateCell
+            cell={pair}
+            target="이 과제 참여"
+            label={`${name} 참여율`}
+            over={props.over}
+            onRate={(rate) => props.onTotal({ rate })}
+            onRemove={props.onRemovePair}
+            onMixed={() => props.onYearly(true)}
+            onMove={(dx, dy) => props.onMove(0, dx, dy)}
+          />
+        </div>
+      </div>
+      {pair.kind === 'single' && (
+        <div className="text-[13px] text-slate-600">
+          <p>
+            참여 기간 <span className="text-slate-500">(선택 · 늦게 합류하거나 먼저 빠질 때만)</span>
+          </p>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {(['start', 'end'] as const).map((edge) => (
+              <LineInput
+                key={edge}
+                label={`${name} 참여 ${edge === 'start' ? '시작' : '종료'}`}
+                className="w-28"
+                value={pair.span[edge]}
+                hint={hint}
+                read={readEdge(edge)}
+                onCommit={(v) => props.onTotal({ rate: pair.rate, span: { ...pair.span, [edge]: v } })}
+              />
+            ))}
+            {!pair.auto && (
+              <button type="button" className="text-brand-700 hover:underline" onClick={() => props.onTotal({ rate: pair.rate, span: null })}>
+                자동 기간으로
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+      {whole && (
+        <button type="button" className="mt-5 text-[13px] text-slate-500 hover:text-brand-700 hover:underline" aria-label={`${name} 연차별로 다르게`} onClick={() => props.onYearly(true)}>
+          연차별로 다르게
+        </button>
+      )}
+    </div>
   );
 }
 
