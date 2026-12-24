@@ -4,14 +4,15 @@
  * 연봉 포함 여부는 내려받기 직전에 고른다. 연봉을 빼도 금액과 참여율로 역산할 수 있어 사람별 금액까지 빼는 선택을 따로 둔다.
  */
 import type { CapacityScenario, Dataset } from '../domain/types';
+import { assumedScenarios, withAssumptions } from '../engine/assumptions';
 import { pairRate } from '../engine/pairRate';
 import { computeReview, type ReviewPerson } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, verdictText } from '../ui/capacity/review';
+import { assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, picksText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, verdictText } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
-import { fundKindText, ROLE_LABEL, visibleColumns, type RateColumn } from '../ui/sheet/model';
+import { assumedColumns, fundKindText, ROLE_LABEL, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
 import { fileStamp } from './fileName';
 
@@ -23,6 +24,8 @@ export interface ExportOptions {
   date: string;
   /** 기준 시점에 끝난 과제도 넣음 */
   showEnded?: boolean;
+  /** '가정 포함 보기'를 켠 상태: 참여율 현황 시트에 가정 열을 넣고 합계에 더함 (D80) */
+  assumed?: boolean;
   /** 급여 정산 기능을 켰는지 */
   settlement: boolean;
   salary: SalaryChoice;
@@ -40,8 +43,13 @@ const pctFormat = (bp: number) => (bp % 100 === 0 ? WON : bp % 10 === 0 ? '#,##0
 /** 한 사람의 금액만 들어 있는 합계는 곧 그 사람의 금액이라, 사람별 금액을 뺄 때는 함께 뺀다 */
 const sumText = (value: number, people: number, choice: SalaryChoice): CellValue => (choice === 'noAmounts' && people < 2 ? '제외' : value);
 
-export function rateStatusSheet(d: Dataset, o: ExportOptions): SheetData {
-  const cols = visibleColumns(d, { date: o.date, showEnded: o.showEnded ?? false }).filter((c): c is RateColumn => c.kind === 'rate');
+export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
+  const assumed = o.assumed ? assumedScenarios(real) : [];
+  const d = assumed.length > 0 ? withAssumptions(real) : real;
+  const cols = [
+    ...visibleColumns(real, { date: o.date, showEnded: o.showEnded ?? false }).filter((c): c is RateColumn => c.kind === 'rate'),
+    ...(assumed.length > 0 ? assumedColumns(d, o.date) : []),
+  ];
   const status = computeRateStatus(d, o.date);
   const position = d.persons.some((p) => p.position.trim() !== '');
   const external = [...status.values()].some((s) => s.externalBp > 0);
@@ -56,7 +64,7 @@ export function rateStatusSheet(d: Dataset, o: ExportOptions): SheetData {
   const rows: CellValue[][] = [
     [`기준 시점 ${o.date}`],
     ['합계 = 기준 시점에 진행 중인 과제의 참여율 합 · 잔여 = 상한 − 합계 · 추가 가능 인건비 = 연봉 × 잔여, 12개월 기준'],
-    [],
+    assumed.length > 0 ? [`가정 포함: ${assumedText(assumed)} · 실제 배정이 아님`] : [],
     [...lead.map(() => null), ...cols.flatMap((c) => [c.span ? `${fullRange(c.span)}${STATE[c.state]}` : '사업기간 없음', null])],
     [...lead, ...cols.flatMap((c) => [c.label, null]), ...tail],
     [...lead.map(() => null), ...cols.flatMap(() => ['지급구분', '참여율(%)']), ...tail.map(() => null)],
@@ -136,7 +144,8 @@ function noteOf(s: RateStatus, byYear: string[]): string {
 }
 
 export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptions, 'salary'>, name: string): SheetData {
-  const r = computeReview(d, s);
+  const others = assumedScenarios(d, s.id);
+  const r = computeReview(withAssumptions(d, s.id), s);
   const amount = o.salary !== 'noAmounts';
   const nameOf = (id: string) => d.persons.find((p) => p.id === id)?.name ?? id;
   const formats: NonNullable<SheetData['formats']> = [];
@@ -150,6 +159,8 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     ['필요 인력', staffingText(s.staffing)],
     ['대상 인원', chosen],
     ['공고일', s.announceDate ?? '입력 안 함'],
+    ...(others.length > 0 ? [['가정 포함', assumedText(others)]] : []),
+    ...(s.assumed ? [['가정으로 포함한 값', picksText(s.assumed, nameOf)]] : []),
     [],
     ...(r.verdict ? [['판정', verdictText(r.verdict)]] : []),
     ...(r.proposal ? [['배정 제안', r.proposal.map((x) => `${nameOf(x.personId)}(${s.staffing?.kind === 'roles' ? `${ROLE_LABEL[x.role]} ` : ''}${x.rate}%)`).join(', ')]] : []),

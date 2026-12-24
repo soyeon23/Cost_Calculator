@@ -25,6 +25,8 @@ export interface SheetView {
   date?: string;
   /** 기준 시점에 끝난 과제의 열도 보임 */
   showEnded?: boolean;
+  /** '가정 포함 보기': 가정으로 포함한 검토안을 합계에 더하고 읽기 전용 열로 보임 (기본 꺼짐, D80) */
+  assumed?: boolean;
   /** [열 설정]으로 켠 열 */
   shown: OptionalColumn[];
 }

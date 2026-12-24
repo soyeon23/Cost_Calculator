@@ -59,6 +59,41 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe('가정 포함 보기 (D80)', () => {
+  const withA = (): Dataset => ({
+    ...appendixData(),
+    capacityScenarios: [{ id: 'sa', name: '신규A', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-23T09:00', assumed: [{ personId: 'E', role: 'PI', rate: 30, fund: 'inKind' }, { personId: 'C', role: 'member', rate: 20, fund: 'inKind' }] }],
+  });
+  const toggle = () => screen.getByRole('checkbox', { name: /가정 포함 보기/ }) as HTMLInputElement;
+
+  it('기본 꺼짐. 켜면 읽기 전용 (가정) 열과 합계·잔여·3책5공에 반영, 시작 전이면 안내, 끄면 그대로', () => {
+    open(withA());
+    const saved = current();
+    expect(toggle().checked).toBe(false);
+    expect(heads().join()).not.toContain('(가정)');
+    fireEvent.click(toggle());
+    expect(heads().join()).toContain('(가정) 신규A2027-01~2027-12시작 전');
+    expect(text('total-E')).toBe('0%'); // 기준 시점 2026-12-23에는 시작 전
+    expect(text('sheet-assumed')).toContain('기준 시점(2026-12-23)에 시작 전인 가정 1건은 합계에 없음');
+    fireEvent.click(screen.getByRole('button', { name: '2027-01-01 기준으로 보기' }));
+    expect(text('sheet-assumed')).toBe('가정 포함: 신규A(2027-01~12) · 실제 배정은 그대로');
+    expect([text('total-E'), text('left-E'), text('limit-E')]).toEqual(['30%', '70%', '동시수행 1/5 · 책임 1/3']);
+    expect([text('total-C'), text('left-C'), text('total-B')]).toEqual(['38%', '62%', '40%']);
+    expect(text('assumed-sa-E')).toBe('연구책임자현물30%');
+    expect(text('assumed-sa-B')).toBe('·');
+    expect(within(screen.getByTestId('assumed-sa-E')).queryByRole('textbox')).toBeNull();
+    fireEvent.click(toggle());
+    expect(text('total-E')).toBe('0%');
+    expect(current()).toBe(saved); // 보기만 바뀌고 데이터는 그대로
+  });
+
+  it('켜진 가정이 없으면 스위치 없음', () => {
+    open(appendixData(), { assumed: true });
+    expect(screen.queryByRole('checkbox', { name: /가정 포함 보기/ })).toBeNull();
+    expect(screen.queryByTestId('sheet-assumed')).toBeNull();
+  });
+});
+
 describe('부록 8명 (기준 시점 2026-12-23)', () => {
   it('합계 · 잔여 · 3책5공 · 추가 가능 인건비 · 상태', () => {
     open(appendixData());

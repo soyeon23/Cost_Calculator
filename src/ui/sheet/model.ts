@@ -1,6 +1,7 @@
 /** '참여율 현황' 표의 화면용 순수 함수 (D61, 개편 4차 G2 · D66): 보이는 열, 열 이름, 참여율 칸 글자 */
 import type { Assignment, Dataset, Project } from '../../domain/types';
 import { endDateOf, startDateOf } from '../../domain/yearMonth';
+import { assumedProjectId, assumedScenarios } from '../../engine/assumptions';
 import type { PairRate } from '../../engine/pairRate';
 import { autoSpan, type YearCell } from '../../engine/yearRates';
 import { COLUMN_LABEL, type Column } from '../people/model';
@@ -59,6 +60,12 @@ export function visibleColumns(d: Pick<Dataset, 'projects'>, o: ColumnOptions): 
       .filter((c) => c.state !== 'ended' || o.showEnded || o.projectId !== undefined),
   ];
 }
+
+/** '가정 포함 보기'의 열 (읽기 전용, D80). d = withAssumptions를 거친 데이터 */
+export const assumedColumns = (d: Pick<Dataset, 'projects' | 'capacityScenarios'>, date: string): RateColumn[] => {
+  const ids = new Set(assumedScenarios(d).map((s) => assumedProjectId(s.id)));
+  return d.projects.filter((p) => ids.has(p.id)).map((p) => ({ ...rateColumn(p, date), label: `(가정) ${projectName(p)}` }));
+};
 
 /** 지급구분 글자: '현금' · '현물' · '현금·현물' · 배정 없음 '' */
 export function fundKindText(assignments: readonly Pick<Assignment, 'fundSource'>[]): string {

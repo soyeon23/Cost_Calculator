@@ -13,7 +13,7 @@
  * - 지급구분 = 검토안에서 고른 값, 없으면 제안값(engine/fundKind.ts, D77). 요약의 현물·현금 합계는 이 값으로 나누고, 과제를 만들 때 배정의 재원이 된다
  * 제외 사유는 하나만, 이 순서: 입사 전·퇴사 후 → 휴직 → 3책5공 → 여유 부족
  */
-import type { Assignment, CapacityScenario, Dataset, Person, Project, ReviewStaffing, Role, YearMonth } from '../domain/types';
+import type { Assignment, CapacityScenario, Dataset, Person, Project, ReviewPick, ReviewStaffing, YearMonth } from '../domain/types';
 import { daysInMonth, endDateOf, isYmOrDate, monthRange, startDateOf, ymOf } from '../domain/yearMonth';
 import { resolvePreset } from '../rules';
 import { excludedLeave, limitReached, scenarioProject, type LimitReached } from './capacity';
@@ -65,14 +65,7 @@ export interface ReviewPerson {
   canMember: boolean;
 }
 
-export interface ReviewPick {
-  personId: string;
-  role: Role;
-  /** 참여율(%) */
-  rate: number;
-  /** 지급구분. 없으면 재원 제안값(engine/suggest.ts) */
-  fund?: FundKind;
-}
+export type { ReviewPick };
 
 export interface ReviewResult {
   project: Project;

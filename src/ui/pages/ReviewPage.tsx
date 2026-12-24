@@ -4,11 +4,12 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
+import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
 import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors } from '../capacity/model';
-import { canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, picksText, problemText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ExportButton } from '../components/ExportDialog';
 import { HintText } from '../components/HintTag';
@@ -21,6 +22,7 @@ import { CapacityPage } from './CapacityPage';
 export function ReviewPage() {
   const settlement = useSettlement();
   const [detail, setDetail] = useState(false);
+  const assumed = useApp((s) => assumedScenarios(s.dataset).length > 0);
   if (!settlement) return <Review />;
   return (
     <div className="space-y-3">
@@ -43,6 +45,7 @@ export function ReviewPage() {
           </button>
         ))}
       </div>
+      {detail && assumed && <p className="mx-auto max-w-[1240px] text-[13px] text-slate-600">'가정으로 포함'한 검토안은 이 보기에 반영하지 않음</p>}
       {detail ? <CapacityPage /> : <Review />}
     </div>
   );
@@ -58,6 +61,17 @@ function Review() {
   const [errors, setErrors] = useState<string[]>([]);
   const [msg, setMsg] = useState<string>();
   const [creating, setCreating] = useState(false);
+  /** 가정으로 켜려는 검토안 (확인 창) */
+  const [assuming, setAssuming] = useState<{ scenario: CapacityScenario; result: ReviewResult }>();
+  // 지금 보는 검토안을 뺀 나머지 가정을 더한 데이터 (계산에만 씀, D80)
+  const others = assumedScenarios(dataset, draft.id);
+  const basis = useMemo(() => withAssumptions(dataset, draft.id), [dataset, draft.id]);
+  /** 저장한 검토안마다: 켜져 있으면 맞지 않게 된 점, 꺼져 있으면 저장한 값의 검토 결과 */
+  const states = useMemo(
+    () => new Map((dataset.capacityScenarios ?? []).map((s) => [s.id, s.assumed ? { problems: assumptionProblems(dataset, s as AssumedScenario) } : { result: computeReview(withAssumptions(dataset, s.id), s) }])),
+    [dataset],
+  );
+  const personName = (id: string) => dataset.persons.find((p) => p.id === id)?.name;
 
   const need = useMemo(() => readStaffing(form), [form]);
   // 필요 인력은 입력칸 글자에서 읽은 값을 씀
@@ -67,7 +81,7 @@ function Review() {
     return need.staffing ? { ...next, staffing: need.staffing } : next;
   }, [draft, need]);
   const pe = periodError(draft);
-  const result = useMemo(() => (pe ? undefined : computeReview(dataset, scenario)), [dataset, scenario, pe]);
+  const result = useMemo(() => (pe ? undefined : computeReview(basis, scenario)), [basis, scenario, pe]);
 
   const edit = (fn: (s: CapacityScenario) => CapacityScenario) => {
     setDraft(fn);
@@ -89,7 +103,7 @@ function Review() {
     setMsg(`저장함: ${s.name} · 실제 과제·배정은 그대로`);
   };
   const remove = (s: CapacityScenario) => {
-    if (!window.confirm(`검토안 '${s.name}'을(를) 삭제할까요?\n\n- 실제 과제·배정에는 영향 없음`)) return;
+    if (!window.confirm(`검토안 '${s.name}'을(를) 삭제할까요?\n\n- 실제 과제·배정에는 영향 없음${s.assumed ? '\n- 가정으로 포함한 것도 함께 빠짐' : ''}`)) return;
     appStore.getState().deleteScenario(s.id);
     if (draft.id === s.id) open(newScenario(newId('cs')));
   };
@@ -109,7 +123,8 @@ function Review() {
           ) : (
             <ul className="mt-1 divide-y divide-sage-100" aria-label="저장한 검토안 목록">
               {saved.map((s) => (
-                <li key={s.id} className={cx('flex items-center gap-2 py-1 text-sm', s.id === draft.id && 'font-semibold')}>
+                <li key={s.id} className={cx('py-1 text-sm', s.id === draft.id && 'font-semibold')}>
+                  <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate" title={s.name}>
                       {s.name}
@@ -124,6 +139,18 @@ function Review() {
                   <button type="button" className="text-sm text-red-700 hover:underline" onClick={() => remove(s)} aria-label={`${s.name} 삭제`}>
                     삭제
                   </button>
+                  </div>
+                  <AssumeSwitch
+                    scenario={s}
+                    block={states.get(s.id)?.result && assumeBlock(states.get(s.id)!.result!)}
+                    problems={problemText(states.get(s.id)?.problems ?? [], personName)}
+                    picks={picksText(s.assumed ?? [], (id) => personName(id) ?? '지운 사람')}
+                    onChange={(on) => {
+                      setMsg(undefined);
+                      if (on) setAssuming({ scenario: s, result: states.get(s.id)!.result! });
+                      else appStore.getState().setAssumed(s.id, undefined);
+                    }}
+                  />
                 </li>
               ))}
             </ul>
@@ -145,6 +172,11 @@ function Review() {
       </section>
 
       <section aria-label="검토 결과" className="min-w-0 space-y-3">
+        {others.length > 0 && (
+          <p data-testid="review-assumed" className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
+            <span className="font-semibold">가정 포함:</span> {assumedText(others)} <span className="text-[13px] text-slate-600">· 선정됐다고 보고 참여율과 3책5공에 더함</span>
+          </p>
+        )}
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
@@ -154,6 +186,18 @@ function Review() {
           {REVIEW_NOTICE} · {fundNote(dataset.company)}
         </p>
       </section>
+      {assuming && (
+        <ReviewCreateDialog
+          mode="assume"
+          dataset={dataset}
+          {...assuming}
+          onClose={() => setAssuming(undefined)}
+          onCreated={(text) => {
+            setAssuming(undefined);
+            setMsg(text);
+          }}
+        />
+      )}
       {creating && result && (
         <ReviewCreateDialog
           dataset={dataset}
@@ -166,6 +210,22 @@ function Review() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** 저장한 검토안의 '가정으로 포함' 스위치 (D80). 제안이 없거나 필요 인력이 모자라면 켤 수 없고 이유를 보임 */
+function AssumeSwitch({ scenario: s, block, problems, picks, onChange }: { scenario: CapacityScenario; block: string | undefined; problems: string; picks: string; onChange: (on: boolean) => void }) {
+  const on = s.assumed !== undefined;
+  return (
+    <div className="text-[13px] font-normal text-slate-600">
+      <label className={cx('inline-flex items-center gap-1.5', block && 'text-slate-400')}>
+        <input type="checkbox" role="switch" aria-label={`${s.name} 가정으로 포함`} checked={on} disabled={block !== undefined} onChange={(e) => onChange(e.target.checked)} />
+        가정으로 포함
+      </label>
+      {block && <span className="block text-xs text-slate-500">포함할 수 없음 · {block}</span>}
+      {on && <span className="block text-xs text-slate-500">{picks}</span>}
+      {on && problems && <span className="block text-xs text-orange-700">다시 확인 필요 · {problems}</span>}
     </div>
   );
 }

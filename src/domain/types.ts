@@ -263,6 +263,16 @@ export type ReviewStaffing =
   | { kind: 'roles'; pi?: { count: number; minRate: number }; member?: { count: number; minRate: number } }
   | { kind: 'total'; rate: number };
 
+/** 검토안의 배정 한 사람 (신규 과제 검토의 제안·과제 만들기·가정) */
+export interface ReviewPick {
+  personId: string;
+  role: Role;
+  /** 참여율(%) */
+  rate: number;
+  /** 지급구분. 없으면 재원 제안값(engine/suggest.ts) */
+  fund?: 'cash' | 'inKind';
+}
+
 /**
  * 추가 과제 여력의 가상 과제 (fix-batch-2, D44). 입력만 저장하고 결과는 열 때마다 지금 데이터로 다시 계산한다.
  * 실제 과제(projects)와 따로 두어 계산기 목록·검증·과제별 표·3책5공 개수에 들어가지 않는다.
@@ -303,6 +313,8 @@ export interface CapacityScenario {
   staffing?: ReviewStaffing;
   /** 사람별로 고른 지급구분 (신규 과제 검토, D77). 고르지 않은 사람은 제안값 */
   funds?: Record<string, 'cash' | 'inKind'>;
+  /** '가정으로 포함'을 켤 때 고정한 배정 (D80). 있으면 켜진 상태. 다른 검토안과 참여율 현황의 '가정 포함 보기'에 임시 과제로 더함 */
+  assumed?: ReviewPick[];
   /** 저장 시각 YYYY-MM-DDTHH:mm */
   savedAt: string;
 }

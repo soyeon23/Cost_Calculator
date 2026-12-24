@@ -7,7 +7,7 @@
  *   사용자가 '모든 데이터 삭제' 또는 '예시 데이터 불러오기'를 하기 전까지 원본을 덮어쓰지 않는다.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { Assignment, CapacityScenario, CompanySettings, Dataset, ExternalParticipation, Person, Project } from '../domain/types';
+import type { Assignment, CapacityScenario, CompanySettings, Dataset, ExternalParticipation, Person, Project, ReviewPick } from '../domain/types';
 import { refitAuto } from '../engine/yearRates';
 import { parseBackupValue } from '../io/backup';
 import { DEFAULT_PRESET } from '../rules';
@@ -47,7 +47,10 @@ export interface AppState {
   setCompany(company: CompanySettings): void;
   deleteExternal(id: string): void;
   /** 추가 과제 여력의 가상 과제 저장·삭제 (D44). 실제 과제·배정은 바꾸지 않음 */
+  /** '가정으로 포함' 상태는 저장된 값을 유지 (열어 둔 입력의 옛 값으로 덮지 않음). 바꾸는 것은 setAssumed로만 */
   upsertScenario(scenario: CapacityScenario): void;
+  /** 검토안을 가정으로 포함(고정할 배정) / 해제(undefined) (D80) */
+  setAssumed(id: string, picks: ReviewPick[] | undefined): void;
   deleteScenario(id: string): void;
   /** 전체 교체 (예시 데이터 불러오기 등). 저장 차단 상태도 해제 */
   replaceDataset(dataset: Dataset): void;
@@ -153,7 +156,19 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
       deleteExternal: (id) =>
         editDataset((d) => ({ ...d, externalParticipations: d.externalParticipations.filter((x) => x.id !== id) })),
       setCompany: (company) => editDataset((d) => ({ ...d, company })),
-      upsertScenario: (scenario) => editDataset((d) => ({ ...d, capacityScenarios: upsert(d.capacityScenarios ?? [], scenario) })),
+      upsertScenario: (scenario) =>
+        editDataset((d) => {
+          const { assumed: _draft, ...input } = scenario;
+          const now = d.capacityScenarios?.find((x) => x.id === scenario.id)?.assumed;
+          return { ...d, capacityScenarios: upsert(d.capacityScenarios ?? [], now ? { ...input, assumed: now } : input) };
+        }),
+      setAssumed: (id, picks) =>
+        editDataset((d) => {
+          const cur = d.capacityScenarios?.find((x) => x.id === id);
+          if (!cur || cur.assumed === picks) return d;
+          const { assumed: _old, ...rest } = cur;
+          return { ...d, capacityScenarios: upsert(d.capacityScenarios!, picks ? { ...rest, assumed: picks } : rest) };
+        }),
       deleteScenario: (id) =>
         editDataset((d) => {
           const rest = (d.capacityScenarios ?? []).filter((x) => x.id !== id);

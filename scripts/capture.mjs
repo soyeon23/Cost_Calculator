@@ -190,6 +190,23 @@ try {
         await shot('review-create');
         await click('취소');
       }
+      // 검토안을 가정으로 포함 (D80): 스위치 → 확인 창 → 다른 검토안 → 참여율 현황 '가정 포함 보기'
+      await click('검토안 저장');
+      await sleep(300);
+      if (await ev(`(() => { const el = document.querySelector('[role=switch]:not(:disabled)'); el?.click(); return !!el; })()`)) {
+        await shot('assume-dialog');
+        await click('가정으로 포함');
+        await sleep(300);
+        await click('+ 새 검토안');
+        await fillReview();
+        await type('과제명', '2027 두 번째 가상 과제(검토)');
+        await shot('assume-review', true);
+        await click('참여율 현황');
+        await sleep(300);
+        await ev(`[...document.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith('가정 포함 보기'))?.querySelector('input').click()`);
+        await shot('assume-status-before');
+        if (await click('2027-04-01 기준으로 보기')) await shot('assume-status');
+      } else problems.push('가정으로 포함할 검토안이 없음');
     }
     await click('상세 결과');
     await click('월별 히트맵');

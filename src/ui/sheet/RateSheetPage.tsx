@@ -6,6 +6,7 @@ import { useMemo, useRef, useState, type ClipboardEvent, type MouseEvent, type R
 import { readDate } from '../../domain/dateInput';
 import type { Assignment, Dataset, Person } from '../../domain/types';
 import { startDateOf, ymOf } from '../../domain/yearMonth';
+import { assumedScenarios, withAssumptions } from '../../engine/assumptions';
 import { unifyFund } from '../../engine/fundKind';
 import { mainFundSource, pairRate, pairRateAt, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { computeRateStatus, summarizeRates, type RateStatus, type RateSummary } from '../../engine/rateStatus';
@@ -14,7 +15,7 @@ import { refitAuto, setPairAttrs, type Attrs } from '../../engine/yearRates';
 import { useApp, useSettlement } from '../../store';
 import { createQuickPerson } from '../calculator/model';
 import { fullRange } from '../calculator/tags';
-import { headcount } from '../capacity/review';
+import { assumedText, headcount } from '../capacity/review';
 import { employmentOf, employmentReason, UNDECIDED_RATE_TAG, type StatusScope } from '../cards/employment';
 import { bpToPct, fmtRanges, monthRanges } from '../cards/model';
 import { StartGuide } from '../cards/StartGuide';
@@ -27,7 +28,7 @@ import { navStore, useNav } from '../nav';
 import { duplicateNames } from '../people/model';
 import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
-import { fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
 import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
@@ -54,13 +55,18 @@ export function RateSheetPage() {
   const view = useNav((s) => s.sheet);
   const { shown } = view;
   const setSheet = navStore.getState().setSheet;
-  const result = getReport(d);
 
   const date = basisDate(view.date);
   const project = d.projects.find((p) => p.id === view.projectId);
   const columns = useMemo(() => visibleColumns(d, { date, projectId: project?.id, shown, showEnded: view.showEnded }), [d, date, project?.id, shown, view.showEnded]);
   const ended = useMemo(() => d.projects.filter((p) => rateColumn(p, date).state === 'ended').length, [d.projects, date]);
-  const status = useMemo(() => computeRateStatus(d, date), [d, date]);
+  // '가정 포함 보기' (D80): 합계·잔여·3책5공·월 상한만 임시 과제를 더한 데이터로. 고치는 칸과 저장은 늘 실제 데이터
+  const assumed = useMemo(() => assumedScenarios(d), [d]);
+  const showAssumed = view.assumed === true && assumed.length > 0;
+  const whole = useMemo(() => (showAssumed ? withAssumptions(d) : d), [d, showAssumed]);
+  const extra = useMemo(() => (showAssumed ? assumedColumns(whole, date) : []), [whole, showAssumed, date]);
+  const status = useMemo(() => computeRateStatus(whole, date), [whole, date]);
+  const result = getReport(whole);
   const summary = useMemo(() => summarizeRates(status.values()), [status]);
   const month = ymOf(date);
   const scope: StatusScope = { start: month, end: month, label: month, thisMonth: true };
@@ -198,6 +204,12 @@ export function RateSheetPage() {
             끝난 과제 {ended}개 보기
           </label>
         )}
+        {assumed.length > 0 && (
+          <label className="flex items-center gap-1" title={assumedText(assumed)}>
+            <input type="checkbox" checked={showAssumed} onChange={(e) => setSheet({ assumed: e.target.checked })} />
+            가정 포함 보기 ({assumed.length}건)
+          </label>
+        )}
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <RevealAllButton />
           <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setPaste({})}>
@@ -213,6 +225,7 @@ export function RateSheetPage() {
       <p className="text-[13px] text-slate-600" data-testid="sheet-note">
         합계 = {date}에 진행 중인 과제의 참여율 합(외부 과제 포함) · 잔여 = 상한 − 합계 · 추가 가능 인건비 = 연봉 × 잔여, 12개월 기준
       </p>
+      {showAssumed && <AssumedNote text={assumedText(assumed)} columns={extra} date={date} />}
 
       <div className="max-h-[calc(100vh-13rem)] min-h-60 overflow-auto rounded-2xl border border-sage-200 bg-white" data-testid="sheet-scroll">
         <table className="w-full border-separate border-spacing-0 text-sm" data-testid="rate-sheet">
@@ -220,6 +233,9 @@ export function RateSheetPage() {
             <tr>
               {columns.map((c) => (
                 <HeadCell key={c.key} col={c} code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined} />
+              ))}
+              {extra.map((c) => (
+                <HeadCell key={c.key} col={c} assumed />
               ))}
               {['합계', '잔여'].map((t) => (
                 <th key={t} scope="col" className={cx(TH, 'text-right')}>
@@ -272,6 +288,9 @@ export function RateSheetPage() {
                       )}
                     </td>
                   ))}
+                  {extra.map((c) => (
+                    <AssumedCell key={c.key} assignments={whole.assignments.filter((a) => a.personId === p.id && a.projectId === c.projectId)} col={c} person={p} detail={settlement} />
+                  ))}
                   <StatusCells s={s} person={p} />
                   <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
                     <span className="inline-flex items-center gap-1">
@@ -298,12 +317,12 @@ export function RateSheetPage() {
                   onPaste={(ev) => pasteAt(ev, d.persons.length, 0)}
                 />
               </td>
-              <td colSpan={columns.length + 4} className={cx(TD, 'text-[13px] text-slate-500')}>
+              <td colSpan={columns.length + extra.length + 4} className={cx(TD, 'text-[13px] text-slate-500')}>
                 이름을 넣고 Enter · 엑셀에서 복사한 여러 행은 여기에 Ctrl+V
               </td>
             </tr>
           </tbody>
-          {d.persons.length > 0 && <SummaryRow summary={summary} columns={columns} />}
+          {d.persons.length > 0 && <SummaryRow summary={summary} columns={[...columns, ...extra]} />}
         </table>
       </div>
       <ul className="list-disc pl-5 text-[13px] text-slate-500">
@@ -371,6 +390,43 @@ function PairCell(props: {
         onPaste={props.onPaste}
       />
     </span>
+  );
+}
+
+/** 가정으로 포함한 검토안의 칸: 보기만 (D80) */
+function AssumedCell({ assignments, col, person: p, detail }: { assignments: Assignment[]; col: RateColumn; person: Person; detail: boolean }) {
+  const a = assignments[0];
+  return (
+    <td className={cx(TD, 'border-l border-dashed border-l-brand-600 bg-sage-50 text-right text-slate-700 tabular-nums', col.state !== 'active' && 'opacity-55')} data-testid={`assumed-${col.projectId.replace(/^assumed:/, '')}-${p.id}`}>
+      {a ? (
+        <span className="inline-flex items-center justify-end gap-1">
+          <CellMarks assignments={assignments} detail={detail} />
+          {rateLabel(a.rate)}
+        </span>
+      ) : (
+        <span className="text-slate-400">·</span>
+      )}
+    </td>
+  );
+}
+
+/** 포함한 가정과, 기준 시점에 진행 중이 아니라 합계에 안 들어간 가정 안내 */
+function AssumedNote({ text, columns, date }: { text: string; columns: RateColumn[]; date: string }) {
+  const starts = columns.filter((c) => c.state === 'before' && c.span).map((c) => startDateOf(c.span!.start));
+  const first = [...starts].sort()[0];
+  return (
+    <p data-testid="sheet-assumed" className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-[13px] text-brand-900">
+      <span className="font-semibold">가정 포함:</span> {text} · 실제 배정은 그대로
+      {first && (
+        <span className="text-orange-800">
+          {' '}
+          · 기준 시점({date})에 시작 전인 가정 {starts.length}건은 합계에 없음{' '}
+          <button type="button" className={btn.link} onClick={() => navStore.getState().setSheet({ date: first })}>
+            {first} 기준으로 보기
+          </button>
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -471,7 +527,7 @@ function SummaryRow({ summary: s, columns }: { summary: RateSummary; columns: Sh
 const STATE_TEXT = { active: '', before: '시작 전', ended: '종료', none: '사업기간 없음' } as const;
 
 /** 과제 열 제목: 과제명 최대 두 줄, 그 아래 사업기간. 전체 이름은 마우스·포커스로 (D64) */
-function HeadCell({ col, code }: { col: SheetCol; code?: string }) {
+function HeadCell({ col, code, assumed }: { col: SheetCol; code?: string; assumed?: boolean }) {
   if (col.kind !== 'rate')
     return (
       <th scope="col" className={cx(TH, 'whitespace-nowrap', col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'fund' && 'min-w-24',col.kind === 'name' && cx(FIRST, 'z-20'))}>
@@ -479,9 +535,9 @@ function HeadCell({ col, code }: { col: SheetCol; code?: string }) {
       </th>
     );
   const state = STATE_TEXT[col.state];
-  const hint = [col.label, ...(code ? [`과제번호 ${code}`] : []), ...(col.span ? [`사업기간 ${fullRange(col.span)}`] : ["사업기간을 넣어야 참여율을 넣을 수 있음"]), ...(state && col.span ? [`기준 시점에 ${state} · 합계에 넣지 않음`] : [])].join('\n');
+  const hint = [col.label, ...(assumed ? ["신규 과제 검토에서 '가정으로 포함'한 검토안 · 읽기 전용"] : []), ...(code ? [`과제번호 ${code}`] : []), ...(col.span ? [`사업기간 ${fullRange(col.span)}`] : ["사업기간을 넣어야 참여율을 넣을 수 있음"]), ...(state && col.span ? [`기준 시점에 ${state} · 합계에 넣지 않음`] : [])].join('\n');
   return (
-    <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom')}>
+    <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom', assumed && 'border-l border-dashed border-l-brand-600')}>
       <HintText hint={hint} className="ml-auto block max-w-38 text-right">
         <span className="line-clamp-2 font-semibold wrap-anywhere break-keep text-slate-800">{col.label}</span>
         {col.span && <span className="block text-xs whitespace-nowrap">{fullRange(col.span)}</span>}

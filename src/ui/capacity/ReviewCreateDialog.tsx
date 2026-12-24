@@ -1,6 +1,7 @@
 /**
  * [이 구성으로 과제 만들기] 확인 창 (개편 4차 G3, D68): 배정 제안을 채워 보여 주고, 사람·역할·참여율을 고친 뒤 [과제 만들기]를 눌러야 저장된다.
  * 만든 뒤에는 일반 과제와 같다: 사람마다 총 사업기간 참여율 배정 한 줄.
+ * '가정으로 포함'을 켤 때도 같은 창을 쓴다(mode = 'assume', D80): 정한 값을 검토안에 고정할 뿐 실제 과제는 만들지 않는다.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { CapacityScenario, Dataset, Role } from '../../domain/types';
@@ -21,17 +22,21 @@ interface Row {
   fund: FundKind;
 }
 
-export function ReviewCreateDialog(props: { dataset: Dataset; scenario: CapacityScenario; result: ReviewResult; onClose: () => void; onCreated: (message: string) => void }) {
+export function ReviewCreateDialog(props: { dataset: Dataset; scenario: CapacityScenario; result: ReviewResult; mode?: 'create' | 'assume'; onClose: () => void; onCreated: (message: string) => void }) {
   const { scenario, result, onClose } = props;
+  const assume = props.mode === 'assume';
+  // 가정으로 포함한 검토안으로 과제를 만들면 고정해 둔 값부터 (지금 저장된 값. 열어 둔 입력은 옛 값일 수 있음)
+  const fixed = assume ? undefined : props.dataset.capacityScenarios?.find((s) => s.id === scenario.id)?.assumed;
+  const initial = fixed ?? result.proposal;
   const need = scenario.staffing?.kind === 'roles' ? scenario.staffing : undefined;
   const people = sortReview(result.persons).filter((p) => !p.reason);
   const minRate = (role: Role) => String((role === 'PI' ? need?.pi : need?.member)?.minRate || '');
   const [rows, setRows] = useState<Record<string, Row>>(() =>
     Object.fromEntries(
       people.map((p) => {
-        const x = result.proposal?.find((y) => y.personId === p.personId);
+        const x = initial?.find((y) => y.personId === p.personId);
         const role: Role = x?.role ?? (p.canMember ? 'member' : 'PI');
-        return [p.personId, { on: x !== undefined, role, rate: x ? String(x.rate) : minRate(role), fund: p.fund }];
+        return [p.personId, { on: x !== undefined, role, rate: x ? String(x.rate) : minRate(role), fund: p.canCash ? (x?.fund ?? p.fund) : p.fund }];
       }),
     ),
   );
@@ -55,25 +60,36 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
     if (x.role === 'PI' && p.limit?.pi !== undefined) warnings.push(`${p.name}: 연구책임자로 정하면 책임 과제 ${p.limit.pi + 1}개`);
   }
   const chosen = Object.values(rows).filter((x) => x.on).length;
+  if (assume && chosen === 0) errors.push('가정에 넣을 사람을 고르세요');
+  const lost = fixed?.filter((x) => !people.some((p) => p.personId === x.personId)) ?? [];
+  if (lost.length > 0) warnings.push(`가정에 넣었던 ${lost.map((x) => props.dataset.persons.find((p) => p.id === x.personId)?.name ?? '지운 사람').join(', ')}: 지금은 넣을 수 없어 뺌`);
+  const title = assume ? '가정으로 포함' : '과제 만들기';
 
   const create = () => {
     const st = appStore.getState();
+    if (assume) {
+      st.setAssumed(scenario.id, picks);
+      props.onCreated(`가정으로 포함함: ${scenario.name} · ${picks.length}명 · 실제 과제·배정은 그대로`);
+      return;
+    }
     const projectId = newId('project');
     const { project, assignments } = reviewToProject(st.dataset, scenario, picks, { projectId, newId: () => newId('assignment') });
     st.upsertProject(project);
     st.setAssignments((d) => [...d.assignments, ...assignments]);
+    st.setAssumed(scenario.id, undefined); // 실제 과제가 됐으므로 가정에서는 뺌
     props.onCreated(`과제를 만들었습니다: ${project.name} · 배정 ${assignments.length}건`);
     navStore.getState().openPanel({ kind: 'project', id: projectId });
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/20 py-12" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label="과제 만들기" className="w-[52rem] max-w-[95vw] space-y-3 rounded-2xl bg-white p-5 text-sm shadow-xl" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="w-[52rem] max-w-[95vw] space-y-3 rounded-2xl bg-white p-5 text-sm shadow-xl" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
         <div>
           <h2 className="text-lg font-bold">{scenario.name.trim() || '(과제명 없음)'}</h2>
           <p className="text-[13px] text-slate-600">
             {scenario.start}~{scenario.end} · {scenario.countsTowardLimit ? '3책5공 산입' : '3책5공 미산입'} · 누르기 전에는 저장하지 않음
           </p>
+          {assume && <p className="mt-1 text-[13px] text-slate-600">선정됐다고 가정하고 다른 검토안과 참여율 현황의 '가정 포함 보기'에 더함 · 아래 값으로 고정 · 실제 과제는 만들지 않음</p>}
         </div>
         {!result.proposal && <p className="text-[13px] text-orange-700">{result.verdict ? '필요 인력을 다 채울 수 없어 제안이 없음 · 배정할 사람을 직접 고르세요' : '배정할 사람을 고르세요'}</p>}
         <div className="max-h-[50vh] overflow-auto rounded-lg border border-sage-200">
@@ -152,13 +168,13 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
         )}
         <div className="flex items-center gap-2">
           <span className="text-[13px] text-slate-600">
-            {chosen === 0 ? '배정 없이 과제만 만듦' : `배정 ${chosen}명 · 총 사업기간 참여율로 저장`} · 과제번호 등은 만든 뒤 과제 정보에서 입력
+            {assume ? `${chosen}명 · 값을 바꾸려면 끄고 다시 켜기` : `${chosen === 0 ? '배정 없이 과제만 만듦' : `배정 ${chosen}명 · 총 사업기간 참여율로 저장`} · 과제번호 등은 만든 뒤 과제 정보에서 입력`}
           </span>
           <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} onClick={onClose}>
             취소
           </button>
           <button type="button" className={cx(btn.base, btn.primary)} disabled={errors.length > 0} onClick={create}>
-            과제 만들기
+            {title}
           </button>
         </div>
       </div>

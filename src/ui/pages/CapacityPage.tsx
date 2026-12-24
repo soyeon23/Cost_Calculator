@@ -432,6 +432,7 @@ function CreateProject({ draft, result }: { draft: CapacityScenario; result: Cap
     const st = appStore.getState();
     st.upsertProject(project);
     for (const a of assignments) st.upsertAssignment(a);
+    st.setAssumed(draft.id, undefined); // 실제 과제가 됐으므로 가정에서는 뺌 (D80)
     setDone(`과제를 만들었습니다: ${project.name} · 배정 ${assignments.length}건`);
     setOpen(false);
     navStore.getState().openPanel({ kind: 'project', id: projectId });

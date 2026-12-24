@@ -102,6 +102,29 @@ describe('참여율 현황 시트', () => {
   });
 });
 
+describe('가정으로 포함한 검토안 (D80)', () => {
+  const d = (): Dataset => ({
+    ...appendixData(),
+    capacityScenarios: [{ ...SCENARIO, id: 'a', name: '신규A', assumed: [{ personId: 'E', role: 'PI', rate: 30, fund: 'inKind' }, { personId: 'C', role: 'member', rate: 20, fund: 'inKind' }] }, { ...SCENARIO, id: 'b', name: '신규B' }],
+  });
+  it("현황 시트는 '가정 포함 보기'를 따르고, 검토 시트는 자신을 뺀 가정을 적음", () => {
+    const off = read(d(), { date: '2027-01-01' }).rows('참여율 현황');
+    expect(off.flat().join()).not.toContain('가정');
+    const t = read(d(), { date: '2027-01-01', assumed: true }).rows('참여율 현황');
+    const at = (h: string) => t[4]!.indexOf(h);
+    const e = t.find((r) => r[0] === '가상E')!;
+    expect(t[2]![0]).toBe('가정 포함: 신규A(2027-01~12) · 실제 배정이 아님');
+    expect([e[at('(가정) 신규A')], e[at('(가정) 신규A') + 1], e[at('합계(%)')], e[at('잔여(%)')]]).toEqual(['현물', 30, 30, 70]);
+    const book = read(d());
+    const value = (sheet: string, k: string) => book.rows(sheet).find((r) => r[0] === k)?.[1];
+    expect(value('신규 과제 검토_신규B', '가정 포함')).toBe('신규A(2027-01~12)');
+    expect(book.rows('신규 과제 검토_신규B').find((r) => r[0] === '가상E')![2]).toBe(70);
+    expect(value('신규 과제 검토_신규A', '가정 포함')).toBeUndefined();
+    expect(value('신규 과제 검토_신규A', '가정으로 포함한 값')).toBe('가상E 책임 30% 현물, 가상C 20% 현물');
+    expect(book.rows('신규 과제 검토_신규A').find((r) => r[0] === '가상E')![2]).toBe(100);
+  });
+});
+
 describe('신규 과제 검토 시트', () => {
   it('입력 조건 · 요약 · 판정 · 사람별 표가 부록 검토 1과 같음', () => {
     const { rows, wb } = read(data());

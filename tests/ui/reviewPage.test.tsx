@@ -150,6 +150,80 @@ describe('검토 결과', () => {
     expect(field().value).toContain('연구소장');
   });
 
+  it('가정으로 포함: 확인 창에서 고친 값으로 고정, 다른 검토안에 반영, 저장해도 유지, 과제를 만들면 해제 (D80)', () => {
+    const before = appendixData();
+    render(<ReviewPage />);
+    fill();
+    click('검토안 저장');
+    const toggle = (name: string) => screen.getByRole('switch', { name: `${name} 가정으로 포함` }) as HTMLInputElement;
+    const A = '2027 신규 과제(검토)';
+    expect(toggle(A).disabled).toBe(true); // 필요 인력이 없어 제안 없음
+    expect(screen.getByText(/포함할 수 없음 · 배정 제안 없음/)).toBeTruthy();
+    type('연구책임자 인원', '1');
+    type('연구책임자 최소 참여율', '30');
+    type('참여연구원 인원', '9');
+    type('참여연구원 최소 참여율', '20');
+    click('변경 저장');
+    expect(screen.getByText(/포함할 수 없음 · 부족: 참여연구원 4명/)).toBeTruthy();
+    type('참여연구원 인원', '1');
+    click('변경 저장');
+
+    // 켜면 확인 창, 취소하면 그대로
+    fireEvent.click(toggle(A));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '가정으로 포함' })).getByRole('button', { name: '취소' }));
+    expect(current().capacityScenarios![0]!.assumed).toBeUndefined();
+    fireEvent.click(toggle(A));
+    const dlg = within(screen.getByRole('dialog', { name: '가정으로 포함' }));
+    fireEvent.change(dlg.getByLabelText('가상E 참여율'), { target: { value: '35' } });
+    fireEvent.click(dlg.getByRole('button', { name: '가정으로 포함' }));
+    const picks = [{ personId: 'E', role: 'PI', rate: 35, fund: 'inKind' }, { personId: 'C', role: 'member', rate: 20, fund: 'inKind' }];
+    expect(current().capacityScenarios![0]!.assumed).toEqual(picks);
+    expect(toggle(A).checked).toBe(true);
+    expect(screen.getByText('가상E 책임 35% 현물, 가상C 20% 현물')).toBeTruthy();
+    expect([current().projects, current().assignments]).toEqual([before.projects, before.assignments]);
+
+    // 자기 자신에는 반영하지 않고, 열어 둔 입력을 다시 저장해도 켜진 상태 유지
+    expect(screen.queryByTestId('review-assumed')).toBeNull();
+    expect(text('review-E')).toContain('100%');
+    click('변경 저장');
+    expect(current().capacityScenarios![0]!.assumed).toEqual(picks);
+
+    // 새 검토안에는 반영
+    click('+ 새 검토안');
+    type('과제명', '신규B');
+    type('사업기간 시작', '2027-01-01');
+    type('사업기간 종료', '2027-12-31');
+    expect(text('review-assumed')).toContain('가정 포함: 2027 신규 과제(검토)(2027-01~12)');
+    expect(text('review-E')).toContain('65%');
+    expect(text('review-E')).toContain('동시수행 1/5 · 책임 1/3');
+
+    // 데이터가 바뀌어 맞지 않으면 끄지 않고 알림
+    act(() => appStore.getState().upsertPerson({ ...current().persons.find((p) => p.id === 'E')!, resignDate: '2026-12-31' }));
+    expect(screen.getByText('다시 확인 필요 · 가상E 기간에 재직하지 않거나 휴직')).toBeTruthy();
+    expect(toggle(A).checked).toBe(true);
+    act(() => appStore.getState().upsertPerson(before.persons.find((p) => p.id === 'E')!));
+
+    // 과제를 만들면 고정한 값으로 시작하고, 만든 뒤 가정에서 빠짐
+    click(`${A} 열기`);
+    click('이 구성으로 과제 만들기');
+    const make = within(screen.getByRole('dialog', { name: '과제 만들기' }));
+    expect((make.getByLabelText('가상E 참여율') as HTMLInputElement).value).toBe('35');
+    fireEvent.click(make.getByRole('button', { name: '과제 만들기' }));
+    expect(current().assignments.slice(before.assignments.length).map((a) => [a.personId, a.role, a.rate])).toEqual([['E', 'PI', 35], ['C', 'member', 20]]);
+    expect(current().capacityScenarios![0]!.assumed).toBeUndefined();
+  });
+
+  it('가정으로 포함 끄기: 바로 빠짐', () => {
+    act(() => appStore.getState().replaceDataset({ ...appendixData(), capacityScenarios: [{ id: 's', name: '신규A', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-23T09:00', assumed: [{ personId: 'E', role: 'member', rate: 30 }] }] }));
+    render(<ReviewPage />);
+    fill();
+    expect(text('review-E')).toContain('70%');
+    fireEvent.click(screen.getByRole('switch', { name: '신규A 가정으로 포함' }));
+    expect(current().capacityScenarios![0]).not.toHaveProperty('assumed');
+    expect(text('review-E')).toContain('100%');
+    expect(screen.queryByTestId('review-assumed')).toBeNull();
+  });
+
   it('급여 정산을 켰을 때만 월별 금액·필요 인상률로 바꿔 볼 수 있음', () => {
     render(<ReviewPage />);
     expect(screen.queryByRole('tab')).toBeNull();

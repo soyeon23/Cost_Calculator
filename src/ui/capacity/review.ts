@@ -1,5 +1,6 @@
 /** '신규 과제 검토' 화면용 순수 함수 (개편 4차 G3, D68). 계산은 engine/projectReview.ts가 하고, 여기서는 입력 읽기와 문구만. 엑셀 시트도 같은 문구를 쓴다 */
-import type { CapacityScenario, CompanySettings, ReviewStaffing } from '../../domain/types';
+import type { CapacityScenario, CompanySettings, ReviewPick, ReviewStaffing } from '../../domain/types';
+import type { AssumptionProblem } from '../../engine/assumptions';
 import type { ReviewPerson, ReviewResult } from '../../engine/projectReview';
 import { fmtBp } from './model';
 
@@ -109,6 +110,25 @@ export function verdictText(v: NonNullable<ReviewResult['verdict']>): string {
   const parts = [v.short.pi > 0 ? `연구책임자 ${v.short.pi}명` : '', v.short.member > 0 ? `참여연구원 ${v.short.member}명` : '', v.short.rateBp > 0 ? `참여율 ${fmtBp(v.short.rateBp)} (${headcount(v.short.rateBp)})` : ''];
   return `부족: ${parts.filter(Boolean).join(' · ')}`;
 }
+
+/** 가정의 기간: '2027-01~12' · '2027-04~2028-12' (월까지만) */
+export function periodText(s: Pick<CapacityScenario, 'start' | 'end'>): string {
+  const [a, b] = [s.start.slice(0, 7), s.end.slice(0, 7)];
+  return a === b ? a : `${a}~${a.slice(0, 4) === b.slice(0, 4) ? b.slice(5) : b}`;
+}
+/** '신규A(2027-01~12), 신규B(2027-04~2028-12)' */
+export const assumedText = (list: readonly Pick<CapacityScenario, 'name' | 'start' | 'end'>[]) => list.map((s) => `${s.name}(${periodText(s)})`).join(', ');
+/** 고정한 배정: '가상E 책임 30% · 현물, …' */
+export const picksText = (picks: readonly ReviewPick[], nameOf: (id: string) => string) =>
+  picks.map((x) => `${nameOf(x.personId)} ${x.role === 'PI' ? '책임 ' : ''}${x.rate}%${x.fund ? ` ${KIND_LABEL[x.fund]}` : ''}`).join(', ');
+
+/** 가정으로 포함할 수 없는 이유. 제안이 있으면(필요 인력 충족) 없음 */
+export const assumeBlock = (r: Pick<ReviewResult, 'verdict' | 'proposal'>): string | undefined =>
+  r.proposal && r.proposal.length > 0 ? undefined : r.verdict && !r.verdict.ok ? verdictText(r.verdict) : '배정 제안 없음 · 필요 인력을 넣고 저장하세요';
+
+const PROBLEM: Record<AssumptionProblem['kind'], string> = { missing: '지운 사람', absent: '기간에 재직하지 않거나 휴직', limit: '3책5공 상한', over: '투입 가능 참여율을 넘음', fund: '현금 근거 없음' };
+export const problemText = (list: readonly AssumptionProblem[], nameOf: (id: string) => string | undefined) =>
+  list.map((x) => (x.kind === 'missing' ? PROBLEM.missing : `${nameOf(x.personId) ?? ''} ${PROBLEM[x.kind]}`)).join(', ');
 
 /** 보이는 순서: 가능한 사람(투입 가능 참여율이 큰 순) → 제외. 같으면 등록 순 */
 export const sortReview = (list: readonly ReviewPerson[]): ReviewPerson[] => [...list].sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || (a.reason ? 0 : b.usableBp - a.usableBp));
