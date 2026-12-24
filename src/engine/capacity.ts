@@ -204,7 +204,7 @@ export function capacityTargets(data: Pick<Dataset, 'persons'>, s: Pick<Capacity
 }
 
 /** 계상 제외 휴직 (출산전후휴가는 월 지급액이 있으면 계산, D36) */
-function excludedLeave(p: Person, month: YearMonth): boolean {
+export function excludedLeave(p: Person, month: YearMonth): boolean {
   const l = leaveAt(p, month);
   return l !== undefined && !(l.type === '출산전후휴가' && l.monthlyPay !== undefined);
 }
