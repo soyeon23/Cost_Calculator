@@ -249,6 +249,12 @@ export const companySchema: z.ZodType<CompanySettings> = z.object({
   name: z.string().optional(),
 });
 
+const staffingNeed = z.object({ count: z.number().int('인원 수는 정수여야 합니다').min(1, '인원 수는 1 이상이어야 합니다').max(1000, '인원 수는 1000 이하여야 합니다'), minRate: percent });
+const staffingSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('roles'), pi: staffingNeed.optional(), member: staffingNeed.optional() }),
+  z.object({ kind: z.literal('total'), rate: z.number({ error: '숫자여야 합니다' }).positive('총 필요 참여율은 0보다 커야 합니다').max(100_000, '총 필요 참여율이 너무 큽니다') }),
+]);
+
 /** 추가 과제 여력의 가상 과제 (D44). 사람 id는 참조 검사하지 않음 (계산할 때 없는 id는 무시) */
 export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
   .object({
@@ -287,6 +293,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
         personIds: z.array(id).optional(),
       })
       .optional(),
+    staffing: staffingSchema.optional(),
     savedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '저장 시각 형식이 올바르지 않습니다'),
   })
   .refine((x) => orderedDays(x.start, x.end), { message: '가상 과제 시작일이 종료일보다 늦습니다', path: ['end'] });

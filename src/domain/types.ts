@@ -256,6 +256,11 @@ export interface CompanySettings {
 /** 연봉 인상 가정 대상 (D44): 가상 과제 시작일 기준 재직자(기본) / 전체 / 고른 사람 */
 export type RaiseTarget = 'activeAtStart' | 'all' | 'selected';
 
+/** 신규 과제 검토의 필요 인력 (개편 4차 G3, D68): 역할별 인원 × 최소 참여율, 또는 총 필요 참여율(%, 300 = 3명분) */
+export type ReviewStaffing =
+  | { kind: 'roles'; pi?: { count: number; minRate: number }; member?: { count: number; minRate: number } }
+  | { kind: 'total'; rate: number };
+
 /**
  * 추가 과제 여력의 가상 과제 (fix-batch-2, D44). 입력만 저장하고 결과는 열 때마다 지금 데이터로 다시 계산한다.
  * 실제 과제(projects)와 따로 두어 계산기 목록·검증·과제별 표·3책5공 개수에 들어가지 않는다.
@@ -292,6 +297,8 @@ export interface CapacityScenario {
   newHire?: { monthlyPay: number; hireDate: string; count: number };
   /** 가정: 연봉 인상 (율 %, 대상) */
   raise?: { rate: number; target: RaiseTarget; personIds?: string[] };
+  /** 필요 인력 (신규 과제 검토, D68). 없으면 판정하지 않음 */
+  staffing?: ReviewStaffing;
   /** 저장 시각 YYYY-MM-DDTHH:mm */
   savedAt: string;
 }
