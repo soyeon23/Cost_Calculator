@@ -150,7 +150,7 @@
 ## 개발 정보
 
 - Vite + React + TypeScript, 브라우저 저장소(IndexedDB), 엑셀 처리(SheetJS)
-- 자동 테스트 1,493개 (가상 회사 비교 검증 포함)
+- 자동 테스트 1,496개 (가상 회사 비교 검증 포함)
 - 직접 실행(Node.js 24): `npm ci` → `npm run dev`. 테스트는 `npm run test`, 빌드는 `npm run build`
 - 외부 통신 차단(CSP)은 빌드 결과물에 적용되고, 개발 서버에서만 빠집니다. 확인하려면 빌드한 뒤 `npm run preview`로 여세요.
 - 설계 문서: [`CLAUDE.md`](CLAUDE.md)(전체 명세), [`docs/decisions.md`](docs/decisions.md)(설계 결정 기록)

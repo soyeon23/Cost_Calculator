@@ -289,6 +289,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
       .object({
         method: z.enum(['min', 'target', 'max'], { error: '배정 방식은 최소 참여율·목표 맞추기·여유 최대 중 하나' }),
         order: z.literal('salary').optional(),
+        noExtra: z.literal(true).optional(),
         raisePI: z.literal(true).optional(),
         piRate: percent.optional(),
       })

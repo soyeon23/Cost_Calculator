@@ -54,6 +54,8 @@ export interface PlanOptions {
   /** 고른 책임자와 시작 참여율. 정할 수 없으면 없음 */
   lead?: { id: string; bp: number };
   raiseLead: boolean;
+  /** 목표가 모자랄 때 필요 인원보다 더 넣지 않음 (필요 인력을 넣었을 때만 적용) */
+  noExtra?: boolean;
   limitLast: boolean;
   reserveBp: number;
   targets: PlanTarget[];
@@ -170,7 +172,7 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
     greedy(people);
 
     // 그래도 모자라면 조건에 맞는 사람을 더 넣음 (다른 연차에 이미 넣은 사람 먼저)
-    const more = pool.filter((p) => ok(p) && !people.includes(p)).sort((a, b) => Number(rates.has(b.id)) - Number(rates.has(a.id)));
+    const more = (o.noExtra && o.staffing ? [] : pool).filter((p) => ok(p) && !people.includes(p)).sort((a, b) => Number(rates.has(b.id)) - Number(rates.has(a.id)));
     for (const p of more) {
       if (settled(people)) break;
       if (people.some((x) => rateOf(rates, x, i) < seg(x, i).assignBp)) break; // 예비 여유에 닿아 멈춤

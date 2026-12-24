@@ -43,7 +43,8 @@ export function LeadPicker({ draft, edit, persons, minRate }: { draft: CapacityS
   );
 }
 
-export function PlanFields({ draft, edit, withLead }: { draft: CapacityScenario; edit: Edit; withLead: boolean }) {
+/** staffed = 필요 인력을 입력함 */
+export function PlanFields({ draft, edit, withLead, staffed }: { draft: CapacityScenario; edit: Edit; withLead: boolean; staffed: boolean }) {
   const plan: ReviewPlanInput = draft.plan ?? { method: 'min' };
   const setPlan = (x: Partial<ReviewPlanInput>) => edit((s) => ({ ...s, plan: clean({ ...(s.plan ?? { method: 'min' as const }), ...x }) }));
   const periods = scenarioProject(draft).periods;
@@ -128,7 +129,11 @@ export function PlanFields({ draft, edit, withLead }: { draft: CapacityScenario;
               ))}
             </select>
           </Field>
-          <p className="text-xs text-slate-500">필요 인력을 최소 참여율로 먼저 넣고, 지급구분이 맞는 사람을 올림 · 그래도 모자라면 사람을 더 넣음</p>
+          <label className={cx('flex items-center gap-1.5', !staffed && 'text-slate-400')} title={staffed ? undefined : '필요 인력을 넣었을 때만 고를 수 있음'}>
+            <input type="checkbox" checked={!plan.noExtra || !staffed} disabled={!staffed} onChange={(e) => setPlan({ noExtra: e.target.checked ? undefined : true })} />
+            인원 추가 허용
+          </label>
+          <p className="text-xs text-slate-500">필요 인력을 최소 참여율로 먼저 넣고, 지급구분이 맞는 사람을 올림 · {plan.noExtra && staffed ? '모자라도 입력한 인원만으로 채움' : '그래도 모자라면 사람을 더 넣음'}</p>
         </div>
       )}
       {withLead && plan.method !== 'min' && (

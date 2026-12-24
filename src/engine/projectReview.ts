@@ -254,9 +254,9 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const needMember = roles && minOf(roles.member);
   const open = limit.concurrent === undefined;
   const canPI = open && limit.pi === undefined && assignBp >= (needPI ?? 1);
-  // 최소 참여율 방식에서 연구책임자만 필요하면 참여연구원 자리가 없음. 목표 맞추기·여유 최대는 필요 인원보다 더 넣을 수 있음
+  // 최소 참여율 방식에서 연구책임자만 필요하면 참여연구원 자리가 없음. 목표 맞추기(인원 추가 허용)·여유 최대는 필요 인원보다 더 넣을 수 있음
   const onlyLead = !!roles?.pi && !roles.member;
-  const more = s.plan !== undefined && s.plan.method !== 'min';
+  const more = s.plan?.method === 'max' || (s.plan?.method === 'target' && !s.plan.noExtra);
   const canMember = open && (more || !onlyLead) && assignBp >= (needMember ?? 1);
   const lowest = Math.min(...[needPI, needMember].filter((x) => x !== undefined), (needPI === undefined && needMember === undefined) || (onlyLead && more) ? 1 : Infinity);
   const reason: ReviewReason | undefined = !mine
@@ -390,6 +390,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
     ...(s.staffing ? { staffing: s.staffing } : {}),
     ...(roles?.pi && !problem ? { lead: { id: s.piPersonId!, bp: leadBp } } : {}),
     raiseLead: s.plan?.raisePI === true,
+    noExtra: s.plan?.noExtra === true,
     limitLast: s.margin?.limitLast === true,
     reserveBp: Math.round((s.margin?.reserve ?? 0) * 100), // 100%를 넘을 수 있어 rateToBp를 쓰지 않음
     targets,

@@ -214,7 +214,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
 /** 배정 방식·목표 결과·배정 후 상태 (D81). 사람별 금액을 뺄 때는 한 사람의 금액이 드러나는 줄도 뺌 */
 function planRows(s: CapacityScenario, r: ReviewResult, nameOf: (id: string) => string, choice: SalaryChoice): CellValue[][] {
   const method = s.plan?.method ?? 'min';
-  const head: CellValue[][] = [['배정 방식', METHOD_LABEL[method] + (method === 'target' ? ` · ${ORDER_LABEL[s.plan?.order ?? 'room']}` : '') + (s.plan?.raisePI && method !== 'min' ? ' · 책임자도 올리기' : '')]];
+  const head: CellValue[][] = [['배정 방식', METHOD_LABEL[method] + (method === 'target' ? ` · ${ORDER_LABEL[s.plan?.order ?? 'room']}${s.plan?.noExtra && s.staffing ? ' · 인원 추가 안 함' : ''}` : '') + (s.plan?.raisePI && method !== 'min' ? ' · 책임자도 올리기' : '')]];
   if (s.margin) head.push(['여유 남기기', [`사람별 상한 ${s.margin.personCap ?? 100}%`, `회사 예비 여유 ${s.margin.reserve ?? 0}%`, ...(s.margin.limitLast ? ['동시수행 상한이 되는 사람은 후순위'] : [])].join(' · ')]);
   const plan = r.plan;
   if (!plan) return head;

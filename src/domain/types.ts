@@ -283,6 +283,8 @@ export interface ReviewPlanInput {
   method: 'min' | 'target' | 'max';
   /** 목표를 채우는 순서. 없으면 여유 큰 순, salary = 연봉 높은 순 */
   order?: 'salary';
+  /** 목표 맞추기에서 '인원 추가 허용'을 끔: 필요 인력으로 넣은 인원만으로 채움. 없으면 허용 */
+  noExtra?: true;
   /** 책임자도 올리기 (기본 꺼짐) */
   raisePI?: true;
   /** 책임자 참여율(%). 없으면 최소 참여율 */

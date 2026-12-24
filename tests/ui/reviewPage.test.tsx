@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSalaryRecord } from '../../src/engine/estimate';
+import { computeReport } from '../../src/engine/report';
 import { appStore } from '../../src/store';
 import { App } from '../../src/ui/App';
 import { headcount, readStaffing, staffingForm, staffingText } from '../../src/ui/capacity/review';
@@ -290,6 +291,54 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     const made = current().assignments.slice(before);
     expect(made.map((a) => a.fundSource)).toEqual(['cashSpecialist', 'cashSpecialist']);
     expect(48_000_000 * made.find((a) => a.personId === 'B')!.rate! + 36_000_000 * made.find((a) => a.personId === 'C')!.rate!).toBeGreaterThanOrEqual(3_000_000_000);
+  });
+
+  it('인원 추가 허용: 기본 켬(더 넣은 인원 표시), 끄면 인력 부족, 저장', () => {
+    render(<ReviewPage />);
+    fill();
+    const box = () => screen.getByLabelText('인원 추가 허용') as HTMLInputElement;
+    expect([box().checked, box().disabled]).toEqual([true, true]); // 필요 인력을 넣기 전
+    only('B', 'C');
+    type('사람별 상한', '100');
+    type('참여연구원 인원', '1');
+    type('참여연구원 최소 참여율', '10');
+    type('현금 목표 금액', '50000000');
+    expect([box().checked, box().disabled]).toEqual([true, false]);
+    expect(text('plan-sums')).toContain('필요 인원보다 참여연구원 1명 더 배정');
+    fireEvent.click(box());
+    expect(text('plan-targets')).toBe('현금 목표 대비 20,480,000원 부족 (목표 50,000,000원 · 배정 29,520,000원)인력 부족 20,480,000원');
+    expect(text('plan-sums')).not.toContain('더 배정');
+    click('검토안 저장');
+    expect(current().capacityScenarios![0]!.plan).toEqual({ method: 'target', noExtra: true });
+    fireEvent.click(box());
+    click('변경 저장');
+    expect(current().capacityScenarios![0]!.plan).toEqual({ method: 'target' });
+  });
+
+  it('연차별 목표에서 고른 지급구분은 모든 연차에 같음: 가상B 현금 → 1·2차 모두 현금, 섞인 재원 경고 없음 (D78)', () => {
+    render(<App />);
+    fill();
+    type('사업기간 종료', '2028-12-31');
+    only('B', 'C');
+    type('사람별 상한', '100');
+    type('참여연구원 인원', '2');
+    type('참여연구원 최소 참여율', '10');
+    check('연차별');
+    // 1차는 현금만, 2차는 현금·현물 목표. 가상B는 현금, 가상C는 현물
+    fireEvent.change(screen.getByLabelText('가상B 지급구분'), { target: { value: 'cash' } });
+    fireEvent.change(screen.getByLabelText('가상C 지급구분'), { target: { value: 'inKind' } });
+    type('1차 현금 목표', '10000000');
+    type('2차 현금 목표', '20000000');
+    type('2차 현물 목표', '15000000');
+    const before = current().assignments.length;
+    click('이 구성으로 과제 만들기');
+    fireEvent.click(within(screen.getByRole('dialog', { name: '과제 만들기' })).getByRole('button', { name: '과제 만들기' }));
+    const made = current().assignments.slice(before);
+    const of = (id: string) => made.filter((a) => a.personId === id).map((a) => [a.autoYear, a.fundSource]);
+    expect(of('B')).toEqual([[1, 'cashSpecialist'], [2, 'cashSpecialist']]);
+    expect(of('C')).toEqual([[1, 'inKind'], [2, 'inKind']]);
+    const projectId = made[0]!.projectId;
+    expect(computeReport(current()).issues.filter((i) => i.code === 'FUND_MIXED_IN_PROJECT' && i.projectId === projectId)).toEqual([]);
   });
 
   it('책임자는 직접 고름: 미지정이면 제안 없음, 고를 수 없는 사람은 흐리게와 이유, 체크한 사람이 맨 위', () => {

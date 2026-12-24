@@ -76,6 +76,19 @@ describe('목표 인건비 맞추기', () => {
     expect(r.plan).toMatchObject({ extra: 3, cash: 50_000_000, inKind: 70_000_000 });
     expect(r.plan!.targets.map((t) => [t.kind, t.got, t.short])).toEqual([['cash', 50_000_000, undefined], ['inKind', 70_000_000, undefined]]);
   });
+  it('인원 추가 허용: 켜면 1명 더 넣어 채우고, 끄면 입력한 1명만으로 채워 나머지는 인력 부족', () => {
+    const s = scenario({ targetCash: 50_000_000, staffing: { kind: 'roles', member: { count: 1, minRate: 10 } } });
+    const on = review(data(), s);
+    expect([on.proposal!.length, on.plan!.extra, on.target!.short]).toEqual([2, 1, undefined]);
+    const off = review(data(), { ...s, plan: { method: 'target', noExtra: true } });
+    expect(off.proposal).toEqual([{ personId: 'C', role: 'member', rate: 82 }]);
+    expect([off.plan!.extra, off.target]).toEqual([0, { kind: 'cash', target: 50_000_000, got: 29_520_000, short: { amount: 20_480_000, reserve: 0, cap: 0, people: 20_480_000 } }]);
+    // 책임자만 필요하면 참여연구원을 넣지 않음. 필요 인력을 넣지 않았으면 적용하지 않음
+    const lead = review(data(), { ...s, piPersonId: 'B', staffing: { kind: 'roles', pi: { count: 1, minRate: 10 } }, plan: { method: 'target', noExtra: true } });
+    expect([lead.proposal!.map((x) => x.personId), lead.target!.short!.people]).toEqual([['B'], 45_200_000]);
+    const { staffing: _s, ...free } = s;
+    expect(review(data(), { ...free, plan: { method: 'target', noExtra: true } }).target!.short).toBeUndefined();
+  });
   it('현금이 모자라면 현물 → 현금으로 바꿀 사람과 금액', () => {
     const d = data({ ...PAY, E: 60_000_000 });
     const r = review(d, scenario({ personIds: ['B', 'C', 'E'], funds: { E: 'inKind' }, targetCash: 70_000_000 }));
@@ -246,7 +259,7 @@ describe('여유 남기기', () => {
 });
 
 it('백업 왕복, 잘못된 값 거절', () => {
-  const full = scenario({ plan: { method: 'target', order: 'salary', raisePI: true, piRate: 35 }, margin: { personCap: 90, reserve: 300, limitLast: true }, maxRates: { B: 30 } });
+  const full = scenario({ plan: { method: 'target', order: 'salary', noExtra: true, raisePI: true, piRate: 35 }, margin: { personCap: 90, reserve: 300, limitLast: true }, maxRates: { B: 30 } });
   const d = { ...data(PAY, {}, (p) => (p.id === 'E' ? { ...p, piCapable: true } : p)), capacityScenarios: [full] };
   const r = parseBackupValue(JSON.parse(JSON.stringify(d)));
   expect(r.ok && [r.data.capacityScenarios, r.data.persons.find((p) => p.id === 'E')!.piCapable]).toEqual([[full], true]);

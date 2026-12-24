@@ -335,7 +335,7 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
         )}
       </fieldset>
 
-      <PlanFields draft={draft} edit={edit} withLead={lead} />
+      <PlanFields draft={draft} edit={edit} withLead={lead} staffed={staffing !== undefined} />
       <MarginFields draft={draft} edit={edit} />
 
       <Field label="공고일 (선택)" hint={dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "6개월 전 이후 입사자를 '현금 가능'으로 표시"}>
