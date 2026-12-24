@@ -7,7 +7,7 @@ import type { CapacityScenario, Dataset } from '../../domain/types';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors } from '../capacity/model';
-import { FUND_NOTE, fundText, headcount, judgeText, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { fundNote, fundText, headcount, judgeText, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ExportButton } from '../components/ExportDialog';
 import { HintText } from '../components/HintTag';
@@ -150,7 +150,7 @@ function Review() {
           <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} />
         )}
         <p role="note" className="text-[13px] text-slate-600">
-          {REVIEW_NOTICE} · {FUND_NOTE}
+          {REVIEW_NOTICE} · {fundNote(dataset.company)}
         </p>
       </section>
       {creating && result && (
@@ -331,6 +331,11 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
             {fmtWon(s.cash)}
           </Stat>
         </dl>
+        {r.persons.some((p) => p.specialist) && (
+          <p className="mt-2 text-[13px] text-orange-700" data-testid="review-specialist">
+            {SPECIALIST_CAUTION}
+          </p>
+        )}
         {(s.noSalary > 0 || s.undecided > 0) && (
           <p className="mt-2 text-[13px] text-slate-600" data-testid="review-notes">
             {[s.noSalary > 0 ? `연봉 미입력 ${s.noSalary}명은 인건비에서 빠짐` : '', s.undecided > 0 ? `참여율 미정 ${s.undecided}명은 미정을 0%로 보고 계산` : ''].filter(Boolean).join(' · ')}

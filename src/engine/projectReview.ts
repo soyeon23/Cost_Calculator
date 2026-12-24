@@ -8,7 +8,8 @@
  * - 늘어나는 시점 = 그날부터 끝까지는 더 많이 넣을 수 있는 날
  * - 3책5공 = 달마다 센 과제 수의 최댓값. 검증(CONCURRENT_OVER·PI_OVER)·기존 여력과 같은 함수로 세고 판정
  * - 편성 가능 인건비 = 달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할), 사람마다 프리셋 반올림 1회
- * - 재원: 기본 현물. 공고일 기준 신규채용 요건에 맞는 사람만 현금 가능 (engine/suggest.ts)
+ * - 재원: 회사가 전문연구사업자로 신고했으면 과제 기간에 재직하는 전원 현금 가능(제65조④제2호, 입사일·공고일이 없어도, D76).
+ *   아니면 기본 현물, 공고일 기준 신규채용 요건에 맞는 사람만 현금 가능 (engine/suggest.ts). 이 검토의 판정일 뿐 배정의 재원은 바꾸지 않는다
  * 제외 사유는 하나만, 이 순서: 입사 전·퇴사 후 → 휴직 → 3책5공 → 여유 부족
  */
 import type { Assignment, CapacityScenario, Dataset, Person, Project, ReviewStaffing, Role, YearMonth } from '../domain/types';
@@ -19,7 +20,7 @@ import { annualTotal, applyRounding, FINE_SCALE, leaveAt, rateToBp, salaryForMon
 import { setPairRate } from './pairRate';
 import { asStart } from './periods';
 import { dayAfter } from './split';
-import { suggestFundSource } from './suggest';
+import { FUND_SOURCE_BASIS, suggestFundSource } from './suggest';
 import { computePersonMonthRates, countLimitedProjects, strictestLimits } from './validate';
 import { autoSpan, type Span } from './yearRates';
 
@@ -45,6 +46,8 @@ export interface ReviewPerson {
   /** 과제 기간에 참여율 미정 배정이 있음 (0%로 보고 계산) */
   undecided: boolean;
   fund: 'cash' | 'inKind';
+  /** 현금 가능의 근거가 전문연구사업자 신고 */
+  specialist?: true;
   fundReason?: string;
   /** 편성 가능 인건비(원). 없으면 연봉 미입력 */
   amount?: number;
@@ -191,6 +194,8 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
               : 'low';
 
   const fund = suggestFundSource(p, project, d.company);
+  const specialist = d.company.specialistRegistered && mine !== null;
+  const reasons = [specialist ? `전문연구사업자 신고 · 고시 ${FUND_SOURCE_BASIS.cashSpecialist}` : '', fund.reason ? (specialist ? `신규채용 요건에도 맞음: ${fund.reason}` : fund.reason) : ''].filter(Boolean);
   const amount = reviewAmount(d, p, active, from, to, usableBp);
   const partial = mine && (startDateOf(mine.start) !== startDateOf(whole.start) || endDateOf(mine.end) !== endDateOf(whole.end));
   return {
@@ -206,8 +211,9 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     maxPI,
     ...(limit.concurrent !== undefined || limit.pi !== undefined ? { limit } : {}),
     undecided: rows.some((x) => x.rate === null),
-    fund: fund.source === 'cashNewHire' ? 'cash' : 'inKind',
-    ...(fund.reason ? { fundReason: fund.reason } : {}),
+    fund: specialist || fund.source === 'cashNewHire' ? 'cash' : 'inKind',
+    ...(specialist ? { specialist } : {}),
+    ...(reasons.length > 0 ? { fundReason: reasons.join('\n') } : {}),
     ...(amount !== undefined ? { amount } : {}),
     ...(reason ? { reason } : {}),
     canPI: !reason && canPI,

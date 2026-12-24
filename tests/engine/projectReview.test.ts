@@ -116,6 +116,23 @@ describe('재직·휴직·금액', () => {
     expect(r.persons.filter((p) => p.fund === 'cash').map((p) => p.personId)).toEqual(['B']);
     expect(r.summary).toMatchObject({ inKind: 0, cash: 28_800_000 });
   });
+  it('전문연구사업자 신고: 입사일·공고일이 없어도 재직자 전원 현금 가능. 끄면 현물 (D76)', () => {
+    const d = only('B', { ...B, hireDate: undefined });
+    const on = (x: Dataset): Dataset => ({ ...x, company: { ...x.company, specialistRegistered: true } });
+    expect(review(d).of('B')).toMatchObject({ fund: 'inKind' });
+    expect(review(d).of('B').specialist).toBeUndefined();
+    const r = review(on(d));
+    expect(r.of('B')).toMatchObject({ fund: 'cash', specialist: true, fundReason: '전문연구사업자 신고 · 고시 제65조④제2호' });
+    expect(r.persons.every((p) => p.fund === 'cash')).toBe(true);
+    expect(r.summary).toMatchObject({ inKind: 0, cash: 28_800_000 });
+    // 신규채용 요건에도 맞으면 근거에 둘 다, 과제 기간에 재직하지 않으면 판정하지 않음, 대기업이어도 신고 기준
+    const both = review(on(only('B', { ...B, hireDate: '2026-08-01' })), { announceDate: '2026-12-20' }).of('B').fundReason!;
+    expect(both).toContain('제65조④제2호');
+    expect(both).toContain('제65조④제1호');
+    expect(review(on(only('B', { ...B, resignDate: '2026-12-31' }))).of('B').fund).toBe('inKind');
+    // 이 검토의 판정일 뿐, 만든 과제의 배정 재원은 그대로 현물
+    expect(reviewToProject(on(d), scenario(), [{ personId: 'B', role: 'member', rate: 20 }], { projectId: 'new', newId }).assignments[0]!.fundSource).toBe('inKind');
+  });
   it('외부 과제 포함, 미정은 0%로 보고 표시, 가장 엄격한 프리셋', () => {
     const d = appendixData();
     const x = { ...d, externalParticipations: [external({ personId: 'E', start: '2027-06', end: '2027-06', rate: 40 })], assignments: d.assignments.map((a) => (a.id === 'B-x' ? { ...a, rate: null } : a)) };

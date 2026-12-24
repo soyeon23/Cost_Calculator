@@ -9,7 +9,7 @@ import { computeReview, type ReviewPerson } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { FUND_NOTE, fundText, headcount, judgeText, laterText, limitText, REVIEW_NOTICE, sortReview, staffingText, verdictText } from '../ui/capacity/review';
+import { fundNote, fundText, headcount, judgeText, laterText, limitText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, verdictText } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { fundKindText, ROLE_LABEL, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
@@ -183,8 +183,9 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
       judgeText(p, s) + (p.undecided ? ' · 미정 포함' : ''),
     ]);
   }
-  rows.push([], [REVIEW_NOTICE], [FUND_NOTE]);
-  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 12, 52] };
+  const specialist = r.persons.some((p) => p.specialist);
+  rows.push([], [REVIEW_NOTICE], [fundNote(d.company)], ...(specialist ? [[SPECIALIST_CAUTION]] : []));
+  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), specialist ? 26 : 12, 52] };
 }
 
 /** 급여 정산 시트가 들어가는지: 기능을 켰고, 사람별 금액을 빼지 않을 때 */

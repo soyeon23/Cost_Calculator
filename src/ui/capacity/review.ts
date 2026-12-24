@@ -1,10 +1,15 @@
 /** '신규 과제 검토' 화면용 순수 함수 (개편 4차 G3, D68). 계산은 engine/projectReview.ts가 하고, 여기서는 입력 읽기와 문구만. 엑셀 시트도 같은 문구를 쓴다 */
-import type { CapacityScenario, ReviewStaffing } from '../../domain/types';
+import type { CapacityScenario, CompanySettings, ReviewStaffing } from '../../domain/types';
 import type { ReviewPerson, ReviewResult } from '../../engine/projectReview';
 import { fmtBp } from './model';
 
 export const REVIEW_NOTICE = '투입 가능 참여율은 남은 참여율을 모두 쓴다고 가정한 상한 · 참여율은 실제 업무 비중으로 정하세요(고시 제65조②)';
-export const FUND_NOTE = '재원은 기본 현물 · 공고일을 넣으면 6개월 전 이후 입사자만 현금 가능(고시 제65조④)';
+export const fundNote = (c: Pick<CompanySettings, 'specialistRegistered'>) =>
+  c.specialistRegistered
+    ? '전문연구사업자로 신고한 회사라 사업기간에 재직하는 전원 현금 가능(고시 제65조④제2호)'
+    : '재원은 기본 현물 · 공고일을 넣으면 6개월 전 이후 입사자만 현금 가능(고시 제65조④)';
+/** 전문연구사업자로 현금 가능 판정을 했을 때, 현금 가능 합계와 함께 */
+export const SPECIALIST_CAUTION = '사업 공고에 따라 전문연구사업자 현금 계상 제한이나 기관부담금 현금·현물 비율 조건이 있을 수 있음 — 공고 확인';
 
 /** 필요 인력 입력칸의 글자 그대로 (쓰는 중인 값도 담음) */
 export interface StaffingForm {
@@ -68,7 +73,7 @@ export const headcount = (bp: number) => {
 
 export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}부터 ${fmtBp(x.bp)}`).join(', ');
 export const limitText = (p: ReviewPerson) => `동시수행 ${p.concurrent}/${p.maxConcurrent} · 책임 ${p.pi}/${p.maxPI}`;
-export const fundText = (p: Pick<ReviewPerson, 'fund'>) => (p.fund === 'cash' ? '현금 가능' : '현물');
+export const fundText = (p: Pick<ReviewPerson, 'fund' | 'specialist'>) => (p.specialist ? '현금 가능(전문연구사업자)' : p.fund === 'cash' ? '현금 가능' : '현물');
 
 const piOver = (p: ReviewPerson) => `책임 과제 ${p.limit!.pi! + 1}개가 됨`;
 

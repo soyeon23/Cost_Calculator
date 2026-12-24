@@ -100,6 +100,16 @@ describe('검토 결과', () => {
     expect(text('review-B')).not.toContain('28,800,000');
   });
 
+  it('전문연구사업자 신고를 켜면 전원 현금 가능(전문연구사업자)과 공고 확인 안내 (D76)', () => {
+    render(<ReviewPage />);
+    fill();
+    expect(screen.queryByTestId('review-specialist')).toBeNull();
+    act(() => appStore.getState().setCompany({ size: 'sme', specialistRegistered: true }));
+    expect([text('review-inKind'), text('review-cash')]).toEqual(['0원', '28,800,000원']);
+    expect(text('review-B')).toContain('현금 가능(전문연구사업자)');
+    expect(text('review-specialist')).toContain('기관부담금 현금·현물 비율 조건이 있을 수 있음 — 공고 확인');
+  });
+
   it('급여 정산을 켰을 때만 월별 금액·필요 인상률로 바꿔 볼 수 있음', () => {
     render(<ReviewPage />);
     expect(screen.queryByRole('tab')).toBeNull();
