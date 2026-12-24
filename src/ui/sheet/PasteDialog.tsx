@@ -21,12 +21,18 @@ export function PasteDialog(props: {
   const { dataset, cols, at, onClose } = props;
   const [text, setText] = useState(props.text);
   const [mode, setMode] = useState<RatioMode>('ratio');
+  const [overwrite, setOverwrite] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const settlement = useSettlement();
-  const plan = useMemo(
-    () => (text === undefined ? undefined : planPaste(dataset, { cells: parseClipboard(text), cols, at, mode, settlement, ym: thisMonth(), newId: () => newId('id') })),
-    [dataset, cols, text, at, mode, settlement],
-  );
+  const plans = useMemo(() => {
+    if (text === undefined) return undefined;
+    const make = (all: boolean) => planPaste(dataset, { cells: parseClipboard(text), cols, at, mode, overwrite: all, settlement, ym: thisMonth(), newId: () => newId('id') });
+    const base = make(false);
+    // 목록은 선택을 켜도 그대로 보여 준다 (무엇이 바뀌는지 알 수 있게)
+    return { held: base.held, plan: overwrite && base.held.length > 0 ? make(true) : base };
+  }, [dataset, cols, text, at, mode, overwrite, settlement]);
+  const plan = plans?.plan;
+  const held = plans?.held ?? [];
   useEffect(() => ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(), [text]);
   const checks = plan?.changes.filter((c) => c.check).length ?? 0;
   const empty = !plan || (plan.changes.length === 0 && plan.newPeople.length === 0);
@@ -60,7 +66,8 @@ export function PasteDialog(props: {
           <>
             <p data-testid="paste-summary" className="font-medium">
               바뀌는 칸 {plan.changes.length} · 새로 만들 사람 {plan.newPeople.length}명 · 못 읽은 값 {plan.problems.length}
-              {checks > 0 && <span className="text-orange-700"> · 확인 필요 {checks}</span>}
+              {plan.held.length > 0 && <span className="text-orange-700"> · 바꾸지 않는 칸 {plan.held.length}</span>}
+              {checks > 0 &&<span className="text-orange-700"> · 확인 필요 {checks}</span>}
               {plan.kept > 0 && <span className="font-normal text-slate-600"> · 빈칸 {plan.kept}개는 기존 값 유지</span>}
             </p>
             {plan.newPeople.length > 0 && <p className="text-[13px] text-slate-700">새 사람: {plan.newPeople.join(', ')}</p>}
@@ -106,9 +113,43 @@ export function PasteDialog(props: {
                 </table>
               </div>
             )}
+            {held.length > 0 && (
+              <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-[13px]">
+                <label className="flex items-center gap-1.5 font-medium">
+                  <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
+                  전체 기간 값으로 바꾸기
+                </label>
+                <p className="mb-2 text-slate-600">켜면 아래 {held.length}칸의 기간별 배정을 지우고, 붙여넣은 값 하나(과제 기간 중 재직 기간)로 바꿈</p>
+                <div className="max-h-48 overflow-auto rounded border border-orange-200 bg-white">
+                  <table className="w-full" data-testid="paste-held" aria-label="바꾸지 않는 칸">
+                    <caption className="px-3 py-1 text-left font-medium text-orange-800">{overwrite ? '전체 기간 값으로 바꾸는 칸' : '바꾸지 않는 칸'}</caption>
+                    <thead className="bg-sage-50 text-left text-slate-600">
+                      <tr>
+                        {['이름', '과제', '지금 값', '붙여넣을 값', '이유'].map((h) => (
+                          <th key={h} className="px-3 py-1 font-normal whitespace-nowrap">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {held.map((h, i) => (
+                        <tr key={i} className="border-t border-sage-100">
+                          <td className="px-3 py-1 whitespace-nowrap">{h.person}</td>
+                          <td className="px-3 py-1">{h.column}</td>
+                          <td className="px-3 py-1 tabular-nums">{h.now}</td>
+                          <td className="px-3 py-1 tabular-nums">{h.to}</td>
+                          <td className="px-3 py-1 text-slate-600">{h.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
             {plan.problems.length > 0 && (
               <div className="max-h-40 overflow-auto rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
-                <p className="font-medium">바꾸지 않는 값</p>
+                <p className="font-medium">넣을 수 없는 값</p>
                 <ul data-testid="paste-problems" className="list-disc pl-5">
                   {plan.problems.map((x, i) => (
                     <li key={i}>

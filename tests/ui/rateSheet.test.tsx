@@ -362,6 +362,20 @@ describe('붙여넣기', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it("일부 기간만 넣은 칸: '바꾸지 않는 칸' 목록, [전체 기간 값으로 바꾸기]를 켜야 바뀜", () => {
+    open(base({ assignments: [asg('x', 10, { end: '2025-12', autoSpan: undefined as never })] }));
+    fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));
+    fireEvent.paste(dialog().getByLabelText('엑셀에서 복사한 내용'), { clipboardData: { getData: () => '이름\t과제X\n가상A\t10%' } });
+    expect(dialog().getByTestId('paste-held').textContent).toContain('가상A과제X연차별 2025-04~2025-12 10%10%');
+    const apply = () => dialog().getByRole('button', { name: '반영' }) as HTMLButtonElement;
+    const box = dialog().getByLabelText('전체 기간 값으로 바꾸기') as HTMLInputElement;
+    expect([box.checked, apply().disabled]).toEqual([false, true]);
+    fireEvent.click(box);
+    expect(dialog().getByTestId('paste-held')).toBeTruthy(); // 켜도 목록은 그대로
+    fireEvent.click(apply());
+    expect(saved()).toEqual([['a', 'x', '2025-04', '2027-12', 10]]);
+  });
+
   it('[엑셀에서 붙여넣기]: 회사 시트(과제명 아래 지급구분 · 참여율) → 꺼 둔 직급·지급구분 열을 켬', () => {
     open(base({ persons: [] }));
     fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));

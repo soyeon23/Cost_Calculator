@@ -8,15 +8,18 @@
  * - 머리글이 없으면 선택한 칸부터. 첫 열이 이름이면 이름으로 사람을 찾고, 나머지 열을 선택한 칸(이름 칸이면 그다음 칸)부터 맞춘다.
  * 값
  * - 빈칸과 '-'는 기존 값 유지. 없는 이름은 새 사람. '합계' 줄은 넣지 않는다. 고칠 수 없는 칸은 바꾸지 않고 이유를 적는다.
- * - '연차별로 다르게' 넣은 칸은 덮어쓰지 않는다.
+ * - 배정이 과제 전체 기간(∩ 재직 기간)과 다른 칸('연차별로 다르게' 넣었거나 일부 기간만 참여)은 덮어쓰지 않고 '바꾸지 않는 칸'으로 알린다.
+ *   사용자가 고르면(overwrite) 그 칸의 배정을 지우고 전체 기간 값 하나로 바꾼다. 지급구분은 기간과 관계없으므로 그대로 반영한다 (D72).
  * - 지급구분 '현금'은 신규채용 요건에 맞으면 현금-신규채용, 아니면 현금-중앙행정기관 인정으로 저장한다. 세부 재원 확인은 급여 정산 기능을 켰을 때만 알린다.
  * - 참여율 숫자가 모두 0~1이면 엑셀 % 서식(0.51 = 51%)일 수 있어 '비율로 읽기'를 기본으로, 사용자가 '그대로 읽기'로 바꿀 수 있다.
  *   1보다 큰 숫자가 하나라도 있으면 모두 그대로 읽고 1 이하 값은 '확인 필요'. '51%'처럼 %가 붙은 값은 늘 그대로.
  */
 import type { Dataset, FundSource, Person, Project } from '../../domain/types';
-import { pairRate, setPairRate } from '../../engine/pairRate';
+import { pairRate, setPairRate, type PairRate } from '../../engine/pairRate';
+import { samePeriod } from '../../engine/periods';
 import { cashSourceFor } from '../../engine/suggest';
-import { refitAuto, setPairAttrs } from '../../engine/yearRates';
+import { autoSpan, refitAuto, setPairAttrs } from '../../engine/yearRates';
+import { fullRange } from '../calculator/tags';
 import { annualLock, COLUMN_LABEL, COLUMNS, emptyRow, isBlank, readWon, rowErrors, tidy, toPersons, toRow, type Column, type PeopleRow } from '../people/model';
 import { fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, RATE_HINT, rateLabel, type OptionalColumn, type SheetCol } from './model';
 
@@ -40,8 +43,18 @@ export interface PasteProblem {
   reason: string;
   secret?: boolean;
 }
+/** 전체 기간 배정이 아니라 바꾸지 않은 참여율 칸 */
+export interface PasteHeld {
+  person: string;
+  column: string;
+  /** 지금 값: '연차별 2025-09~2025-12 10%' */
+  now: string;
+  to: string;
+  reason: string;
+}
 export interface PastePlan {
   changes: PasteChange[];
+  held: PasteHeld[];
   newPeople: string[];
   problems: PasteProblem[];
   /** 빈칸이라 그대로 둔 칸 수 */
@@ -165,7 +178,13 @@ function readHead(d: Dataset, cells: string[][]): Head {
   return { targets, lines: double ? 2 : 1, unknown };
 }
 
-const looksLikeName = (t: string) => t !== '' && !UNDECIDED.test(t) && !readNumber(t.replace(/,/g, '')) && !/^\d[\d.\-/ ]*$/.test(t) && readWon(t) === null;
+/** 배정마다 기간과 참여율: '연차별 2025-09~2025-12 10%, 2026-01~2026-12 20%' (세 구간까지) */
+function spansText(p: PairRate): string {
+  const list = p.assignments.map((a) => `${fullRange(a)} ${rateLabel(a.rate)}`);
+  return `연차별 ${list.slice(0, 3).join(', ')}${list.length > 3 ? ` 외 ${list.length - 3}구간` : ''}`;
+}
+
+const looksLikeName =(t: string) => t !== '' && !UNDECIDED.test(t) && !readNumber(t.replace(/,/g, '')) && !/^\d[\d.\-/ ]*$/.test(t) && readWon(t) === null;
 
 export interface PasteInput {
   cells: string[][];
@@ -174,6 +193,8 @@ export interface PasteInput {
   at?: { row: number; col: number };
   /** 비율로 볼 수 있을 때의 선택 (기본 비율) */
   mode?: RatioMode;
+  /** '바꾸지 않는 칸'도 전체 기간 값 하나로 바꿈 */
+  overwrite?: boolean;
   /** 급여 정산 기능을 켰는지: '현금'의 세부 재원 확인을 알림 */
   settlement?: boolean;
   ym: string;
@@ -211,7 +232,8 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const changes: PasteChange[] = [];
   const created: { id: string; row: PeopleRow }[] = [];
   const updated = new Map<string, Person>();
-  const edits: { personId: string; projectId: string; rate?: number | null; fund?: 'cash' | 'inKind' }[] = [];
+  const held: PasteHeld[] = [];
+  const edits: { personId: string; projectId: string; rate?: number | null; fund?: 'cash' | 'inKind'; whole?: boolean }[] = [];
   const used = new Map<string, number>();
   let kept = 0;
   let hasFund = false;
@@ -267,27 +289,44 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       const v = readPastedRate(text, ratio);
       if (v === undefined) return void fail(c.label, text, RATE_HINT);
       const now = person && pairRate(d, { personId: person.id, projectId });
-      if (now?.kind === 'byYear') return void fail(c.label, text, `연차별로 다르게 넣은 칸(${pairText(now)})이라 바꾸지 않음 · 배정 창에서 고치세요`);
+      const project = d.projects.find((p) => p.id === projectId)!;
+      const span = autoSpan(project, person ?? {}) ?? autoSpan(project, {});
+      if (!span && now?.kind !== 'single') return void fail(c.label, text, '사업기간이 없는 과제라 넣을 수 없음 · 과제 정보에서 사업기간을 먼저 넣으세요');
+      const partial = now?.kind === 'byYear' || (now?.kind === 'single' && span !== null && !samePeriod(span, now.span));
+      if (now && partial && !input.overwrite) {
+        touched.delete(projectId); // 지급구분은 아래에서 따로 반영
+        held.push({
+          person: who,
+          column: c.label,
+          now: spansText(now),
+          to: rateLabel(v),
+          reason: now.kind === 'byYear' ? '연차별로 다르게 넣은 칸' : `전체 기간(${fullRange(span!)})이 아니라 일부 기간만 넣은 칸`,
+        });
+        return;
+      }
       const nowFund = now ? fundKindText(now.assignments) : '';
       const wanted = funds.get(projectId);
       const fundText = wanted && (wanted === 'cash' ? '현금' : '현물');
       const fundChanges = fundText !== undefined && fundText !== (nowFund || '현물');
-      if (now?.kind === 'single' && now.rate === v && !fundChanges) return;
+      if (now?.kind === 'single' && now.rate === v && !fundChanges && !partial) return;
+      // 재원이 섞인 배정을 하나로 합치면 첫 배정의 재원이 남음
+      const merged = partial && !fundText && nowFund.includes('·') ? fundKindText(now!.assignments.slice(0, 1)) : undefined;
       const n = readNumber(text);
       const checks = [
         ...(mixed && n && !n.percent && n.value <= 1 ? [`${rateLabel(v)}가 맞는지 확인`] : []),
         ...(input.settlement && fundChanges && wanted === 'cash' ? ['재원 확인 필요'] : []),
       ];
       if (fundText) hasFund = true;
-      const from = (now && pairText(now)) || '·';
+      const from = (now && (partial ? spansText(now) : pairText(now))) || '·';
+      const newFund = fundChanges ? fundText : merged;
       changes.push({
         person: who,
         column: c.label,
-        from: fundChanges && nowFund ? `${from} · ${nowFund}` : from,
-        to: fundChanges ? `${rateLabel(v)} · ${fundText}` : rateLabel(v),
+        from: newFund && nowFund ? `${from} · ${nowFund}` : from,
+        to: `${rateLabel(v)}${partial ? ` (전체 기간 ${fullRange(span!)})` : ''}${newFund ? ` · ${newFund}` : ''}`,
         ...(checks.length > 0 ? { check: checks.join(' · ') } : {}),
       });
-      edits.push({ personId: row.id, projectId, rate: v, ...(wanted ? { fund: wanted } : {}) });
+      edits.push({ personId: row.id, projectId, rate: v, ...(wanted ? { fund: wanted } : {}), ...(partial ? { whole: true } : {}) });
     });
     // 참여율 칸이 비었어도 이미 배정된 과제의 지급구분은 바꿈
     for (const [projectId, fund] of funds) {
@@ -324,6 +363,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
 
   return {
     changes,
+    held,
     newPeople: created.map((x) => x.row.name),
     problems,
     kept,
@@ -333,9 +373,12 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       const people = [...now.persons.map((p) => updated.get(p.id) ?? p), ...toPersons(created.map((x) => x.row).filter((r) => !isBlank(r)), [], ym)];
       let next: Dataset = { ...now, persons: people };
       next = { ...next, assignments: refitAuto(next) };
-      for (const { personId, projectId, rate, fund } of edits) {
+      for (const { personId, projectId, rate, fund, whole } of edits) {
         const attrs = fund && fundAttrs(next, personId, projectId, fund);
-        const assignments = rate === undefined ? attrs && setPairAttrs(next, personId, projectId, attrs) : setPairRate(next, { personId, projectId, rate, newId, ...(attrs ? { attrs } : {}) });
+        const assignments =
+          rate === undefined
+            ? attrs && setPairAttrs(next, personId, projectId, attrs)
+            : setPairRate(next, { personId, projectId, rate, newId, ...(whole ? { span: null } : {}), ...(attrs ? { attrs } : {}) }, whole);
         if (assignments) next = { ...next, assignments };
       }
       return next;

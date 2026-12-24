@@ -167,13 +167,62 @@ describe('바꾸지 않고 이유를 적는 값', () => {
     });
     const p = plan(d, '가상A\t40,000,000\t20\t10\n가상B\t\t20\t10\n가상A\t\t1\t2', { at: { row: 0, col: 0 } });
     expect(p.problems.map((x) => [x.line, x.column, x.secret ?? false])).toEqual([
-      [1, '과제X', false],
       [1, '연봉', true],
       [2, '이름', false],
       [3, '이름', false],
     ]);
-    expect(p.problems[0]!.reason).toContain('연차별로 다르게 넣은 칸(평균 40%)');
+    expect(p.held).toEqual([{ person: '가상A', column: '과제X', now: '연차별 2026-01~2026-12 30%, 2027-01~2027-12 50%', to: '20%', reason: '연차별로 다르게 넣은 칸' }]);
     expect(rates(p.apply(d))['가상A']).toEqual(['평균 40%', '10%']);
+  });
+
+  it('사업기간이 없는 과제는 넣지 않고 알림', () => {
+    const d = base({ projects: [project({ id: 'x', name: '과제X', periods: [] })] });
+    const p = plan(d, '이름\t과제X\n가상A\t10');
+    expect(p.changes).toEqual([]);
+    expect(p.problems[0]!.reason).toContain('사업기간이 없는 과제');
+  });
+});
+
+describe('바꾸지 않는 칸 (D72)', () => {
+  // 과제Y 2025-09~2027-08 중 2025-09~2025-12만 10%
+  const partial = (over: object = {}): Dataset => {
+    const d = appendixData();
+    return { ...d, assignments: d.assignments.filter((a) => a.personId === 'A' && a.projectId === 'x').concat(assignment({ id: 'ay', personId: 'A', projectId: 'y', start: '2025-09', end: '2025-12', rate: 10, ...over })) };
+  };
+  const text = '이름\t과제Y\n가상A\t10%';
+  const at = (d: Dataset) => computeRateStatus(d, '2026-12-24').get('A')!.totalBp / 100;
+
+  it('일부 기간만 10%인 칸에 10%: 기본은 그대로 + 목록, 선택을 켜면 전체 기간 10%로 바뀌고 합계에 포함', () => {
+    for (const over of [{}, { autoYear: 1 }]) {
+      const d = partial(over);
+      expect(at(d)).toBe(64);
+      const off = plan(d, text);
+      expect(off.changes).toEqual([]);
+      expect(off.held).toEqual([{ person: '가상A', column: '과제Y', now: '연차별 2025-09~2025-12 10%', to: '10%', reason: '전체 기간(2025-09~2027-08)이 아니라 일부 기간만 넣은 칸' }]);
+      expect(off.apply(d).assignments).toEqual(d.assignments);
+      const on = plan(d, text, { overwrite: true });
+      expect(on.held).toEqual([]);
+      expect(on.changes).toMatchObject([{ from: '연차별 2025-09~2025-12 10%', to: '10% (전체 기간 2025-09~2027-08)' }]);
+      const next = on.apply(d);
+      expect(next.assignments.filter((a) => a.projectId === 'y')).toEqual([{ ...assignment({ id: 'ay', personId: 'A', projectId: 'y', rate: 10 }), start: '2025-09', end: '2027-08', autoSpan: true }]);
+      expect(at(next)).toBe(74);
+    }
+  });
+
+  it('값이 달라도 그대로 두고, 연차별로 다른 칸은 켜면 한 줄로 합침. 과제 기간 ∩ 재직 기간이면 보통 칸', () => {
+    expect(plan(partial(), '이름\t과제Y\n가상A\t30').held).toMatchObject([{ to: '30%' }]);
+    const d = base({ assignments: [assignment({ id: 'p', personId: 'a', projectId: 'x', start: '2026-01', end: '2026-12', rate: 30 }), assignment({ id: 'q', personId: 'a', projectId: 'x', start: '2027-01', end: '2027-12', rate: 50 })] });
+    expect(plan(d, '이름\t과제X\n가상A\t20', { overwrite: true }).apply(d).assignments).toMatchObject([{ id: 'p', ...ALL, rate: 20, autoSpan: true }]);
+    const late = base({ persons: [person({ id: 'a', name: '가상A', hireDate: '2026-07-01' })], assignments: [assignment({ personId: 'a', projectId: 'x', start: '2026-07', end: '2027-12', rate: 30, autoSpan: true })] });
+    expect(plan(late, '이름\t과제X\n가상A\t20')).toMatchObject({ held: [], changes: [{ from: '30%', to: '20%' }] });
+  });
+
+  it('지급구분은 기간과 관계없이 바꿈', () => {
+    const d = partial();
+    const p = plan(d, '이름\t지급구분\t과제Y\n가상A\t현금\t10%');
+    expect(p.held).toHaveLength(1);
+    expect(p.changes).toMatchObject([{ column: '과제Y 지급구분', from: '현물', to: '현금' }]);
+    expect(p.apply(d).assignments.at(-1)).toMatchObject({ start: '2025-09', end: '2025-12', rate: 10, fundSource: 'cashMinistry' });
   });
 });
 
