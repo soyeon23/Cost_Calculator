@@ -8,7 +8,7 @@ import { isYmOrDate, startDateOf, endDateOf, DATE_RE } from '../../domain/yearMo
 import { CAPACITY_REASON_LABEL, scenarioProject, type CapacityReason } from '../../engine/capacity';
 import { RAISE_TARGET_LABEL } from '../../engine/capacityOptions';
 import { projectTags, type Tag } from '../calculator/tags';
-import { fmtNum } from '../util';
+import { fmtNum, fmtPct } from '../util';
 
 /** 새 가상 과제 (빈 입력). 월 중 계산·반올림은 비워 두면 새 과제 기본값(일할, 천 원 · 구간 행별) */
 export function newScenario(id: string): CapacityScenario {
@@ -56,7 +56,7 @@ export function scenarioTags(s: CapacityScenario, persons: readonly Person[]): T
 }
 
 /** 참여율 표시 (bp → '20%', '33.33%') */
-export const fmtBp = (bp: number) => `${Number((bp / 100).toFixed(2))}%`;
+export const fmtBp = fmtPct;
 
 /** 제외 사유 이름표 글자 (예: '[3책5공]') */
 export const reasonTag = (r: CapacityReason) => `[${CAPACITY_REASON_LABEL[r]}]`;

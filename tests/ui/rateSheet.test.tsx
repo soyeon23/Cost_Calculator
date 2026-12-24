@@ -79,7 +79,7 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     open(appendixData());
     expect(text('sheet-summary')).toContain('합계 8명');
     expect(text('sum-salary')).toBe('연봉 있음 1명');
-    expect(text('sum-left')).toBe('401%4.01명분');
+    expect(text('sum-left')).toBe('401%약 4.0명분');
     expect(text('sum-amount')).toBe('28,800,000');
     expect(text('sum-notes')).toContain('연봉 없는 7명의 잔여 341%는 금액에서 제외');
     expect(text('sum-notes')).toContain('동시수행 상한 1명의 잔여 40%가 들어 있음');

@@ -55,13 +55,16 @@ export function readStaffing(f: StaffingForm): { staffing?: ReviewStaffing; erro
 
 export function staffingText(s: ReviewStaffing | undefined): string {
   if (!s) return '입력 안 함';
-  if (s.kind === 'total') return `총 필요 참여율 ${s.rate}% (${headcount(s.rate * 100)})`;
+  if (s.kind === 'total') return `총 필요 참여율 ${fmtBp(s.rate * 100)} (${headcount(s.rate * 100)})`;
   const one = (label: string, x: { count: number; minRate: number } | undefined) => (x ? [`${label} ${x.count}명 × ${x.minRate}% 이상`] : []);
   return [...one('연구책임자', s.pi), ...one('참여연구원', s.member)].join(' + ') || '입력 안 함';
 }
 
-/** 인원 환산: 36000bp → '3.6명분' */
-export const headcount = (bp: number) => `${Number((bp / 10_000).toFixed(2))}명분`;
+/** 인원 환산: 36000bp → '약 3.6명분' (소수 첫째 자리 반올림). 반올림하면 0이 되는 값은 '0.1명분 미만' */
+export const headcount = (bp: number) => {
+  const tenths = Math.round(bp / 1000);
+  return tenths === 0 && bp > 0 ? '0.1명분 미만' : `약 ${(tenths / 10).toFixed(1)}명분`;
+};
 
 export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}부터 ${fmtBp(x.bp)}`).join(', ');
 export const limitText = (p: ReviewPerson) => `동시수행 ${p.concurrent}/${p.maxConcurrent} · 책임 ${p.pi}/${p.maxPI}`;

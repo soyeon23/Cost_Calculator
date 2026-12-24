@@ -7,6 +7,8 @@ export const todayDate = (now = new Date()) =>
 
 export const fmtWon = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 export const fmtNum = (n: number) => n.toLocaleString('ko-KR');
+/** 참여율 표시 (bp): '20%', '33.33%', '1,704.38%' */
+export const fmtPct = (bp: number) => `${(bp / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}%`;
 
 export function newId(prefix: string): string {
   const uuid = globalThis.crypto?.randomUUID?.();

@@ -76,6 +76,22 @@ describe('참여율 현황 시트', () => {
     expect([of('가상E')[at('잔여(%)')], of('가상E')[at('비고')]]).toEqual([null, '퇴사']);
   });
 
+  it("합계는 화면과 같은 형식: '약 N.N명분', 참여율 합은 천 단위 쉼표", () => {
+    const base = data();
+    const more = Array.from({ length: 14 }, (_, i) => ({ ...base.persons[4]!, id: `Z${i}`, name: `가상Z${i}` }));
+    const d = { ...base, persons: [...base.persons, ...more], assignments: base.assignments.map((a) => (a.id === 'A-x' ? { ...a, rate: 63.62 } : a)) };
+    const { wb, rows } = read(d);
+    const shown = (sheet: string, label: string, c: (row: (string | number | null)[]) => number) => {
+      const t = rows(sheet);
+      const r = t.findIndex((x) => x[0] === label);
+      return (XLSX.utils.format_cell(wb.Sheets[sheet]![XLSX.utils.encode_cell({ r, c: c(t[4]!) })]));
+    };
+    expect(shown('참여율 현황', '합계', (h) => h.indexOf('잔여(%)'))).toBe('1,801.38');
+    expect(rows('참여율 현황').find((r) => r[0] === '합계')!.at(-1)).toContain('잔여 약 18.0명분');
+    expect(shown('신규 과제 검토_2027 신규_과제', '투입 가능 참여율 합(%)', () => 1)).toBe('1,760');
+    expect(rows('신규 과제 검토_2027 신규_과제').find((r) => r[0] === '투입 가능 참여율 합(%)')![2]).toBe('약 17.6명분');
+  });
+
   it('이 시트의 표를 그대로 붙여넣으면 바뀌는 칸이 없음 (머리글을 모두 알아봄)', () => {
     const d = appendixData();
     const cells = read(d).rows('참여율 현황').slice(4).map((r) => r.map((c) => (c === null ? '' : String(c))));

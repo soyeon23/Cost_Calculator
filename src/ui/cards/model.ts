@@ -9,7 +9,7 @@ import { missingInputs, type CostReport, type MissingInputs } from '../../engine
 import type { PersonMonthRate, RateItem } from '../../engine/validate';
 import type { Remaining } from '../../engine/yearView';
 import { resolvePreset } from '../../rules';
-import { fmtNum, ISSUE_LABEL } from '../util';
+import { fmtNum, fmtPct, ISSUE_LABEL } from '../util';
 
 // ───────── 기간·숫자 표기 ─────────
 
@@ -36,7 +36,7 @@ export function fmtRange(r: { start: YearMonth; end: YearMonth }): string {
 export const fmtRanges = (rs: readonly { start: YearMonth; end: YearMonth }[], max = 2) =>
   rs.slice(0, max).map(fmtRange).join(', ') + (rs.length > max ? ` 외 ${rs.length - max}구간` : '');
 
-export const bpToPct = (bp: number) => `${bp / 100}%`;
+export const bpToPct = fmtPct;
 
 /** 숫자로 끝나는 말 뒤의 조사: '2027-12는', '2027-06은', '2027-06으로', '2027-12로' */
 const BATCHIM = [true, true, false, true, false, false, true, true, true, false]; // 영·일·이·삼·사·오·육·칠·팔·구

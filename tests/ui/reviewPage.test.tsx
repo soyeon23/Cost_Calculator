@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appStore } from '../../src/store';
 import { App } from '../../src/ui/App';
-import { readStaffing, staffingForm, staffingText } from '../../src/ui/capacity/review';
+import { headcount, readStaffing, staffingForm, staffingText } from '../../src/ui/capacity/review';
+import { fmtPct } from '../../src/ui/util';
 import { navStore } from '../../src/ui/nav';
 import { ReviewPage } from '../../src/ui/pages/ReviewPage';
 import { appendixData } from '../engine/rateFixture';
@@ -59,7 +60,7 @@ describe('검토 결과', () => {
       ['가상G', '40%', '2027-09부터 50%', '동시수행 5/5 · 책임 0/3', '제외: 3책5공 (동시수행 6개가 됨)'],
     ]);
     expect(text('review-verdict')).toBe('충족');
-    expect(text('review-usable')).toBe('360% (3.6명분)');
+    expect(text('review-usable')).toBe('360% (약 3.6명분)');
     expect(text('review-people')).toBe('6명');
     expect(text('review-inKind')).toBe('28,800,000원');
     expect(text('review-cash')).toBe('0원');
@@ -78,7 +79,7 @@ describe('검토 결과', () => {
     expect(text('review-verdict')).toBe('부족: 참여연구원 3명');
     fireEvent.click(screen.getByLabelText('총 필요 참여율'));
     type('총 필요 참여율(%)', '400');
-    expect(text('review-verdict')).toBe('부족: 참여율 39% (0.39명분)');
+    expect(text('review-verdict')).toBe('부족: 참여율 39% (약 0.4명분)');
     expect(screen.queryByTestId('review-proposal')).toBeNull();
   });
 
@@ -145,7 +146,9 @@ describe('저장과 대상 인원', () => {
     expect(readStaffing({ ...blank, memberCount: '2' }).staffing).toEqual({ kind: 'roles', member: { count: 2, minRate: 0 } });
     expect(readStaffing({ ...blank, piCount: '1', piRate: '120' }).errors).toHaveLength(1);
     expect(readStaffing({ ...blank, kind: 'total', total: '0' }).errors).toHaveLength(1);
-    expect(staffingText({ kind: 'total', rate: 300 })).toBe('총 필요 참여율 300% (3명분)');
+    expect(staffingText({ kind: 'total', rate: 300 })).toBe('총 필요 참여율 300% (약 3.0명분)');
+    expect([170_438, 160_000, 300, 0].map(headcount)).toEqual(['약 17.0명분', '약 16.0명분', '0.1명분 미만', '약 0.0명분']);
+    expect([170_438, 2000, 3333, -1000].map(fmtPct)).toEqual(['1,704.38%', '20%', '33.33%', '-10%']);
     expect(staffingText({ kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } })).toBe('연구책임자 1명 × 30% 이상 + 참여연구원 3명 × 20% 이상');
   });
 });

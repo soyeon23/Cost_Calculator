@@ -13,6 +13,7 @@ import { refitAuto, setPairAttrs, type Attrs } from '../../engine/yearRates';
 import { useApp, useSettlement } from '../../store';
 import { createQuickPerson } from '../calculator/model';
 import { fullRange } from '../calculator/tags';
+import { headcount } from '../capacity/review';
 import { employmentOf, employmentReason, UNDECIDED_RATE_TAG, type StatusScope } from '../cards/employment';
 import { bpToPct, fmtRanges, monthRanges } from '../cards/model';
 import { StartGuide } from '../cards/StartGuide';
@@ -436,7 +437,7 @@ function SummaryRow({ summary: s, columns }: { summary: RateSummary; columns: Sh
         <td colSpan={columns.length - annualAt} className={cell} />
         <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-left">
           <span className="font-semibold">{bpToPct(s.remainingBp)}</span>
-          <span className="block text-xs whitespace-nowrap text-slate-600">{s.remainingBp / 10_000}명분</span>
+          <span className="block text-xs whitespace-nowrap text-slate-600">{headcount(s.remainingBp)}</span>
         </td>
         <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-amount">
           <span className="font-semibold">{fmtNum(s.amount)}</span>

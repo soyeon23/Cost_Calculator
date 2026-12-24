@@ -34,6 +34,8 @@ const WON = '#,##0';
 const PRESENCE: Record<Presence, string> = { active: '', beforeHire: '입사 전', afterResign: '퇴사', leave: '휴직' };
 const STATE = { active: '', before: ' · 시작 전', ended: ' · 종료', none: '' } as const;
 const pct = (bp: number) => bp / 100;
+/** 참여율 합 칸의 형식: 천 단위 쉼표, 소수는 있을 때만 */
+const pctFormat = (bp: number) => (bp % 100 === 0 ? WON : bp % 10 === 0 ? '#,##0.0' : '#,##0.00');
 
 /** 한 사람의 금액만 들어 있는 합계는 곧 그 사람의 금액이라, 사람별 금액을 뺄 때는 함께 뺀다 */
 const sumText = (value: number, people: number, choice: SalaryChoice): CellValue => (choice === 'noAmounts' && people < 2 ? '제외' : value);
@@ -102,6 +104,7 @@ export function rateStatusSheet(d: Dataset, o: ExportOptions): SheetData {
 
   const money = [...(salary ? [at('연봉')] : []), ...(amount ? [at('연간 추가 가능 인건비')] : [])];
   const formats = money.flatMap((c) => Array.from({ length: last + 1 - first }, (_, i) => ({ r: first + i, c, z: WON })));
+  formats.push({ r: last, c: at('잔여(%)'), z: pctFormat(sum.remainingBp) });
   if (!amount) formats.push({ r: rows.length - 1, c: at('잔여(%)'), z: WON });
   const merge = (r1: number, c1: number, r2: number, c2: number) => ({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
   return {
@@ -153,6 +156,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     ['투입 가능 참여율 합(%)', pct(r.summary.usableBp), headcount(r.summary.usableBp)],
     ['참여할 수 있는 인원', r.summary.people],
   ];
+  formats.push({ r: rows.length - 2, c: 1, z: pctFormat(r.summary.usableBp) });
   for (const [label, value] of [
     ['편성 가능 인건비 · 현물', fundSum('inKind', r.summary.inKind)],
     ['편성 가능 인건비 · 현금 가능', fundSum('cash', r.summary.cash)],
