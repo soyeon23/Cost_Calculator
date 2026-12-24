@@ -40,56 +40,28 @@ afterEach(() => {
 });
 
 describe('참여율 현황 표', () => {
-  it('처음에는 가림: 값이 화면 요소에 없고 낭독기에는 연봉 가림, 빈칸은 그대로', () => {
+  it("처음에는 연봉 열이 없고 값도 화면 요소에 없음. '연봉 보기'로 모두 표시, '연봉 가리기'로 다시 숨김 (D82)", () => {
     render(<RateSheetPage />);
-    expect(html()).not.toMatch(/48,000,000|37,000,000/);
-    expect((screen.getByLabelText('가상A 연봉 가림') as HTMLInputElement).value).toBe('');
-    expect(screen.getAllByText('●●●●●●')).toHaveLength(4); // 두 사람의 연봉 + 추가 가능 인건비 (D71)
-    expect(screen.getAllByText('●●●●●●').every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
-    expect(screen.getByText('연봉 가림')).toBeTruthy(); // 표시만 하는 칸 (항목별 입력)
-    expect((screen.getByLabelText('가상C 연봉') as HTMLInputElement).placeholder).toBe('연봉 미입력');
+    expect(html()).not.toMatch(/48,000,000|37,000,000|●/);
+    expect(screen.queryByLabelText(/가상A 연봉/)).toBeNull();
     expect(screen.getByText(/가리기는 화면 표시용입니다\. 내보낸 파일에는 연봉이 들어 있습니다/)).toBeTruthy();
-  });
-
-  it('눈 버튼은 그 사람만, 다시 누르면 가림', () => {
-    render(<RateSheetPage />);
-    fireEvent.click(button('가상A 연봉 보기'));
+    fireEvent.click(button('연봉 보기'));
     expect((screen.getByLabelText('가상A 연봉') as HTMLInputElement).value).toBe('48,000,000');
-    expect(html()).not.toContain('37,000,000');
-    fireEvent.click(button('가상A 연봉 가리기'));
-    expect(html()).not.toContain('48,000,000');
-  });
-
-  it('쓰는 동안에는 보이고 벗어나면 가림. 가린 채로 두면 값은 바뀌지 않음', () => {
-    render(<RateSheetPage />);
-    const before = appStore.getState().dataset;
-    const input = screen.getByLabelText('가상A 연봉 가림') as HTMLInputElement;
-    fireEvent.focus(input);
-    expect(input.value).toBe('48,000,000');
-    fireEvent.blur(input);
-    expect(input.value).toBe('');
-    expect(appStore.getState().dataset).toBe(before);
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: '50000000' } });
-    expect(input.value).toBe('50000000');
-    fireEvent.blur(input);
-    expect(input.value).toBe('');
-    expect(appStore.getState().dataset.persons[0]!.salaryHistory[0]!.components.baseSalary).toBe(50_000_000);
-  });
-
-  it('연봉 모두 보기 / 가리기: 칸별 선택보다 나중 것이 우선, 화면을 다시 열면 칸별 보기는 풀림', () => {
-    render(<RateSheetPage />);
-    fireEvent.click(button('가상A 연봉 보기'));
-    fireEvent.click(button('연봉 모두 보기'));
     expect(html()).toContain('37,000,000');
-    fireEvent.click(button('가상A 연봉 가리기'));
-    expect(html()).not.toContain('48,000,000');
-    fireEvent.click(button('연봉 모두 가리기'));
+    expect((screen.getByLabelText('가상C 연봉') as HTMLInputElement).placeholder).toBe('연봉 미입력');
+    fireEvent.click(button('연봉 가리기'));
     expect(html()).not.toMatch(/48,000,000|37,000,000/);
-    fireEvent.click(button('가상A 연봉 보기'));
-    cleanup();
+  });
+
+  it("가린 채 '연봉 미입력' 인원만 볼 때, 나중부터 적용되는 연봉이 있는 사람도 금액은 보이지 않음", () => {
+    const d = appStore.getState().dataset;
+    act(() => appStore.getState().replaceDataset({ ...d, persons: [{ ...d.persons[0]!, salaryHistory: [{ effectiveFrom: '2039-01', components: salary(48_000_000) }] }, d.persons[2]!] }));
     render(<RateSheetPage />);
+    fireEvent.click(screen.getByTestId('card-noSalary'));
+    expect(screen.getByLabelText('가상C 연봉')).toBeTruthy();
+    expect(html()).toContain('가상A');
     expect(html()).not.toContain('48,000,000');
+    act(() => navStore.getState().setSheet({ filter: undefined }));
   });
 
   it('보기 상태는 브라우저 저장소에 넣지 않음 (새로고침하면 가림)', () => {

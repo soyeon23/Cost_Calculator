@@ -8,6 +8,7 @@ import type { CapacityScenario, Dataset, Role } from '../../domain/types';
 import type { FundKind } from '../../engine/fundKind';
 import { reviewToProject, type ReviewPick, type ReviewResult } from '../../engine/projectReview';
 import { appStore } from '../../store';
+import { FUND_TONE, fundSelectCls } from '../components/Fund';
 import { ErrorList } from '../components/inputs';
 import { navStore } from '../nav';
 import { RATE_HINT, readRateText, ROLE_LABEL } from '../sheet/model';
@@ -168,9 +169,12 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                       )}
                     </td>
                     <td className="px-3 py-1">
-                      <select aria-label={`${p.name} 지급구분`} className={inputCls} value={x.fund} disabled={!x.on || !p.canCash} title={fundWhy(p)} onChange={(e) => patch(p.personId, { fund: e.target.value as FundKind })}>
-                        <option value="cash">{KIND_LABEL.cash}</option>
-                        <option value="inKind">{KIND_LABEL.inKind}</option>
+                      <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, fundSelectCls(x.fund))} value={x.fund} disabled={!x.on || !p.canCash} title={fundWhy(p)} onChange={(e) => patch(p.personId, { fund: e.target.value as FundKind })}>
+                        {(['cash', 'inKind'] as const).map((k) => (
+                          <option key={k} value={k} className={FUND_TONE[k]}>
+                            {KIND_LABEL[k]}
+                          </option>
+                        ))}
                       </select>
                     </td>
                     <td className="px-3 py-1 whitespace-nowrap tabular-nums">

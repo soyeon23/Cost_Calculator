@@ -352,7 +352,7 @@ describe('표에서 열기', () => {
 
   it("칸 메뉴에서 열어 3차를 60%로 바꿔 적용하면 표 칸이 바로 '평균'과 '연차별'로 바뀜", () => {
     both(base({ assignments: [assignment({ personId: 'a', projectId: 'x', start: '2025-04', end: '2027-12', rate: 50 })] }));
-    const cell = () => document.querySelector('[data-cell="0-2"]')!.textContent;
+    const cell = () => screen.getByTestId('sheet-row-a').querySelector('[data-cell$="-1"]')!.textContent;
     fireEvent.contextMenu(input('가상A 과제X 참여율'));
     fireEvent.click(screen.getByRole('menuitem', { name: '참여 기간 · 연차별로 다르게' }));
     fireEvent.click(button('과제X 연차별로 다르게'));

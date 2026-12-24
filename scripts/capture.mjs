@@ -187,6 +187,16 @@ try {
   await sleep(300);
   if (sample) await type('기준 시점', '2027-02-01');
   await shot('rate-status');
+  // 연봉을 보인 상태 (끄면 열이 숨음). 다시 가리고 이어감
+  if ((await click('연봉 보기')) || (await click('연봉 모두 보기'))) {
+    await shot('rate-status-salary');
+    if (!(await click('연봉 가리기'))) await click('연봉 모두 가리기');
+  }
+  // 요약 카드로 거르기
+  if (await ev(`(() => { const b = document.querySelector('[data-testid="card-low"]'); b?.click(); return !!b; })()`)) {
+    await shot('rate-status-low');
+    await ev(`document.querySelector('[data-testid="card-low"]').click()`);
+  }
   if (!empty && !projectsOnly) {
     // 첫 번째 사람의 배정 창 (D65)
     await ev(`document.querySelector('[data-cell="0-0"] input, [data-cell="0-0"] button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 260 }))`);

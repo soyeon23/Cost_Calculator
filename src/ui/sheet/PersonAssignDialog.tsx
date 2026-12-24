@@ -9,7 +9,9 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { DATE_HINT, readDate } from '../../domain/dateInput';
 import type { Assignment, Dataset, FundSource, Person, Project, ProjectPeriod, Role } from '../../domain/types';
 import { endDateOf, isYmOrDate, ymOf, ymYear } from '../../domain/yearMonth';
+import { rateToBp } from '../../engine/cost';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
+import { resolvePreset } from '../../rules';
 import { FUND_SOURCE_LABEL, NEW_HIRE_NOTICE, selectableFundSources, SPECIALIST_NOTICE, suggestFundSource } from '../../engine/suggest';
 import { mainFundSource, pairRate, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { autoPeriod, autoSpan, outsideSpans, removeYear, setPairAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines, type Attrs, type Span, type YearCell, type YearLine } from '../../engine/yearRates';
@@ -19,8 +21,9 @@ import { thisMonth } from '../calculator/model';
 import { overlapsRanges } from '../calculator/split';
 import { fullRange } from '../calculator/tags';
 import { LimitTag, RemainingRate } from '../cards/PersonRow';
+import { FUND_TONE, fundSelectCls } from '../components/Fund';
 import { navStore, useNav, type AssignRequest } from '../nav';
-import { btn, cx, getReport, inputCls, LEVEL_TEXT, newId, todayDate } from '../util';
+import { btn, cx, getReport, inputCls, LEVEL_TEXT, newId, RATE_TONE_TEXT, rateTone, todayDate } from '../util';
 import { byStart, cutLines, halve, lineError, linesOverlap, mergeLines, moveEdge } from './lines';
 import { visibleIssues } from '../settlement';
 import { fundKindText, projectName, RATE_HINT, rateLabel, readRateText, ROLE_LABEL } from './model';
@@ -279,6 +282,7 @@ function Totals({ d, person, projects, result }: { d: Dataset; person: Person; p
   if (spans.length === 0) return null;
   const from = Math.min(...spans.map((x) => ymYear(ymOf(x.start))));
   const to = Math.max(...spans.map((x) => ymYear(ymOf(x.end))));
+  const limitBp = rateToBp(resolvePreset(d.presets, undefined).maxTotalRate); // 색 표시용. 초과 판정은 엔진(RATE_OVER)
   return (
     <div className="flex flex-wrap items-start gap-x-6 gap-y-1" data-testid="assign-totals" aria-live="polite">
       <span className="text-[13px] leading-5 text-slate-600">
@@ -293,7 +297,7 @@ function Totals({ d, person, projects, result }: { d: Dataset; person: Person; p
           <div key={y} className="text-sm leading-5 whitespace-nowrap">
             <span data-testid={`assign-total-${y}`}>
               <span className="text-[13px] text-slate-600">{y}년</span>{' '}
-              <span className={cx('num font-semibold', t.overMonths.length > 0 && 'text-red-700')} title={t.overMonths.length > 0 ? `상한 초과 ${t.overMonths.length}개월` : undefined}>
+              <span className={cx('num font-semibold', RATE_TONE_TEXT[t.overMonths.length > 0 ? 'over' : rateTone(t.maxBp, limitBp)])} title={t.overMonths.length > 0 ? `상한 초과 ${t.overMonths.length}개월` : undefined}>
                 {totalText(t)}
               </span>{' '}
               {left && <LimitTag value={left} />}
@@ -425,7 +429,7 @@ function ProjectRow(props: {
             <select
               aria-label={`${name} 재원`}
               title={fund === suggestion.source && suggestion.reason ? `제안 근거: ${suggestion.reason}` : undefined}
-              className={cx(inputCls, 'block w-full')}
+              className={cx(inputCls, 'block w-full', fundSelectCls(fund === MIXED ? undefined : fund === 'inKind' ? 'inKind' : 'cash'))}
               value={fund}
               onChange={(e) => props.onAttrs({ fundSource: e.target.value as FundSource })}
             >
@@ -435,7 +439,7 @@ function ProjectRow(props: {
                 </option>
               )}
               {selectableFundSources(d.company, fund === MIXED ? suggestion.source : fund).map((f) => (
-                <option key={f} value={f}>
+                <option key={f} value={f} className={FUND_TONE[f === 'inKind' ? 'inKind' : 'cash']}>
                   {FUND_SOURCE_LABEL[f]}
                   {f === suggestion.source ? ' (제안)' : ''}
                 </option>
@@ -447,7 +451,7 @@ function ProjectRow(props: {
             이 과제 전체 지급구분
             <select
               aria-label={`${name} 지급구분`}
-              className={cx(inputCls, 'block w-full')}
+              className={cx(inputCls, 'block w-full', fundSelectCls(kind === MIXED ? undefined : kind))}
               value={kind}
               onChange={(e) => props.onAttrs(fundAttrs(d, person.id, p.id, e.target.value as 'cash' | 'inKind'))}
             >
@@ -456,8 +460,12 @@ function ProjectRow(props: {
                   연차마다 다름
                 </option>
               )}
-              <option value="inKind">현물</option>
-              <option value="cash">현금</option>
+              <option value="inKind" className={FUND_TONE.inKind}>
+                현물
+              </option>
+              <option value="cash" className={FUND_TONE.cash}>
+                현금
+              </option>
             </select>
           </label>
         )}

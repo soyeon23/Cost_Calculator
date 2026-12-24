@@ -5,9 +5,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cx } from '../util';
+import { FundWords } from './Fund';
 
 /** 이름표 모양이 아닌 글자(잔여 칸, 열 제목)에 같은 설명을 붙일 때. label = 낭독 문구(없으면 글자 그대로) */
-export function HintText({ hint, label, className, testId, children }: { hint: string; label?: string; className?: string; testId?: string; children: ReactNode }) {
+export function HintText({ hint, label, className, testId, onClick, children }: { hint: string; label?: string; className?: string; testId?: string; /** 누르면 할 일도 있을 때 (정렬하는 열 제목) */ onClick?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ left: number; top: number }>();
   const id = useId();
@@ -40,6 +41,7 @@ export function HintText({ hint, label, className, testId, children }: { hint: s
         onClick={(e) => {
           e.stopPropagation();
           open();
+          onClick?.();
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || !shown) return;
@@ -57,13 +59,20 @@ export function HintText({ hint, label, className, testId, children }: { hint: s
             className="pointer-events-none fixed z-[60] max-w-80 rounded-lg border border-sage-300 bg-white px-2.5 py-1.5 text-left text-[13px] font-normal whitespace-pre-line text-slate-700 shadow-md"
             style={at}
           >
-            {hint}
+            <FundWords text={hint} />
           </span>,
           document.body,
         )}
     </>
   );
 }
+
+/** 긴 설명을 접어 두는 (?) (D82) */
+export const InfoTip = ({ hint, label }: { hint: string; label: string }) => (
+  <HintText hint={hint} label={label} className="inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-slate-400 text-xs leading-none text-slate-600 hover:bg-sage-100">
+    ?
+  </HintText>
+);
 
 export const HintTag = ({ text, hint, tone = 'normal', testId }: { text: string; hint: string; tone?: 'normal' | 'warning' | 'error'; testId?: string }) => (
   <HintText

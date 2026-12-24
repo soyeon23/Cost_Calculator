@@ -21,15 +21,18 @@ import { bpToPct, fmtRanges, monthRanges } from '../cards/model';
 import { StartGuide } from '../cards/StartGuide';
 import { ExportButton } from '../components/ExportDialog';
 import { DateTextInput } from '../components/inputs';
-import { HintTag, HintText } from '../components/HintTag';
+import { FundChip } from '../components/Fund';
+import { HintTag, HintText, InfoTip } from '../components/HintTag';
 import { SampleBanner } from '../components/SampleBanner';
-import { HIDE_NOTE, PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretGroup } from '../components/Secret';
+import { HIDE_NOTE, PERSON_AMOUNT_NOTE, RevealAllButton } from '../components/Secret';
 import { navStore, useNav } from '../nav';
 import { duplicateNames } from '../people/model';
-import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
+import { btn, cx, fmtNum, getReport, inputCls, newId, RATE_TONE_TEXT, rateTone, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { DEFAULT_SORT, isLow, matches, nextSort, orderIds, STATUS_KEYS, statusValue } from './order';
 import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
+import { FILTER_LABEL, SheetCards } from './SummaryCards';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
 import { CellMarks, focusCell, RateCell } from './RateCell';
@@ -58,7 +61,12 @@ export function RateSheetPage() {
 
   const date = basisDate(view.date);
   const project = d.projects.find((p) => p.id === view.projectId);
-  const columns = useMemo(() => visibleColumns(d, { date, projectId: project?.id, shown, showEnded: view.showEnded }), [d, date, project?.id, shown, view.showEnded]);
+  // 연봉을 가린 동안에는 연봉·사람별 금액 열이 없음 (D82). '연봉 미입력'만 볼 때는 넣을 칸이 필요해 연봉 열을 보임(가릴 값이 없음)
+  const showPay = useNav((s) => s.showSecrets);
+  const { filter } = view;
+  const hideAnnual = !showPay && filter !== 'noSalary';
+  const allColumns = useMemo(() => visibleColumns(d, { date, projectId: project?.id, shown, showEnded: view.showEnded }), [d, date, project?.id, shown, view.showEnded]);
+  const columns = useMemo(() => (hideAnnual ? allColumns.filter((c) => c.kind !== 'annual') : allColumns), [allColumns, hideAnnual]);
   const ended = useMemo(() => d.projects.filter((p) => rateColumn(p, date).state === 'ended').length, [d.projects, date]);
   // '가정 포함 보기' (D80): 합계·잔여·3책5공·월 상한만 임시 과제를 더한 데이터로. 고치는 칸과 저장은 늘 실제 데이터
   const assumed = useMemo(() => assumedScenarios(d), [d]);
@@ -74,6 +82,42 @@ export function RateSheetPage() {
   const { edit, undo, label: undoLabel } = useUndo(area);
   const [paste, setPaste] = useState<{ text?: string; at?: { row: number; col: number } }>();
   const [menu, setMenu] = useState<{ label: string; anchor: HTMLElement; groups: MenuGroup[] }>();
+
+  // 줄 순서와 필터 (D82). 숨은 열로 정렬돼 있으면 그 순서로 연봉을 짐작할 수 있어 기본 순서로 돌아간다
+  const sortable = new Set<string>([...columns, ...extra].map((c) => c.key).concat(STATUS_KEYS.filter((k) => showPay || k !== 'amount'), 'state'));
+  const sort = view.sort && sortable.has(view.sort.key) ? view.sort : DEFAULT_SORT;
+  const fresh = useMemo(() => {
+    const value = (p: Person): string | number | undefined => {
+      const s = status.get(p.id)!;
+      const { key } = sort;
+      if ((STATUS_KEYS as readonly string[]).includes(key)) return statusValue(key, s);
+      if (key === 'name') return p.name;
+      if (key === 'annual') return s.annual;
+      if (key === 'position' || key === 'hireDate' || key === 'resignDate') return p[key] || undefined;
+      const mine = whole.assignments.filter((a) => a.personId === p.id);
+      if (key === 'fund') return fundKindText(mine.filter((a) => a.rate !== 0)) || undefined;
+      if (key === 'state') {
+        const { status: state } = employmentOf(d, p, { start: month, end: month });
+        return state === '참여 중' ? undefined : state;
+      }
+      const pair = pairRate(whole, { personId: p.id, projectId: key });
+      return pair.kind === 'none' ? undefined : (pairRateAt(pair, date) ?? (pair.kind === 'single' ? (pair.rate ?? 0) : 0));
+    };
+    return orderIds(d.persons, sort, value).filter((id) => !filter || matches(filter, status.get(id)!));
+  }, [d, whole, status, sort, filter, date, month]);
+  // 칸을 고칠 때마다 줄이 옮겨 다니지 않게, 정렬·필터·기준 시점·인원이 바뀔 때만 순서를 다시 정한다
+  const orderKey = JSON.stringify([sort, filter, date, showAssumed, d.persons.map((p) => p.id)]);
+  const [kept, setKept] = useState({ key: orderKey, ids: fresh });
+  if (kept.key !== orderKey) setKept({ key: orderKey, ids: fresh });
+  const keptIds = kept.key === orderKey ? kept.ids : fresh;
+  // '연봉 미입력'은 넣는 즉시 목록에서 빠짐 (가린 상태에서 방금 넣은 연봉이 남지 않게)
+  const rowIds = useMemo(() => (filter === 'noSalary' ? keptIds.filter((id) => status.get(id)?.amount === undefined) : keptIds), [filter, keptIds, status]);
+  const moved = keptIds.join() !== fresh.join() && filter !== 'noSalary';
+  const byId = new Map(d.persons.map((p) => [p.id, p]));
+  const rows = rowIds.flatMap((id) => byId.get(id) ?? []);
+  const sortBy = (key: string) => setSheet({ sort: nextSort(sort, key) });
+  const head = (key: string) => ({ sorted: sort.key === key ? sort.desc ? ('descending' as const) : ('ascending' as const) : undefined, onSort: () => sortBy(key) });
+
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
   const overMonths = (personId: string) => result.report.issues.flatMap((i) => (i.code === 'RATE_OVER' && i.personId === personId && i.month ? [i.month] : []));
 
@@ -167,8 +211,11 @@ export function RateSheetPage() {
   /** 옆 칸으로 (사람 행의 아래 끝은 '+ 사람 추가'). 지급구분은 표시만 하는 열이라 건너뜀 */
   const move = (row: number, col: number, dx: number, dy: number) => {
     const next = columns[col + dx]?.kind === 'fund' ? col + dx * 2 : col + dx;
-    focusCell(area.current, row + dy, row + dy === d.persons.length ? 0 : next);
+    focusCell(area.current, row + dy, row + dy === rows.length ? 0 : next);
   };
+
+  /** 이름 뒤의 열 수: 합계 · 잔여 · (추가 가능 인건비) · 3책5공 · 상태 */
+  const tailSpan = columns.length - 1 + extra.length + (showPay ? 5 : 4);
 
   return (
     <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
@@ -211,7 +258,7 @@ export function RateSheetPage() {
           </label>
         )}
         <span className="ml-auto flex flex-wrap items-center gap-2">
-          <RevealAllButton />
+          <RevealAllButton column />
           <button type="button" className={cx(btn.base, btn.secondary)} onClick={() => setPaste({})}>
             엑셀에서 붙여넣기
           </button>
@@ -222,48 +269,73 @@ export function RateSheetPage() {
           </button>
         </span>
       </div>
-      <p className="text-[13px] text-slate-600" data-testid="sheet-note">
-        합계 = {date}에 진행 중인 과제의 참여율 합(외부 과제 포함) · 잔여 = 상한 − 합계 · 추가 가능 인건비 = 연봉 × 잔여, 12개월 기준
-      </p>
       {showAssumed && <AssumedNote text={assumedText(assumed)} columns={extra} date={date} />}
+      <SheetCards summary={summary} status={status.values()} />
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
+        <span className="inline-flex items-center gap-1" data-testid="sheet-note">
+          {date} 기준 · 외부 과제 포함
+          <InfoTip
+            label="합계·잔여·추가 가능 인건비 계산 방법"
+            hint={`합계 = ${date}에 진행 중인 과제의 참여율 합(외부 과제 포함)\n잔여 = 상한 − 합계\n추가 가능 인건비 = 연봉 × 잔여, 12개월 기준\n${PERSON_AMOUNT_NOTE}`}
+          />
+        </span>
+        {filter && (
+          <span data-testid="sheet-filter">
+            <span className="font-semibold text-slate-900">{FILTER_LABEL[filter]}</span> {rows.length}명만 표시{' '}
+            <button type="button" className={btn.link} onClick={() => setSheet({ filter: undefined })}>
+              전체 보기
+            </button>
+          </span>
+        )}
+        {moved && (
+          <span>
+            고친 값은 아직 정렬에 반영 안 됨{' '}
+            <button type="button" className={btn.link} onClick={() => setKept({ key: orderKey, ids: fresh })}>
+              다시 정렬
+            </button>
+          </span>
+        )}
+      </p>
 
-      <div className="max-h-[calc(100vh-13rem)] min-h-60 overflow-auto rounded-2xl border border-sage-200 bg-white" data-testid="sheet-scroll">
+      <div className="max-h-[calc(100vh-18rem)] min-h-60 overflow-auto rounded-2xl border border-sage-200 bg-white" data-testid="sheet-scroll">
         <table className="w-full border-separate border-spacing-0 text-sm" data-testid="rate-sheet">
           <thead>
             <tr>
               {columns.map((c) => (
-                <HeadCell key={c.key} col={c} code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined} />
+                <HeadCell key={c.key} col={c} code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined} {...head(c.key)} />
               ))}
               {extra.map((c) => (
-                <HeadCell key={c.key} col={c} assumed />
+                <HeadCell key={c.key} col={c} assumed {...head(c.key)} />
               ))}
-              {['합계', '잔여'].map((t) => (
-                <th key={t} scope="col" className={cx(TH, 'text-right')}>
-                  {t}
-                </th>
-              ))}
-              <th scope="col" className={cx(TH, 'text-right')}>
-                <span className="block whitespace-nowrap">추가 가능 인건비</span>
-                <span className="block text-xs">잔여 기준 · 연간</span>
-              </th>
-              <th scope="col" className={cx(TH, 'text-left')}>
+              <SortHead {...head('total')} right>
+                합계
+              </SortHead>
+              <SortHead {...head('left')} right>
+                잔여
+              </SortHead>
+              {showPay && (
+                <SortHead {...head('amount')} right>
+                  추가 가능 인건비
+                </SortHead>
+              )}
+              <SortHead {...head('limit')} title="동시수행 과제 수/상한 · 연구책임자 과제 수/상한">
                 3책5공
-              </th>
-              <th scope="col" className={cx(TH, 'text-left')}>
+              </SortHead>
+              <SortHead {...head('state')} className="w-full">
                 상태
-              </th>
+              </SortHead>
             </tr>
           </thead>
           <tbody>
-            {d.persons.map((p, i) => {
+            {rows.map((p, i) => {
               const s = status.get(p.id)!;
               const e = employmentOf(d, p, scope);
               const over = monthRanges(overMonths(p.id));
+              const low = isLow(s);
               return (
-                <SecretGroup key={p.id}>
-                <tr id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`}>
+                <tr key={p.id} id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`} className={low ? 'bg-orange-50' : undefined}>
                   {columns.map((c, k) => (
-                    <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
+                    <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5]', low ? 'bg-orange-50' : 'bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
                       {c.kind === 'name' ? (
                         <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
                       ) : c.kind === 'rate' ? (
@@ -282,19 +354,19 @@ export function RateSheetPage() {
                           onPaste={(ev) => pasteAt(ev, i, k)}
                         />
                       ) : c.kind === 'fund' ? (
-                        <span className="block min-w-20 whitespace-nowrap text-slate-600">{fundKindText(d.assignments.filter((a) => a.personId === p.id && a.rate !== 0)) || '-'}</span>
+                        <FundChips text={fundKindText(d.assignments.filter((a) => a.personId === p.id && a.rate !== 0))} />
                       ) : (
-                        <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} onPaste={(ev) => pasteAt(ev, i, k)} />
+                        <PersonCell person={p} col={c.kind} hideAnnual={!showPay} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} onPaste={(ev) => pasteAt(ev, i, k)} />
                       )}
                     </td>
                   ))}
                   {extra.map((c) => (
                     <AssumedCell key={c.key} assignments={whole.assignments.filter((a) => a.personId === p.id && a.projectId === c.projectId)} col={c} person={p} detail={settlement} />
                   ))}
-                  <StatusCells s={s} person={p} />
+                  <StatusCells s={s} person={p} showPay={showPay} />
                   <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
                     <span className="inline-flex items-center gap-1">
-                      <HintTag text={e.status} hint={employmentReason(d, p, scope)} />
+                      {e.status !== '참여 중' && <HintTag text={e.status} hint={employmentReason(d, p, scope)} />}
                       {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, scope)} />}
                       {over.length > 0 ? (
                         <HintTag tone="error" text="월 상한 초과" hint={`월 참여율 합계가 상한을 넘는 달: ${fmtRanges(over, 5)}`} />
@@ -305,39 +377,49 @@ export function RateSheetPage() {
                     </span>
                   </td>
                 </tr>
-                </SecretGroup>
               );
             })}
+            {filter && rows.length === 0 && (
+              <tr>
+                <td colSpan={tailSpan + 1} className={cx(TD, 'py-3 text-slate-500')}>
+                  해당하는 사람 없음
+                </td>
+              </tr>
+            )}
             <tr>
-              <td data-cell={`${d.persons.length}-0`} className={cx(TD, FIRST, 'z-[5] bg-white')}>
+              <td data-cell={`${rows.length}-0`} className={cx(TD, FIRST, 'z-[5] bg-white')}>
                 <AddPersonInput
                   exists={(name) => d.persons.some((p) => p.name.trim() === name)}
                   onAdd={(name) => edit(`${name} 추가`, (x) => ({ ...x, persons: [...x.persons, createQuickPerson(newId('person'), { name })] }))}
-                  onMove={(_, dy) => move(d.persons.length, 0, 0, dy)}
-                  onPaste={(ev) => pasteAt(ev, d.persons.length, 0)}
+                  onMove={(_, dy) => move(rows.length, 0, 0, dy)}
+                  onPaste={(ev) => pasteAt(ev, rows.length, 0)}
                 />
               </td>
-              <td colSpan={columns.length + extra.length + 4} className={cx(TD, 'text-[13px] text-slate-500')}>
+              <td colSpan={tailSpan} className={cx(TD, 'text-[13px] text-slate-500')}>
                 이름을 넣고 Enter · 엑셀에서 복사한 여러 행은 여기에 Ctrl+V
               </td>
             </tr>
           </tbody>
-          {d.persons.length > 0 && <SummaryRow summary={summary} columns={[...columns, ...extra]} />}
+          {d.persons.length > 0 && <SummaryRow summary={summary} columns={[...columns, ...extra]} showPay={showPay} all={filter !== undefined} />}
         </table>
       </div>
-      <ul className="list-disc pl-5 text-[13px] text-slate-500">
-        <li>칸 = 과제마다 총 사업기간 참여율 하나 · 빈칸(·) = 미참여 · 미정(? 입력) = 참여하지만 참여율 모름 · 0% = 불참</li>
+      <details className="text-[13px] text-slate-500">
+        <summary className="cursor-pointer">빈칸(·) = 미참여 · 미정(? 입력) = 참여율 모름 · 0% = 불참 · 입력 방법 자세히</summary>
+      <ul className="mt-1 list-disc pl-5">
+        <li>칸 = 과제마다 총 사업기간 참여율 하나</li>
         <li>참여 기간을 따로 정하거나 연차마다 다르게 넣으려면 칸에서 오른쪽 클릭(메뉴 키) → '참여 기간 · 연차별로 다르게'</li>
         <li>방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소</li>
-        <li>
-          {HIDE_NOTE} · {PERSON_AMOUNT_NOTE}
-        </li>
+        <li>연봉은 [연봉 보기]를 누르거나 '연봉 미입력 인원' 카드를 눌러 입력</li>
+        <li>{HIDE_NOTE}</li>
       </ul>
+      </details>
       {menu && <CellMenu label={menu.label} anchor={menu.anchor} groups={menu.groups} onClose={closeMenu} />}
       {paste && (
         <PasteDialog
           dataset={d}
           cols={columns}
+          rows={rowIds}
+          colsWithAnnual={hideAnnual ? allColumns : undefined}
           {...paste}
           onClose={() => setPaste(undefined)}
           onApply={(plan) => {
@@ -381,6 +463,7 @@ function PairCell(props: {
         note={note}
         title={counted ? undefined : '기준 시점에 참여 기간이 아니라 합계에 넣지 않음'}
         marks={<CellMarks assignments={pair.assignments} detail={props.detail} />}
+        fit
         over={props.over && counted}
         onRate={props.onRate}
         onRemove={props.onRemove}
@@ -438,20 +521,55 @@ const Dash = ({ why }: { why: string }) => (
 
 const ABSENT = { beforeHire: '기준 시점에 입사 전', afterResign: '기준 시점에 퇴사', leave: '기준 시점에 휴직' } as const;
 
-/** 합계 · 잔여 · 추가 가능 인건비 · 3책5공 */
-function StatusCells({ s, person: p }: { s: RateStatus; person: Person }) {
+/** 지급구분 열: 칩, 배정이 없으면 '-' */
+const FundChips = ({ text }: { text: string }) => (
+  <span className="flex items-center gap-1 whitespace-nowrap">
+    {text === '' && '-'}
+    {text.includes('현금') && <FundChip kind="cash" />}
+    {text.includes('현물') && <FundChip kind="inKind" />}
+  </span>
+);
+
+/** 3책5공 한쪽: 상한까지 하나 남았거나 닿았을 때만 색 */
+const near = (n: number, max: number) => n >= max - 1;
+const LimitPart = ({ n, max }: { n: number; max: number }) => (
+  <span className={cx(near(n, max) && 'font-semibold text-orange-700')}>
+    {n}/{max}
+  </span>
+);
+
+/** 합계 · 잔여 · 추가 가능 인건비(연봉을 보일 때만) · 3책5공 */
+function StatusCells({ s, person: p, showPay }: { s: RateStatus; person: Person; showPay: boolean }) {
   const absent = s.presence === 'active' ? undefined : ABSENT[s.presence];
   const blocked = s.limit?.concurrent !== undefined;
   const hint = [...(s.externalBp > 0 ? [`외부 과제 ${bpToPct(s.externalBp)} 포함`] : []), ...(s.undecided ? ['참여율 미정은 0%로 보고 합산'] : [])].join('\n');
+  const tone = rateTone(s.totalBp, s.totalBp + s.remainingBp);
+  const limitParts = (
+    <>
+      <LimitPart n={s.concurrent} max={s.maxConcurrent} /> · <LimitPart n={s.pi} max={s.maxPI} />
+    </>
+  );
   return (
     <>
-      <td className={cx(TD, 'text-right font-semibold tabular-nums', s.remainingBp < 0 && 'text-red-700')} data-testid={`total-${p.id}`} title={hint || undefined}>
-        {bpToPct(s.totalBp)}
-        {s.undecided && '+'}
+      <td className={cx(TD, 'text-right font-semibold tabular-nums')} data-testid={`total-${p.id}`} data-tone={tone} title={hint || undefined}>
+        <span className={RATE_TONE_TEXT[tone]}>
+          {bpToPct(s.totalBp)}
+          {s.undecided && '+'}
+        </span>
       </td>
       <td className={cx(TD, 'text-right tabular-nums')} data-testid={`left-${p.id}`}>
-        {absent ? <Dash why={absent} /> : <span className={cx('font-semibold', s.remainingBp < 0 ? 'text-red-700' : blocked && 'text-slate-400')}>{bpToPct(s.remainingBp)}</span>}
+        {absent ? (
+          <Dash why={absent} />
+        ) : (
+          <span className="flex items-center justify-end gap-2">
+            <span className="h-2 w-20 shrink-0 overflow-hidden rounded-full bg-slate-200" aria-hidden>
+              <span className={cx('block h-full rounded-full', blocked ? 'bg-slate-400' : isLow(s) ? 'bg-orange-500' : 'bg-brand-400')} style={{ width: `${Math.max(0, Math.min(100, s.remainingBp / 100))}%` }} data-fill />
+            </span>
+            <span className={cx('min-w-12 font-semibold', s.remainingBp < 0 ? 'text-red-700' : blocked && 'text-slate-400')}>{bpToPct(s.remainingBp)}</span>
+          </span>
+        )}
       </td>
+      {showPay && (
       <td className={cx(TD, 'text-right tabular-nums')} data-testid={`left-amount-${p.id}`}>
         {absent ? (
           <Dash why={absent} />
@@ -460,65 +578,59 @@ function StatusCells({ s, person: p }: { s: RateStatus; person: Person }) {
             연봉 미입력
           </span>
         ) : (
-          <span className={cx(blocked ? 'text-slate-400' : 'text-slate-700')}>
-            <Secret kind="personAmount" text={fmtNum(s.amount)} label={`${p.name} 추가 가능 인건비`} />
-          </span>
+          <span className={cx(blocked ? 'text-slate-400' : 'text-slate-700')}>{fmtNum(s.amount)}</span>
         )}
         {!absent && s.undecided && <span className="block text-xs text-slate-500">미정 포함</span>}
       </td>
-      <td className={cx(TD, 'text-[13px] whitespace-nowrap')} data-testid={`limit-${p.id}`}>
-        <span className="tabular-nums">
-          동시수행 {s.concurrent}/{s.maxConcurrent} · 책임 {s.pi}/{s.maxPI}
-        </span>
-        {s.limit && (
-          <span className="block">
-            <HintTag
-              tone="warning"
-              text={blocked ? '동시수행 상한' : '책임 상한'}
-              hint={[...(blocked ? [`동시수행 ${s.concurrent}개 · 새 과제에 참여할 수 없음`] : []), ...(s.limit.pi !== undefined ? [`책임 과제 ${s.pi}개 · 새 과제의 연구책임자가 될 수 없음`] : [])].join('\n')}
-            />
-          </span>
+      )}
+      <td className={cx(TD, 'text-[13px] whitespace-nowrap text-slate-500 tabular-nums')} data-testid={`limit-${p.id}`}>
+        {s.limit ? (
+          <HintText
+            hint={[...(blocked ? [`동시수행 ${s.concurrent}개 · 새 과제에 참여할 수 없음`] : []), ...(s.limit.pi !== undefined ? [`책임 과제 ${s.pi}개 · 새 과제의 연구책임자가 될 수 없음`] : [])].join('\n')}
+            label={`동시수행 ${s.concurrent}/${s.maxConcurrent}, 책임 ${s.pi}/${s.maxPI}, 상한`}
+            className="underline decoration-dotted underline-offset-4"
+          >
+            {limitParts}
+          </HintText>
+        ) : (
+          <span title={`동시수행 ${s.concurrent}/${s.maxConcurrent} · 책임 ${s.pi}/${s.maxPI}`}>{limitParts}</span>
         )}
       </td>
     </>
   );
 }
 
-/** 합계 줄: 잔여 참여율 합(인원 환산) · 연봉 있는 인원 수 · 추가 가능 인건비 합 · 연봉 없는 인원의 잔여 합 */
-function SummaryRow({ summary: s, columns }: { summary: RateSummary; columns: SheetCol[] }) {
+/**
+ * 합계 줄: 잔여 참여율 합(인원 환산), 연봉을 보일 때는 연봉 있는 인원 수와 추가 가능 인건비 합. 제외·상한 설명은 요약 카드에 있다.
+ * 거르는 중에도 늘 전체 합계 (한 명만 남았을 때 합계로 그 사람의 금액이 드러나지 않게)
+ */
+function SummaryRow({ summary: s, columns, showPay, all }: { summary: RateSummary; columns: SheetCol[]; showPay: boolean; all: boolean }) {
   const cell = 'sticky bottom-0 z-10 border-t border-sage-300 bg-sage-50 px-2 py-2 align-top';
   const annualAt = columns.findIndex((c) => c.kind === 'annual');
   return (
     <tfoot data-testid="sheet-summary">
       <tr>
         <th scope="row" className={cx(cell, FIRST, 'z-20 text-left font-semibold')}>
-          합계 {s.people}명
+          {all && '전체 '}합계 {s.people}명
           {s.left > 0 && <span className="block text-xs font-normal text-slate-500">입사 전·퇴사·휴직 {s.left}명 제외</span>}
         </th>
         {annualAt > 1 && <td colSpan={annualAt - 1} className={cell} />}
-        <td className={cx(cell, 'text-right text-[13px] whitespace-nowrap')} data-testid="sum-salary">
-          연봉 있음 {s.withSalary}명
-        </td>
-        <td colSpan={columns.length - annualAt} className={cell} />
+        {annualAt > 0 && (
+          <td className={cx(cell, 'text-right text-[13px] whitespace-nowrap')} data-testid="sum-salary">
+            연봉 있음 {s.withSalary}명
+          </td>
+        )}
+        <td colSpan={columns.length - Math.max(annualAt, 0)} className={cell} />
         <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-left">
           <span className="font-semibold">{bpToPct(s.remainingBp)}</span>
           <span className="block text-xs whitespace-nowrap text-slate-600">{headcount(s.remainingBp)}</span>
         </td>
-        <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-amount">
-          <span className="font-semibold">{fmtNum(s.amount)}</span>
-        </td>
-        <td colSpan={2} className={cx(cell, 'text-[13px] text-slate-600')} data-testid="sum-notes">
-          {s.noSalary > 0 && (
-            <span className="block">
-              연봉 없는 {s.noSalary}명의 잔여 {bpToPct(s.noSalaryBp)}는 금액에서 제외
-            </span>
-          )}
-          {s.limited.people > 0 && (
-            <span className="block text-orange-800">
-              동시수행 상한 {s.limited.people}명의 잔여 {bpToPct(s.limited.remainingBp)}가 들어 있음 (새 과제 참여 불가)
-            </span>
-          )}
-        </td>
+        {showPay && (
+          <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-amount">
+            <span className="font-semibold">{fmtNum(s.amount)}</span>
+          </td>
+        )}
+        <td colSpan={2} className={cell} />
       </tr>
     </tfoot>
   );
@@ -526,20 +638,47 @@ function SummaryRow({ summary: s, columns }: { summary: RateSummary; columns: Sh
 
 const STATE_TEXT = { active: '', before: '시작 전', ended: '종료', none: '사업기간 없음' } as const;
 
+interface SortProps {
+  sorted?: 'ascending' | 'descending';
+  onSort: () => void;
+}
+/** 정렬 중인 열의 화살표 (방향은 aria-sort로 낭독) */
+const SortMark = ({ sorted }: { sorted?: SortProps['sorted'] }) =>
+  sorted ? (
+    <svg viewBox="0 0 10 10" className="ml-1 inline h-2.5 w-2.5 text-slate-800" fill="currentColor" aria-hidden>
+      <path d={sorted === 'descending' ? 'M1 3h8L5 8z' : 'M1 7h8L5 2z'} />
+    </svg>
+  ) : null;
+
+/** 누르면 그 열로 정렬, 다시 누르면 반대로 (D82) */
+function SortHead({ sorted, onSort, right, title, className, children }: SortProps & { right?: boolean; title?: string; className?: string; children: ReactNode }) {
+  return (
+    <th scope="col" aria-sort={sorted} className={cx(TH, 'whitespace-nowrap', right ? 'text-right' : 'text-left', className)}>
+      <button type="button" title={title ?? '누르면 정렬'} className={cx('hover:text-slate-900 hover:underline', sorted && 'font-semibold text-slate-900')} onClick={onSort}>
+        {children}
+        <SortMark sorted={sorted} />
+      </button>
+    </th>
+  );
+}
+
 /** 과제 열 제목: 과제명 최대 두 줄, 그 아래 사업기간. 전체 이름은 마우스·포커스로 (D64) */
-function HeadCell({ col, code, assumed }: { col: SheetCol; code?: string; assumed?: boolean }) {
+function HeadCell({ col, code, assumed, ...sort }: { col: SheetCol; code?: string; assumed?: boolean } & SortProps) {
   if (col.kind !== 'rate')
     return (
-      <th scope="col" className={cx(TH, 'whitespace-nowrap', col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'fund' && 'min-w-24',col.kind === 'name' && cx(FIRST, 'z-20'))}>
+      <SortHead {...sort} right={col.kind === 'annual'} className={cx(col.kind === 'name' && cx(FIRST, 'z-20'))}>
         {col.label}
-      </th>
+      </SortHead>
     );
   const state = STATE_TEXT[col.state];
   const hint = [col.label, ...(assumed ? ["신규 과제 검토에서 '가정으로 포함'한 검토안 · 읽기 전용"] : []), ...(code ? [`과제번호 ${code}`] : []), ...(col.span ? [`사업기간 ${fullRange(col.span)}`] : ["사업기간을 넣어야 참여율을 넣을 수 있음"]), ...(state && col.span ? [`기준 시점에 ${state} · 합계에 넣지 않음`] : [])].join('\n');
   return (
-    <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom', assumed && 'border-l border-dashed border-l-brand-600')}>
-      <HintText hint={hint} className="ml-auto block max-w-38 text-right">
-        <span className="line-clamp-2 font-semibold wrap-anywhere break-keep text-slate-800">{col.label}</span>
+    <th scope="col" aria-sort={sort.sorted} className={cx(TH, 'min-w-24 text-right align-bottom', assumed && 'border-l border-dashed border-l-brand-600')}>
+      <HintText hint={hint} className="ml-auto block max-w-38 text-right" onClick={sort.onSort}>
+        <span className="line-clamp-2 font-semibold wrap-anywhere break-keep text-slate-800">
+          {col.label}
+          <SortMark sorted={sort.sorted} />
+        </span>
         {col.span && <span className="block text-xs whitespace-nowrap">{fullRange(col.span)}</span>}
         {state && <span className="block text-xs">{state}</span>}
       </HintText>

@@ -4,6 +4,7 @@ import { createStore } from 'zustand/vanilla';
 import type { Issue, IssueLevel } from '../domain/types';
 import { appStore } from '../store';
 import type { OptionalColumn } from './sheet/model';
+import type { SheetFilter, SheetSort } from './sheet/order';
 
 export type TabId = 'sheet' | 'calc' | 'detail' | 'capacity' | 'settings';
 export type DetailView = 'table' | 'heatmap' | 'issues' | 'agreement';
@@ -29,6 +30,10 @@ export interface SheetView {
   assumed?: boolean;
   /** [열 설정]으로 켠 열 */
   shown: OptionalColumn[];
+  /** 줄 순서. 없으면 잔여 큰 순 (D82) */
+  sort?: SheetSort;
+  /** 요약 카드로 거르기 */
+  filter?: SheetFilter;
 }
 
 /** 사람별 배정 창을 열 때 (D63) */
@@ -103,7 +108,8 @@ export const navStore = createStore<NavState>()((set) => ({
   focus: (target, panel) => {
     if (appStore.getState().settings.settlement === true) return set({ tab: 'calc', highlight: target ? { ...target, seq: ++seq } : undefined, ...(panel ? { panel } : {}) });
     // 급여 정산 기능을 끄면 계산기가 없으므로 참여율 현황의 그 사람 줄로. 배정이 원인이면 배정 창을 엶 (D70)
-    set({ tab: 'sheet', ...(panel ? { panel } : {}), ...(target?.kind === 'cell' ? { assign: { personId: target.personId, projectId: target.projectId } } : {}) });
+    // 요약 카드로 거른 채면 그 사람이 안 보일 수 있어 필터를 풂
+    set((s) => ({ tab: 'sheet', sheet: { ...s.sheet, filter: undefined }, ...(panel ? { panel } : {}), ...(target?.kind === 'cell' ? { assign: { personId: target.personId, projectId: target.projectId } } : {}) }));
     if (target && target.kind !== 'project') scrollToElement(`sheet-${target.personId}`);
   },
 }));

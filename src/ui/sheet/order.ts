@@ -1,0 +1,49 @@
+/** 참여율 현황의 줄 순서와 요약 카드 필터 (D82). 화면용 순수 함수, 값은 모두 engine/rateStatus.ts에서 받는다 */
+import type { Person } from '../../domain/types';
+import type { RateStatus } from '../../engine/rateStatus';
+
+/** 열 key(과제 열은 과제 id) 또는 total · left · amount · limit · state */
+export interface SheetSort {
+  key: string;
+  desc: boolean;
+}
+export const DEFAULT_SORT: SheetSort = { key: 'left', desc: true };
+/** 처음 누르면 큰 값부터인 열. 나머지(이름·직급·날짜 등)는 가나다·빠른 순 */
+const TEXT_KEYS = new Set(['name', 'position', 'hireDate', 'resignDate', 'fund', 'state']);
+export const nextSort = (now: SheetSort, key: string): SheetSort => ({ key, desc: now.key === key ? !now.desc : !TEXT_KEYS.has(key) });
+
+/** 요약 카드를 눌러 거르기 */
+export type SheetFilter = 'left' | 'amount' | 'low' | 'noSalary';
+/** 잔여가 이 값 이하이면 '거의 없음' (표시 기준, 규정 수치 아님) */
+export const LOW_LEFT_BP = 500;
+
+export const isLow = (s: RateStatus) => s.presence === 'active' && s.remainingBp <= LOW_LEFT_BP;
+
+export function matches(filter: SheetFilter, s: RateStatus): boolean {
+  if (s.presence !== 'active') return false;
+  if (filter === 'left') return s.remainingBp > 0;
+  if (filter === 'amount') return (s.amount ?? 0) > 0;
+  return filter === 'low' ? isLow(s) : s.amount === undefined;
+}
+
+type SortValue = string | number | undefined;
+
+/** 값이 없는 사람(잔여는 입사 전·퇴사·휴직)은 방향과 관계없이 맨 아래, 같은 값은 등록 순 */
+export function orderIds(persons: readonly Person[], sort: SheetSort, value: (p: Person) => SortValue): string[] {
+  const rows = persons.map((p, i) => ({ id: p.id, i, v: value(p) }));
+  const cmp = (a: string | number, b: string | number) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'ko'));
+  rows.sort((a, b) => {
+    if (a.v === undefined || b.v === undefined) return a.v === b.v ? a.i - b.i : a.v === undefined ? 1 : -1;
+    return cmp(a.v, b.v) * (sort.desc ? -1 : 1) || a.i - b.i;
+  });
+  return rows.map((r) => r.id);
+}
+
+/** 합계·잔여·3책5공·금액 열의 값. 그 밖의 열은 undefined를 돌려주지 않고 화면에서 정한다 */
+export function statusValue(key: string, s: RateStatus): SortValue {
+  if (key === 'total') return s.totalBp;
+  if (key === 'limit') return s.concurrent * 1000 + s.pi;
+  if (s.presence !== 'active') return undefined;
+  return key === 'amount' ? s.amount : s.remainingBp;
+}
+export const STATUS_KEYS = ['total', 'left', 'amount', 'limit'] as const;

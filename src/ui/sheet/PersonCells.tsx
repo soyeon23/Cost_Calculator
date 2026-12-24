@@ -2,7 +2,6 @@
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Person } from '../../domain/types';
 import { annualLock, COLUMN_LABEL, rowErrors, tidy, toPersons, toRow, type Column } from '../people/model';
-import { Secret, SecretInput } from '../components/Secret';
 import { thisMonth } from '../calculator/model';
 import { navStore } from '../nav';
 import { cx, inputCls } from '../util';
@@ -34,6 +33,8 @@ export function NameCell(props: { person: Person; duplicate: boolean; onMove: Mo
 export function PersonCell(props: {
   person: Person;
   col: Exclude<Column, 'name'>;
+  /** 연봉을 가린 채 '연봉 미입력' 인원만 볼 때: 이미 들어 있는 금액은 보이지 않음 */
+  hideAnnual?: boolean;
   onSave: (next: Person, label: string) => void;
   onMove: Move;
   onPaste?: (e: ClipboardEvent<HTMLInputElement>) => void;
@@ -71,15 +72,15 @@ export function PersonCell(props: {
     } else moveByKey(e, (dx, dy) => commit() && props.onMove(dx, dy), typed.current !== null);
   };
 
-  if (col === 'annual' && annualLock(p))
+  if (col === 'annual' && (annualLock(p) || (props.hideAnnual && row.annual !== '')))
     return (
       <span className="inline-flex items-center gap-1 whitespace-nowrap">
-        <Secret text={row.annual} label={label} />
+        {props.hideAnnual ? '' : row.annual}
         <button
           type="button"
           className="text-[13px] text-brand-700 hover:underline"
-          title={`${annualLock(p)} · 인력 상세에서 수정`}
-          aria-label={`${label}: ${annualLock(p)} · 인력 상세에서 수정`}
+          title={`${annualLock(p) ?? '연봉 가림'} · 인력 상세에서 수정`}
+          aria-label={`${label}: ${annualLock(p) ?? '연봉 가림'} · 인력 상세에서 수정`}
           onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id, section: 'salary' })}
         >
           상세 ›
@@ -89,18 +90,16 @@ export function PersonCell(props: {
   const shared = { value: text ?? row[col], placeholder: PLACEHOLDER[col], onBlur: commit, onKeyDown, onPaste: props.onPaste };
   return (
     <span data-editing={text !== null || undefined}>
-      {col === 'annual' ? (
-        <SecretInput {...shared} ariaLabel={label} invalid={error !== undefined} selectOnFocus className={cx(WIDTH[col], SCROLL_MARGIN)} onChange={setText} />
-      ) : (
-        <input
-          {...shared}
-          aria-label={label}
-          aria-invalid={error !== undefined || undefined}
-          className={cx(inputCls, WIDTH[col], SCROLL_MARGIN, col !== 'position' && 'tabular-nums', error && 'border-red-500')}
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => setText(e.target.value)}
-        />
-      )}
+      <input
+        {...shared}
+        aria-label={label}
+        aria-invalid={error !== undefined || undefined}
+        autoComplete="off"
+        inputMode={col === 'annual' ? 'numeric' : undefined}
+        className={cx(inputCls, WIDTH[col], SCROLL_MARGIN, col !== 'position' && 'tabular-nums', col === 'annual' && 'text-right', error && 'border-red-500')}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setText(e.target.value)}
+      />
       {error && (
         <span role="alert" className="block text-left text-xs text-red-700">
           {error}

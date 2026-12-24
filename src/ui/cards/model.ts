@@ -93,7 +93,7 @@ function personPresets(d: Dataset, personId: string) {
   return presets.length > 0 ? presets : [resolvePreset(d.presets, undefined)];
 }
 
-/** 막대: 전체 폭 = 상한의 120%, 상한 위치에 세로선, 상한을 넘을 때만 빨강 */
+/** 막대: 전체 폭 = 상한의 120%, 상한 위치에 세로선. 색은 util.ts의 rateTone (D82) */
 export const BAR_SCALE = 1.2;
 export function barGeometry(maxBp: number, limitBp: number): { fillPct: number; tickPct: number; over: boolean } {
   const full = Math.max(limitBp, 1) * BAR_SCALE;

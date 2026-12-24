@@ -252,11 +252,21 @@ function spansText(p: PairRate): string {
 
 const looksLikeName = (t: string) => t !== '' && !UNDECIDED.test(t) && !readNumber(t.replace(/,/g, '')) && !/^\d[\d.\-/ ]*$/.test(t) && readWon(t) === null;
 
+/** 그 열의 값이 모두 참여율일 수 없는 금액(100 초과)인지. 빈칸은 넘어감 */
+function hasAnnualAt(cells: string[][], col: number): boolean {
+  const won = cells.map((r) => (r[col] ?? '').trim()).filter((t) => t !== '');
+  return col > 0 && won.length > 0 && won.every((t) => (readWon(t) ?? 0) > 100);
+}
+
 export interface PasteInput {
   cells: string[][];
   cols: readonly SheetCol[];
   /** 선택한 칸. 없으면 첫 사람의 이름 칸 */
   at?: { row: number; col: number };
+  /** 화면에 보이는 줄 순서(사람 id). 이름 없이 붙여넣으면 이 순서로 맞춤. 없으면 등록 순 (D82) */
+  rows?: readonly string[];
+  /** 연봉 열을 숨긴 동안의 모든 열: 이름부터 붙여넣은 내용에 연봉 금액이 있으면 이 순서로 읽음 */
+  colsWithAnnual?: readonly SheetCol[];
   /** 비율로 볼 수 있을 때의 선택 (기본 비율) */
   mode?: RatioMode;
   /** '바꾸지 않는 칸'도 전체 기간 값 하나로 바꿈 */
@@ -270,10 +280,12 @@ export interface PasteInput {
 }
 
 export function planPaste(d: Dataset, input: PasteInput): PastePlan {
-  const { cells, cols, ym, newId } = input;
+  const { cells, ym, newId } = input;
   const at = input.at ?? { row: 0, col: 0 };
   const problems: PasteProblem[] = [];
   const head = readHead(d, cells, input.aliases);
+  const full = input.colsWithAnnual;
+  const cols = full && head.lines === 0 && at.col === 0 && hasAnnualAt(cells, full.findIndex((c) => c.kind === 'annual')) ? full : input.cols;
 
   // 열 맞추기: map[붙여넣은 열] = 뜻
   let map: (Target | undefined)[];
@@ -324,7 +336,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       person = same[0];
       row = person ? toRow(person, ym) : { ...emptyRow(newId()), name };
     } else {
-      person = d.persons[at.row + i];
+      person = input.rows ? d.persons.find((p) => p.id === input.rows![at.row + i]) : d.persons[at.row + i];
       if (!person) return void fail('이름', line.join(' '), '맞는 사람 행이 없음 · 첫 열에 이름을 넣으면 새 사람으로 추가', true);
       row = toRow(person, ym);
     }

@@ -17,10 +17,12 @@ export function PasteDialog(props: {
   /** 칸에 바로 붙여넣은 글자. 없으면 붙여넣을 자리를 먼저 보임 */
   text?: string;
   at?: { row: number; col: number };
+  rows?: readonly string[];
+  colsWithAnnual?: readonly SheetCol[];
   onApply: (plan: PastePlan) => void;
   onClose: () => void;
 }) {
-  const { dataset, cols, at, onClose } = props;
+  const { dataset, cols, at, rows, colsWithAnnual, onClose } = props;
   const [text, setText] = useState(props.text);
   const [mode, setMode] = useState<RatioMode>('ratio');
   const [overwrite, setOverwrite] = useState(false);
@@ -33,13 +35,13 @@ export function PasteDialog(props: {
     if (text === undefined) return undefined;
     const withDrafts = (d: Dataset): Dataset => (drafts.length > 0 ? { ...d, projects: [...d.projects, ...drafts] } : d);
     const make = (all: boolean): PastePlan => {
-      const p = planPaste(withDrafts(dataset), { cells: parseClipboard(text), cols, at, mode, overwrite: all, aliases, settlement, ym: thisMonth(), newId: () => newId('id') });
+      const p = planPaste(withDrafts(dataset), { cells: parseClipboard(text), cols, at, rows, colsWithAnnual, mode, overwrite: all, aliases, settlement, ym: thisMonth(), newId: () => newId('id') });
       return { ...p, apply: (now) => p.apply(withDrafts(now)) };
     };
     const base = make(false);
     // 목록은 선택을 켜도 그대로 보여 준다 (무엇이 바뀌는지 알 수 있게)
     return { held: base.held, plan: overwrite && base.held.length > 0 ? make(true) : base };
-  }, [dataset, cols, text, at, mode, overwrite, settlement, drafts, aliases]);
+  }, [dataset, cols, text, at, rows, colsWithAnnual, mode, overwrite, settlement, drafts, aliases]);
   const plan = plans?.plan;
   const held = plans?.held ?? [];
   useEffect(() => ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(), [text]);
@@ -67,7 +69,7 @@ export function PasteDialog(props: {
             <ul className="list-disc pl-5 text-[13px] text-slate-600">
               <li>회사 시트를 머리글까지 복사 · 이름, 과제명(또는 과제번호) 열을 이름으로 맞춤 · 연봉, 직급, 입사일, 퇴사일도 읽음</li>
               <li>지급구분(현금/현물) 열은 옆 과제에 붙임 · 과제명 아래 '지급구분 · 참여율' 두 줄 머리글도 읽음</li>
-              <li>머리글이 없으면 표에 보이는 순서: {cols.map((c) => c.label).join(' · ')}</li>
+              <li>머리글이 없으면 표에 보이는 순서: {(colsWithAnnual ?? cols).map((c) => c.label).join(' · ')}</li>
               <li>표의 칸을 고르고 Ctrl+V를 눌러도 됨 (그 칸부터 채움)</li>
             </ul>
           </>

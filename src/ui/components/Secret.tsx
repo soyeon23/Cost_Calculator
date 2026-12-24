@@ -3,8 +3,9 @@
  * - 기본은 가림. 칸마다 눈 버튼으로 그 칸만, '연봉 모두 보기 / 가리기'로 한꺼번에 바꾼다.
  * - 보기 상태는 어디에도 저장하지 않는다: 새로고침하거나 화면·창을 다시 열면 가림.
  * - 가린 값은 화면 요소(글자·설명·입력값)에도 넣지 않는다.
+ * - 참여율 현황은 칸별 눈 버튼 없이 연봉·사람별 금액 열을 통째로 숨긴다 (D82).
  */
-import { createContext, useContext, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useApp } from '../../store';
 import { navStore, useNav } from '../nav';
 import { btn, cx, inputCls } from '../util';
@@ -24,23 +25,12 @@ export const PERSON_AMOUNT_NOTE = '사람별 금액은 연봉과 함께 가림 �
 /** 설정 '인건비 금액도 가리기'가 켜졌는지. 금액이 든 마우스 설명을 뺄 때 */
 export const useAmountsHidden = () => useApp((s) => s.settings.hideAmounts === true);
 
-type Own = { seq: number; shown: boolean } | undefined;
-const GroupContext = createContext<[Own, (own: Own) => void] | undefined>(undefined);
-
-/** 한 사람의 연봉과 사람별 금액을 묶음: 어느 눈 버튼을 눌러도 함께 보이고 함께 가려진다 (D71) */
-export function SecretGroup({ children }: { children: ReactNode }) {
-  const state = useState<Own>();
-  return <GroupContext.Provider value={state}>{children}</GroupContext.Provider>;
-}
-
-/** 칸 하나(또는 묶음)의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
+/** 칸 하나의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
 function useReveal(kind: SecretKind): { hideable: boolean; shown: boolean; toggle: () => void } {
   const all = useNav((s) => s.showSecrets);
   const seq = useNav((s) => s.secretSeq);
   const hideAmounts = useAmountsHidden();
-  const single = useState<Own>();
-  const group = useContext(GroupContext);
-  const [own, setOwn] = kind !== 'amount' && group ? group : single;
+  const [own, setOwn] = useState<{ seq: number; shown: boolean }>();
   const hideable = kind !== 'amount' || hideAmounts;
   const shown = !hideable || (own?.seq === seq ? own.shown : all);
   return { hideable, shown, toggle: () => setOwn({ seq, shown: !shown }) };
@@ -156,12 +146,12 @@ export function SecretInput(props: {
 }
 
 /** 화면 위 '연봉 모두 보기 / 가리기' */
-export function RevealAllButton({ className }: { className?: string }) {
+export function RevealAllButton({ className, column }: { className?: string; /** 참여율 현황: 칸별 눈 버튼 없이 연봉 열을 통째로 보이고 숨김 (D82) */ column?: boolean }) {
   const shown = useNav((s) => s.showSecrets);
   const amounts = useAmountsHidden();
   return (
     <button type="button" title={HIDE_NOTE} className={cx(btn.base, btn.secondary, 'whitespace-nowrap', className)} onClick={() => navStore.getState().setShowSecrets(!shown)}>
-      {amounts ? '연봉·금액' : '연봉'} 모두 {shown ? '가리기' : '보기'}
+      {column ? '연봉' : amounts ? '연봉·금액 모두' : '연봉 모두'} {shown ? '가리기' : '보기'}
     </button>
   );
 }

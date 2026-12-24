@@ -1,4 +1,5 @@
 /** 표의 칸 메뉴 (오른쪽 클릭·메뉴 키). 위아래 방향키로 고르고 Enter로 실행, Esc로 닫힘 (수정 묶음 3, D61) */
+import { FundWords } from '../components/Fund';
 import { cx } from '../util';
 import { CellPopup } from './RateCell';
 
@@ -54,7 +55,7 @@ export function CellMenu({ label, anchor, groups, onClose }: { label: string; an
                   {x.checked ? '✓' : ''}
                 </span>
               )}
-              {x.label}
+              <span>{x.checked === undefined ? x.label : <FundWords text={x.label} />}</span>
             </button>
           ))}
         </div>

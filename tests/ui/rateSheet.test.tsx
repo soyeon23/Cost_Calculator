@@ -39,6 +39,8 @@ const open = (d: Dataset, sheet: Partial<ReturnType<typeof navStore.getState>['s
 };
 const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
 const text = (id: string) => screen.getByTestId(id).textContent;
+/** 보이는 사람 줄의 순서 */
+const rowIds = () => screen.queryAllByTestId(/^sheet-row-/).map((r) => r.dataset.testid!.replace('sheet-row-', ''));
 /** 사람별 금액은 연봉과 함께 가려져 있으므로 값을 확인할 때 모두 보기 (D71) */
 const showAll = () => act(() => navStore.getState().setShowSecrets(true));
 const setDate = (v: string) => {
@@ -77,7 +79,7 @@ describe('가정 포함 보기 (D80)', () => {
     expect(text('sheet-assumed')).toContain('기준 시점(2026-12-23)에 시작 전인 가정 1건은 합계에 없음');
     fireEvent.click(screen.getByRole('button', { name: '2027-01-01 기준으로 보기' }));
     expect(text('sheet-assumed')).toBe('가정 포함: 신규A(2027-01~12) · 실제 배정은 그대로');
-    expect([text('total-E'), text('left-E'), text('limit-E')]).toEqual(['30%', '70%', '동시수행 1/5 · 책임 1/3']);
+    expect([text('total-E'), text('left-E'), text('limit-E')]).toEqual(['30%', '70%', '1/5 · 1/3']);
     expect([text('total-C'), text('left-C'), text('total-B')]).toEqual(['38%', '62%', '40%']);
     expect(text('assumed-sa-E')).toBe('연구책임자현물30%');
     expect(text('assumed-sa-B')).toBe('·');
@@ -103,21 +105,92 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     ]);
     expect(text('left-amount-B')).toBe('28,800,000');
     expect(text('left-amount-A')).toBe('연봉 미입력');
-    expect(text('limit-D')).toBe('동시수행 2/5 · 책임 0/3');
-    expect(text('limit-G')).toBe('동시수행 5/5 · 책임 0/3동시수행 상한');
-    expect(text('limit-H')).toBe('동시수행 3/5 · 책임 3/3책임 상한');
-    expect(text('state-A')).toContain('연차별 확인 권장');
-    expect(text('state-D')).not.toContain('연차별 확인 권장');
+    expect(['D', 'G', 'H'].map((id) => text(`limit-${id}`))).toEqual(['2/5 · 0/3', '5/5 · 0/3', '3/5 · 3/3']);
+    // 상한까지 하나 남았거나 닿은 쪽만 색 (D82)
+    const colored = (id: string) => [...screen.getByTestId(`limit-${id}`).querySelectorAll('.text-orange-700')].map((x) => x.textContent);
+    expect([colored('D'), colored('G'), colored('H')]).toEqual([[], ['5/5'], ['3/3']]);
+    act(() => within(screen.getByTestId('limit-G')).getByRole('button').focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('동시수행 5개 · 새 과제에 참여할 수 없음');
+    // 상태는 예외만
+    expect([text('state-A'), text('state-D'), text('state-E')]).toEqual(['연차별 확인 권장', '', '미배정']);
   });
 
-  it('합계 줄: 잔여 합(인원 환산) · 연봉 있는 인원 · 금액 합 · 연봉 없는 인원의 잔여 · 동시수행 상한', () => {
+  it('합계 줄: 잔여 합(인원 환산), 연봉을 보일 때 연봉 있는 인원 · 금액 합', () => {
     open(appendixData());
     expect(text('sheet-summary')).toContain('합계 8명');
-    expect(text('sum-salary')).toBe('연봉 있음 1명');
     expect(text('sum-left')).toBe('401%약 4.0명분');
-    expect(text('sum-amount')).toBe('28,800,000');
-    expect(text('sum-notes')).toContain('연봉 없는 7명의 잔여 341%는 금액에서 제외');
-    expect(text('sum-notes')).toContain('동시수행 상한 1명의 잔여 40%가 들어 있음');
+    expect(screen.queryByTestId('sum-amount')).toBeNull();
+    showAll();
+    expect([text('sum-salary'), text('sum-amount')]).toEqual(['연봉 있음 1명', '28,800,000']);
+  });
+
+  it('요약 카드 4개: 값, 누르면 해당 인원만, 다시 누르면 전체 (D82)', () => {
+    open(appendixData());
+    expect(['left', 'amount', 'low', 'noSalary'].map((k) => text(`card-${k}`))).toEqual([
+      '잔여 합401% 약 4.0명분동시수행 상한 1명의 40% 포함 (새 과제 불가)',
+      '추가 가능 인건비 (연간)28,800,000원연봉 있는 1명 기준',
+      '잔여 5% 이하 인원1명',
+      '연봉 미입력 인원7명잔여 341%는 금액에서 제외',
+    ]);
+    const card = (k: string) => screen.getByTestId(`card-${k}`);
+    fireEvent.click(card('low'));
+    expect([rowIds(), card('low').getAttribute('aria-pressed'), text('sheet-filter')]).toEqual([['A'], 'true', '잔여 5% 이하 1명만 표시 전체 보기']);
+    expect(text('sheet-summary')).toContain('전체 합계 8명'); // 거르는 중에도 전체 합계
+    fireEvent.click(card('amount'));
+    expect(rowIds()).toEqual(['B']);
+    expect(document.body.innerHTML).not.toContain('48,000,000');
+    fireEvent.click(card('left'));
+    expect(rowIds()).toHaveLength(8);
+    fireEvent.click(card('left'));
+    expect(screen.queryByTestId('sheet-filter')).toBeNull();
+  });
+
+  it("'연봉 미입력' 카드: 가린 상태에서도 연봉 칸이 나오고, 넣는 즉시 목록에서 빠짐", () => {
+    open(appendixData());
+    expect(heads()).not.toContain('연봉');
+    fireEvent.click(screen.getByTestId('card-noSalary'));
+    expect(heads()).toContain('연봉');
+    expect(rowIds()).toHaveLength(7);
+    type(field('가상A 연봉'), '51,000,000');
+    expect(rowIds()).toHaveLength(6);
+    expect(document.body.innerHTML).not.toContain('51,000,000');
+    expect(text('card-noSalary')).toContain('6명');
+  });
+
+  it('기본은 잔여 큰 순, 열 머리를 누르면 정렬·다시 누르면 반대. 잔여 5% 이하 행은 연한 주황 (D82)', () => {
+    open(appendixData());
+    expect(rowIds()).toEqual(['E', 'C', 'H', 'B', 'G', 'F', 'D', 'A']);
+    expect(screen.getByTestId('sheet-row-A').className).toContain('bg-orange-50');
+    expect(screen.getByTestId('sheet-row-D').className).not.toContain('bg-orange-50');
+    const press = (name: string) => fireEvent.click(within(screen.getAllByRole('columnheader').find((h) => h.textContent!.startsWith(name))!).getByRole('button'));
+    press('이름');
+    expect(rowIds()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+    press('이름');
+    expect(rowIds()[0]).toBe('H');
+    press('합계');
+    expect([rowIds()[0], screen.getAllByRole('columnheader').find((h) => h.textContent === '합계')!.getAttribute('aria-sort')]).toEqual(['A', 'descending']);
+    // 연봉으로 정렬한 채 가리면 순서로 짐작할 수 없게 기본 순서로
+    showAll();
+    press('연봉');
+    expect(rowIds()[0]).toBe('B');
+    act(() => navStore.getState().setShowSecrets(false));
+    expect(rowIds()[0]).toBe('E');
+  });
+
+  it('상태 색: 80% 미만 없음, 80~99% 주황, 정확히 100% 진한 회색 테두리, 초과 빨강 (D82)', () => {
+    open(base({ persons: ['a', 'b', 'c', 'd'].map((id) => person({ id, name: id })), assignments: [79.99, 80, 100].map((r, i) => asg('x', r, { id: `t${i}`, personId: 'abc'[i]! })).concat(asg('x', 60, { id: 't3', personId: 'd' }), asg('y', 41, { id: 't4', personId: 'd' })) }));
+    expect(['a', 'b', 'c', 'd'].map((id) => screen.getByTestId(`total-${id}`).dataset.tone)).toEqual(['normal', 'warn', 'full', 'over']);
+    expect(screen.getByTestId('total-c').innerHTML).not.toMatch(/brand|green/);
+    expect((screen.getByTestId('left-b').querySelector('[data-fill]') as HTMLElement).style.width).toBe('20%');
+  });
+
+  it('값을 고쳐도 줄이 옮겨 다니지 않고, [다시 정렬]을 누르면 새 순서로', () => {
+    open(appendixData());
+    const projectY = current().projects.find((p) => p.name === '과제Y')!;
+    type(rate('가상E', projectY.name), '95');
+    expect(rowIds()[0]).toBe('E');
+    fireEvent.click(screen.getByRole('button', { name: '다시 정렬' }));
+    expect([rowIds()[0], screen.queryByRole('button', { name: '다시 정렬' })]).toEqual(['C', null]);
   });
 
   it('기준 시점을 바꾸면 그날 진행 중인 과제만: 과제Y가 끝난 2027-09. 읽을 수 없으면 오늘', () => {
@@ -138,25 +211,29 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
 describe('표 보기', () => {
   it('열: 이름 · 연봉 · 과제마다 하나(과제명 + 사업기간) · 합계 · 잔여 · 추가 가능 인건비 · 3책5공 · 상태, 과제·열 설정', () => {
     open(base({ assignments: [asg('x', 10, { fundSource: 'cashMinistry' }), asg('y', 10, { id: 'y1' })] }));
-    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비잔여 기준 · 연간', '3책5공', '상태']);
+    // 연봉을 가린 동안에는 연봉·추가 가능 인건비 열이 없음 (D82)
+    expect(heads()).toEqual(['이름', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '3책5공', '상태']);
+    showAll();
+    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공', '상태']);
     fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: 'y' } });
     for (const c of ['직급', '입사일', '퇴사일', '지급구분']) fireEvent.click(screen.getByLabelText(c));
     expect(heads().slice(0, 7)).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', `과제Y${SPAN}`]);
-    expect(document.querySelector('[data-cell="0-5"]')!.textContent).toBe('현금·현물');
-    expect(document.querySelector('[data-cell="1-5"]')!.textContent).toBe('-');
+    // 잔여가 큰 가상B가 첫 줄
+    expect(document.querySelector('[data-cell="0-5"]')!.textContent).toBe('-');
+    expect([...document.querySelectorAll('[data-cell="1-5"] [data-fund]')].map((x) => x.textContent)).toEqual(['현금', '현물']);
   });
 
   it('과제 열 제목: 포커스로 전체 이름 · 과제번호 · 기간. 기간이 없는 과제도 알림', () => {
     const name = '이름이 아주 긴 가상 품질예측 인공지능 플랫폼 개발 과제';
     open(base({ projects: [project({ id: 'x', code: 'RS-0000-1', name, periods: YEARS }), project({ id: 'n', name: '기간 없음', periods: [] })] }));
-    expect(heads().slice(2, 4)).toEqual([`${name}${SPAN}`, '기간 없음사업기간 없음']);
-    act(() => within(screen.getAllByRole('columnheader')[2]!).getByRole('button').focus());
+    expect(heads().slice(1, 3)).toEqual([`${name}${SPAN}`, '기간 없음사업기간 없음']);
+    act(() => within(screen.getAllByRole('columnheader')[1]!).getByRole('button').focus());
     expect(screen.getByRole('tooltip').textContent).toContain(`${name}\n과제번호 RS-0000-1\n사업기간 ${SPAN}`);
   });
 
   it('사용자 예시: 과제X 51% · 과제Y 26% → 합계 77%, 잔여 23%, 11,040,000. 연봉은 가림', () => {
     open(base({ assignments: [asg('x', 51), asg('y', 26, { id: 'y1' })] }));
-    expect(text('state-a')).toContain('참여 중');
+    expect(text('state-a')).toBe(''); // '참여 중'은 표시하지 않음 (D82)
     expect(document.body.innerHTML).not.toMatch(/48,000,000|11,040,000/);
     showAll();
     expect([text('total-a'), text('left-a'), text('left-amount-a')]).toEqual(['77%', '23%', '11,040,000']);
@@ -169,7 +246,7 @@ describe('표 보기', () => {
     expect(text('state-a')).toContain('참여율 미정');
     expect(text('left-amount-a')).toBe('24,000,000미정 포함');
     expect([text('total-b'), text('left-b'), text('left-amount-b')]).toEqual(['110%', '-10%', '0']);
-    expect(screen.getByTestId('total-b').className).toContain('text-red-700');
+    expect(screen.getByTestId('total-b').innerHTML).toContain('text-red-700');
     expect(text('state-b')).toContain('월 상한 초과');
   });
 
@@ -196,33 +273,26 @@ describe('표 보기', () => {
     open({ ...d, persons: [d.persons[0]!, { ...d.persons[1]!, resignDate: '2026-11-30' }] });
     expect(text('total-a')).toBe('65%');
     expect(screen.getByTestId('total-a').title).toBe('외부 과제 25% 포함');
-    expect(text('limit-a')).toContain('동시수행 2/5');
+    expect(text('limit-a')).toBe('2/5 · 0/3');
+    showAll();
     expect([text('left-b'), text('left-amount-b')]).toEqual(['-', '-']);
     expect(text('sheet-summary')).toContain('합계 1명입사 전·퇴사·휴직 1명 제외');
   });
 
-  it("잔여 100%면 금액 = 연봉: 기본 가림, '연봉 모두 보기'로 함께 표시, 합계는 늘 표시 (D71)", async () => {
-    open(base()); // 가상A 48,000,000 · 가상B 36,000,000, 둘 다 참여 없음
-    expect([text('left-a'), text('left-amount-a'), text('left-amount-b')]).toEqual(['100%', '금액 가림●●●●●●', '금액 가림●●●●●●']);
-    expect(document.body.innerHTML).not.toMatch(/48,000,000|36,000,000/);
-    expect(text('sum-amount')).toBe('84,000,000');
-    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
+  it("연봉·사람별 금액은 열째로 숨기고 '연봉 보기' 하나로 함께 표시. ●●●·눈 아이콘 없음, 합계는 늘 표시 (D71·D82)", async () => {
+    open(base()); // 가상A 48,000,000 · 가상B 36,000,000, 둘 다 참여 없음 (잔여 100%면 금액 = 연봉)
+    expect([text('left-a'), screen.queryByTestId('left-amount-a')]).toEqual(['100%', null]);
+    expect(document.body.innerHTML).not.toMatch(/48,000,000|36,000,000|●/);
+    expect(text('card-amount')).toContain('84,000,000원');
+    fireEvent.click(screen.getByRole('button', { name: '연봉 보기' }));
     expect([text('left-amount-a'), field('가상A 연봉').value]).toEqual(['48,000,000', '48,000,000']);
-    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 가리기' }));
+    expect(screen.queryByRole('button', { name: /가상A .*(보기|가리기)$/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '연봉 가리기' }));
     expect(document.body.innerHTML).not.toMatch(/48,000,000|36,000,000/);
     // 급여 정산 화면용 설정은 합계에 영향 없음
     await act(() => appStore.getState().setHideAmounts(true));
-    expect(text('sum-amount')).toBe('84,000,000');
+    expect(text('card-amount')).toContain('84,000,000원');
     await act(() => appStore.getState().setHideAmounts(false));
-  });
-
-  it('눈 버튼: 연봉·금액 어느 쪽을 눌러도 그 사람의 두 칸이 함께 바뀜', () => {
-    open(base());
-    fireEvent.click(screen.getByRole('button', { name: '가상A 추가 가능 인건비 보기' }));
-    expect([text('left-amount-a'), field('가상A 연봉').value]).toEqual(['48,000,000', '48,000,000']);
-    expect(document.body.innerHTML).not.toContain('36,000,000');
-    fireEvent.click(screen.getByRole('button', { name: '가상A 연봉 가리기' }));
-    expect(document.body.innerHTML).not.toContain('48,000,000');
   });
 
   it('연봉 미입력, 항목별 연봉은 합계로', () => {
@@ -250,17 +320,14 @@ describe('사람 칸', () => {
     expect(screen.getByText('같은 이름이 있음')).toBeTruthy();
   });
 
-  it('연봉: 가린 채로 시작, 들어가면 보이고 벗어나면 가림. 비우면 연봉 미입력, 잘못된 값은 반영하지 않음', () => {
-    open(base({ assignments: [asg('x', 10)] })); // 참여가 없으면 추가 가능 인건비가 연봉과 같은 숫자라 10%를 둠
-    const el = field('가상A 연봉 가림');
-    expect(el.value).toBe('');
-    act(() => el.focus());
+  it('연봉: 보기 상태에서 고침. 비우면 연봉 미입력, 잘못된 값은 반영하지 않음', () => {
+    open(base({ assignments: [asg('x', 10)] }));
+    showAll();
+    const el = field('가상A 연봉');
     expect(el.value).toBe('48,000,000');
-    fireEvent.change(el, { target: { value: '50000000' } });
-    fireEvent.keyDown(el, { key: 'Enter' });
+    type(el, '50000000');
     expect(current().persons[0]!.salaryHistory[0]!.components.baseSalary).toBe(50_000_000);
-    expect(document.body.innerHTML).not.toContain('50,000,000');
-    type(field('가상A 연봉 가림'), '오천만');
+    type(field('가상A 연봉'), '오천만');
     expect(screen.getByRole('alert').textContent).toContain('숫자(원)');
     fireEvent.keyDown(field('가상A 연봉'), { key: 'Escape' });
     type(field('가상A 연봉'), '');
@@ -272,6 +339,7 @@ describe('사람 칸', () => {
   it('항목별·여러 건 연봉은 보기만 하고 인력 상세로', () => {
     const bonus = { effectiveFrom: '2020-01', components: salary(30_000_000, { bonus: 5_000_000 }) };
     open(base({ persons: [person({ id: 'a', name: '가상A', salaryHistory: [bonus] })] }));
+    showAll();
     expect(screen.queryByRole('textbox', { name: /가상A 연봉/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '가상A 연봉: 항목별 입력 · 인력 상세에서 수정' }));
     expect(navStore.getState().panel).toEqual({ kind: 'person', id: 'a', section: 'salary' });
@@ -407,6 +475,14 @@ describe('붙여넣기', () => {
     expect(current()).toBe(before);
   });
 
+  it('이름 없이 여러 줄을 붙여넣으면 화면에 보이는 줄 순서로 맞춤 (D82)', () => {
+    open(base({ assignments: [asg('x', 10)] })); // 잔여가 큰 가상B가 첫 줄
+    expect(rowIds()).toEqual(['b', 'a']);
+    pasteInto(rate('가상B', '과제Y'), '30\n40');
+    fireEvent.click(dialog().getByRole('button', { name: '반영' }));
+    expect(current().assignments.filter((a) => a.projectId === 'y').map((a) => [a.personId, a.rate])).toEqual([['b', 30], ['a', 40]]);
+  });
+
   it('0~1 숫자는 비율로 읽기가 기본, 그대로 읽기로 바꿀 수 있음. 한 칸 붙여넣기도 같음', () => {
     open(base());
     pasteInto(rate('가상A', '과제X'), '0.51');
@@ -470,7 +546,7 @@ describe('붙여넣기', () => {
     fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));
     fireEvent.paste(dialog().getByLabelText('엑셀에서 복사한 내용'), { clipboardData: { getData: () => '이름\t직급\t과제X\t\n\t\t지급구분\t참여율\n가상A\t책임\t현금\t51' } });
     fireEvent.click(dialog().getByRole('button', { name: '반영' }));
-    expect(heads().slice(0, 4)).toEqual(['이름', '직급', '연봉', `과제X${SPAN}`]);
+    expect(heads().slice(0, 3)).toEqual(['이름', '직급', `과제X${SPAN}`]);
     expect(rate('가상A', '과제X').closest('td')!.textContent).toBe('현금');
     expect(current().persons[0]).toMatchObject({ name: '가상A', position: '책임' });
     expect(saved()).toEqual([[current().persons[0]!.id, 'x', '2025-04', '2027-12', 51]]);
@@ -540,6 +616,7 @@ describe('참여율 칸 입력', () => {
 
   it('키보드 이동: 방향키·Enter는 옆·아래 칸, 입력 중 좌우는 칸을 옮기지 않음. 지급구분 열은 건너뜀', () => {
     open(base(), { shown: ['fund'] });
+    showAll();
     const focused = () => document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent;
     act(() => rate('가상A', '과제X').focus());
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });

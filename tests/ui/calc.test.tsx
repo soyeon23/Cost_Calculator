@@ -209,15 +209,15 @@ describe('목록: 오류 → 경고 → 정상, 정상은 1명만', () => {
   });
 });
 
-describe('막대: 상한을 넘었을 때만 빨강, 상한 세로선', () => {
-  it('초과 = 빨간 막대 + 흰 세로선, 정상 = 녹색 + 회색 세로선', () => {
+describe('막대: 상태 색(D82)과 상한 세로선', () => {
+  it('초과 = 빨간 막대 + 흰 세로선, 정확히 100% = 진한 회색 + 회색 세로선', () => {
     sample();
     const over = screen.getByTestId(`bar-${idOf('이예시')}`);
     expect(over.querySelector('[data-fill]')!.className).toContain('bg-red-700');
     expect(over.querySelector('[data-tick]')!.className).toContain('bg-white');
     expect((over.querySelector('[data-tick]') as HTMLElement).style.left).toMatch(/^calc\(83\.33\d*% - 1px\)$/); // 상한 = 120% 폭의 83.3%
-    const ok = screen.getByTestId(`bar-${rowIds()[1]}`);
-    expect(ok.querySelector('[data-fill]')!.className).toContain('bg-brand-700');
+    const ok = screen.getByTestId(`bar-${idOf('김가상')}`);
+    expect(ok.querySelector('[data-fill]')!.className).toContain('bg-slate-700');
     expect(ok.querySelector('[data-tick]')!.className).toContain('bg-slate-400');
   });
 });

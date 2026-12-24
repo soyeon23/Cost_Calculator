@@ -14,7 +14,7 @@ import { MASK, Secret } from '../components/Secret';
 import { TagChip, TagList } from '../components/Tag';
 import { navStore, type AssignRequest } from '../nav';
 import { rateLabel } from '../sheet/model';
-import { cx, fmtNum } from '../util';
+import { cx, fmtNum, RATE_TONE_FILL, RATE_TONE_TEXT, rateTone } from '../util';
 import { UNDECIDED_RATE_TAG, type Employment } from './employment';
 import { barGeometry, bpToPct, excludedByAssignment, fmtRange, hasNoSalary, isUnassigned, limitHint, remainingText, unitPriceText, type PersonStatus, type RateSummary } from './model';
 
@@ -89,11 +89,11 @@ export function PersonRow(props: {
           title={`월 최대 참여율 ${bpToPct(s.maxBp)} · 상한 ${bpToPct(s.limitBp)}`}
           aria-hidden
         >
-          <span className={cx('absolute inset-y-0 left-0 rounded-full', bar.over ? 'bg-red-700' : 'bg-brand-700')} style={{ width: `${bar.fillPct}%` }} data-fill />
+          <span className={cx('absolute inset-y-0 left-0 rounded-full', RATE_TONE_FILL[rateTone(s.maxBp, s.limitBp)])} style={{ width: `${bar.fillPct}%` }} data-fill />
           {/* 상한 위치 세로선: 빨간 막대 위에서는 흰색 2px */}
           <span className={cx('absolute inset-y-0 w-0.5', bar.over ? 'bg-white' : 'bg-slate-400')} style={{ left: `calc(${bar.tickPct}% - 1px)` }} data-tick />
         </span>
-        <span className={cx('num text-right', bar.over ? 'font-semibold text-red-700' : 'text-slate-800')} data-testid={`max-rate-${p.id}`}>
+        <span className={cx('num text-right', bar.over && 'font-semibold', RATE_TONE_TEXT[rateTone(s.maxBp, s.limitBp)])} data-testid={`max-rate-${p.id}`}>
           {bpToPct(s.maxBp)}
         </span>
         <span className="num text-right font-semibold" data-testid={`person-total-${p.id}`}>

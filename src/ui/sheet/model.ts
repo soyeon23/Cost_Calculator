@@ -42,6 +42,8 @@ export interface ColumnOptions {
   shown?: Iterable<OptionalColumn>;
   /** 기준일에 끝난 과제도 보임 */
   showEnded?: boolean;
+  /** 연봉 열을 뺌 (연봉을 가린 동안, D82) */
+  hideAnnual?: boolean;
 }
 
 /** 표의 열을 왼쪽부터: 이름 · (직급) · (입사일) · 연봉 · (퇴사일) · (지급구분) · 과제마다 한 열 */
@@ -51,7 +53,7 @@ export function visibleColumns(d: Pick<Dataset, 'projects'>, o: ColumnOptions): 
   return [
     field('name'),
     ...(['position', 'hireDate'] as const).filter((c) => shown.has(c)).map(field),
-    field('annual'),
+    ...(o.hideAnnual ? [] : [field('annual')]),
     ...(shown.has('resignDate') ? [field('resignDate')] : []),
     ...(shown.has('fund') ? [{ kind: 'fund', key: 'fund', label: OPTIONAL_LABEL.fund } as const] : []),
     ...d.projects

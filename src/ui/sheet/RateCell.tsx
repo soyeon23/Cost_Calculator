@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, t
 import type { Assignment } from '../../domain/types';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import type { YearCell } from '../../engine/yearRates';
+import { FundChip } from '../components/Fund';
 import { useDismiss } from '../components/inputs';
 import { btn, cx } from '../util';
 import { cellText, RATE_HINT, rateLabel, readRateText } from './model';
@@ -57,6 +58,8 @@ export function RateCell(props: {
   onPaste?: (e: ClipboardEvent<HTMLInputElement>) => void;
   /** 현금·연구책임자 표시 */
   marks?: ReactNode;
+  /** 칸 폭을 숫자에 맞춤 (참여율 현황 표: 열 사이 빈 공간 없음) */
+  fit?: boolean;
 }) {
   const { cell, label } = props;
   const ref = useRef<HTMLElement>(null);
@@ -111,7 +114,7 @@ export function RateCell(props: {
     requestAnimationFrame(() => ref.current?.focus());
   };
   const shared = { 'data-editing': text !== null || undefined, onKeyDown, onContextMenu: props.onContextMenu, title: props.title } as const;
-  const look = cx('num w-full min-w-16 rounded border border-transparent bg-transparent px-1.5 text-right hover:border-sage-300 focus:border-brand-600 focus:bg-white focus:outline-none', SCROLL_MARGIN, props.over && 'font-semibold text-red-700');
+  const look = cx('num rounded', props.fit ? (cell.kind === 'mixed' ? 'min-w-16' : 'w-16') : 'w-full min-w-16', 'border border-transparent bg-transparent px-1.5 text-right hover:border-sage-300 focus:border-brand-600 focus:bg-white focus:outline-none', SCROLL_MARGIN, props.over && 'font-semibold text-red-700');
 
   return (
     <span className="relative block">
@@ -165,7 +168,7 @@ export function RateCell(props: {
   );
 }
 
-/** 칸 왼쪽의 작은 표시: 연구책임자 아이콘, '현금'(강조) · '현물'(회색 글씨). 참여연구원은 표시 없음 */
+/** 칸 왼쪽의 작은 표시: 연구책임자 아이콘, 지급구분 칩(D82). 참여연구원은 표시 없음 */
 export function CellMarks({ assignments, detail }: { assignments: readonly Assignment[]; /** 현금의 세부 재원까지 (급여 정산 기능을 켰을 때) */ detail: boolean }) {
   const cash = [...new Set(assignments.map((a) => a.fundSource).filter((f) => f !== 'inKind'))];
   return (
@@ -179,16 +182,8 @@ export function CellMarks({ assignments, detail }: { assignments: readonly Assig
           <span className="sr-only">연구책임자</span>
         </span>
       )}
-      {cash.length > 0 && (
-        <span title={detail ? cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ') : '지급구분: 현금'} className="shrink-0 rounded bg-brand-50 px-1 text-xs text-brand-800">
-          현금
-        </span>
-      )}
-      {assignments.some((a) => a.fundSource === 'inKind') && (
-        <span title="지급구분: 현물" className="shrink-0 text-xs text-slate-500">
-          현물
-        </span>
-      )}
+      {cash.length > 0 && <FundChip kind="cash" title={detail ? cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ') : undefined} />}
+      {assignments.some((a) => a.fundSource === 'inKind') && <FundChip kind="inKind" />}
     </>
   );
 }

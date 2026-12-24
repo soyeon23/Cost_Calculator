@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { CapacityScenario, ReviewMargin, ReviewPlanInput } from '../../domain/types';
 import { scenarioProject } from '../../engine/capacity';
 import { leadProblem, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
+import { FundWords } from '../components/Fund';
 import { Field, OptionalMoneyInput, PercentInput } from '../components/inputs';
 import { Secret } from '../components/Secret';
 import { cx, fmtNum, fmtWon, inputCls } from '../util';
@@ -223,7 +224,7 @@ export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScena
         </p>
       )}
       <p className="text-[13px] text-slate-600 tabular-nums" data-testid="plan-sums">
-        배정 금액: 현금 {fmtWon(plan.cash)} · 현물 {fmtWon(plan.inKind)}
+        <FundWords text={`배정 금액: 현금 ${fmtWon(plan.cash)} · 현물 ${fmtWon(plan.inKind)}`} />
         {notes.length > 0 && ` · ${notes.join(' · ')}`}
       </p>
       <dl className="grid grid-cols-1 gap-2 md:grid-cols-[2fr_1fr_1fr]" aria-label="배정 후 상태">

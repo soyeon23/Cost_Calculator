@@ -13,6 +13,7 @@ import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, ju
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { AfterCell, LeadPicker, MarginFields, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
+import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
 import { HintText } from '../components/HintTag';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
@@ -394,7 +395,9 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
 function Stat({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
     <div className="rounded-lg bg-sage-50 p-2">
-      <dt className="text-[13px] text-slate-600">{label}</dt>
+      <dt className="text-[13px] text-slate-600">
+        <FundWords text={label} />
+      </dt>
       <dd className="text-lg font-semibold tabular-nums" data-testid={testId}>
         {children}
       </dd>
@@ -452,7 +455,7 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-sage-100 pt-3 text-sm">
           {r.proposal && (
             <p data-testid="review-proposal">
-              <span className="font-semibold">배정 제안</span> {proposalText(r.proposal, scenario, nameOf)}
+              <span className="font-semibold">배정 제안</span> <FundWords text={proposalText(r.proposal, scenario, nameOf)} />
             </p>
           )}
           <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} onClick={onCreate}>
@@ -505,16 +508,16 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
                 </td>
                 <td className={cx(td, 'min-w-44')}>
                   {p.canCash && !p.reason ? (
-                    <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, 'h-7 py-0')} value={p.fund} onChange={(e) => onFund(p.personId, e.target.value as FundKind)}>
+                    <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, 'h-7 py-0', fundSelectCls(p.fund))} value={p.fund} onChange={(e) => onFund(p.personId, e.target.value as FundKind)}>
                       {(['cash', 'inKind'] as const).map((k) => (
-                        <option key={k} value={k}>
+                        <option key={k} value={k} className={FUND_TONE[k]}>
                           {KIND_LABEL[k]}
                           {k === p.suggested?.kind ? ' (제안)' : ''}
                         </option>
                       ))}
                     </select>
                   ) : (
-                    KIND_LABEL[p.fund]
+                    <FundChip kind={p.fund} />
                   )}
                   <span className="block text-xs text-slate-500">{fundWhy(p)}</span>
                   {p.fundReason && (
