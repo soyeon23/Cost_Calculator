@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+/** 신규 과제 검토 화면 (개편 4차 G3, D68): 부록 표와 같은 값, 저장·열기, 과제 만들기 확인 창 */
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appStore } from '../../src/store';
+import { App } from '../../src/ui/App';
+import { readStaffing, staffingForm, staffingText } from '../../src/ui/capacity/review';
+import { navStore } from '../../src/ui/nav';
+import { ReviewPage } from '../../src/ui/pages/ReviewPage';
+import { appendixData } from '../engine/rateFixture';
+
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const text = (id: string) => screen.getByTestId(id).textContent;
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const current = () => appStore.getState().dataset;
+
+function fill() {
+  type('과제명', '2027 신규 과제(검토)');
+  type('사업기간 시작', '2027-01-01');
+  type('사업기간 종료', '2027-12-31');
+}
+function fillNeed() {
+  type('연구책임자 인원', '1');
+  type('연구책임자 최소 참여율', '30');
+  type('참여연구원 인원', '3');
+  type('참여연구원 최소 참여율', '20');
+}
+
+beforeEach(() => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  navStore.setState({ panel: undefined, tab: 'capacity', showSecrets: false });
+  appStore.setState({ ready: true });
+  act(() => appStore.getState().replaceDataset(appendixData()));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  void appStore.getState().setSettlement(false);
+  void appStore.getState().setHideAmounts(false);
+});
+
+describe('검토 결과', () => {
+  it('부록 검토 1: 큰 순으로 보이고 제외는 아래, 판정 문구', () => {
+    render(<ReviewPage />);
+    expect(screen.getByText('사업기간(시작일~종료일)을 입력하세요')).toBeTruthy();
+    fill();
+    fillNeed();
+    const rows = within(screen.getByRole('table', { name: '사람별 검토 결과' })).getAllByRole('row').slice(1);
+    const cells = rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent!.trim()));
+    expect(cells.map((c) => [c[0]!.slice(0, 3), c[1], c[2], c[3], c[6]])).toEqual([
+      ['가상E', '100%', '', '동시수행 0/5 · 책임 0/3', '가능'],
+      ['가상C', '82%', '2027-09부터 100%', '동시수행 1/5 · 책임 0/3', '가능'],
+      ['가상H', '70%', '2027-09부터 80%', '동시수행 3/5 · 책임 3/3', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
+      ['가상B', '60%', '2027-09부터 70%', '동시수행 2/5 · 책임 0/3', '가능'],
+      ['가상F', '25%', '2027-09부터 40%', '동시수행 2/5 · 책임 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
+      ['가상D', '23%', '2027-09부터 49%', '동시수행 2/5 · 책임 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
+      ['가상A', '1%', '2027-09부터 36%', '동시수행 2/5 · 책임 0/3', '제외: 여유 부족 (20% 미만)'],
+      ['가상G', '40%', '2027-09부터 50%', '동시수행 5/5 · 책임 0/3', '제외: 3책5공 (동시수행 6개가 됨)'],
+    ]);
+    expect(text('review-verdict')).toBe('충족');
+    expect(text('review-usable')).toBe('360% (3.6명분)');
+    expect(text('review-people')).toBe('6명');
+    expect(text('review-inKind')).toBe('28,800,000원');
+    expect(text('review-cash')).toBe('0원');
+    expect(text('review-notes')).toContain('연봉 미입력 5명');
+    expect(text('review-proposal')).toBe('배정 제안 가상E(연구책임자 30%), 가상C(참여연구원 20%), 가상H(참여연구원 20%), 가상B(참여연구원 20%)');
+    expect(within(screen.getByTestId('review-B')).getByText('28,800,000원')).toBeTruthy();
+  });
+
+  it('부족하면 모자란 역할, 총 필요 참여율이면 모자란 참여율. 필요 인력이 없으면 판정 없음', () => {
+    render(<ReviewPage />);
+    fill();
+    expect(screen.queryByTestId('review-verdict')).toBeNull();
+    type('참여연구원 인원', '9');
+    type('참여연구원 최소 참여율', '20');
+    expect(text('review-verdict')).toBe('부족: 참여연구원 3명');
+    fireEvent.click(screen.getByLabelText('총 필요 참여율'));
+    type('총 필요 참여율(%)', '400');
+    expect(text('review-verdict')).toBe('부족: 참여율 39% (0.39명분)');
+    expect(screen.queryByTestId('review-proposal')).toBeNull();
+  });
+
+  it('금액 가리기 설정이면 금액이 화면에 없음, 급여 정산을 꺼도 금액은 보임', () => {
+    render(<ReviewPage />);
+    fill();
+    expect(document.body.textContent).toContain('28,800,000');
+    act(() => void appStore.getState().setHideAmounts(true));
+    expect(document.body.innerHTML).not.toContain('28,800,000');
+  });
+
+  it('급여 정산을 켰을 때만 월별 금액·필요 인상률로 바꿔 볼 수 있음', () => {
+    render(<ReviewPage />);
+    expect(screen.queryByRole('tab')).toBeNull();
+    act(() => void appStore.getState().setSettlement(true));
+    fireEvent.click(screen.getByRole('tab', { name: '월별 금액·필요 인상률' }));
+    expect(screen.getByLabelText('목표 현금')).toBeTruthy();
+  });
+});
+
+describe('저장과 대상 인원', () => {
+  it('저장 → 새 검토안 → 다시 열기: 필요 인력·대상 인원·공고일까지 그대로, 삭제', () => {
+    render(<ReviewPage />);
+    fill();
+    fillNeed();
+    type('공고일', '2026-12-20');
+    fireEvent.click(screen.getByLabelText('가상E 대상'));
+    expect(screen.queryByTestId('review-E')).toBeNull();
+    click('검토안 저장');
+    expect(current().capacityScenarios).toMatchObject([
+      { name: '2027 신규 과제(검토)', announceDate: '2026-12-20', personIds: ['A', 'B', 'C', 'D', 'F', 'G', 'H'], staffing: { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } } },
+    ]);
+    expect(current().projects).toHaveLength(appendixData().projects.length);
+    click('+ 새 검토안');
+    expect((screen.getByLabelText('연구책임자 인원') as HTMLInputElement).value).toBe('');
+    click('2027 신규 과제(검토) 열기');
+    expect((screen.getByLabelText('연구책임자 인원') as HTMLInputElement).value).toBe('1');
+    expect(text('review-proposal')).toContain('가상C(연구책임자 30%)');
+    click('2027 신규 과제(검토) 삭제');
+    expect(current().capacityScenarios).toBeUndefined();
+  });
+
+  it('이름이 없거나 필요 인력이 잘못되면 저장하지 않음', () => {
+    render(<ReviewPage />);
+    type('연구책임자 최소 참여율', '30');
+    click('검토안 저장');
+    const alert = screen.getByRole('alert').textContent!;
+    for (const t of ['과제명을 입력하세요', '사업기간(시작일~종료일)을 입력하세요', '연구책임자: 인원 수를 1 이상 정수로']) expect(alert).toContain(t);
+    expect(current().capacityScenarios).toBeUndefined();
+  });
+
+  it('필요 인력 읽기와 문구', () => {
+    const blank = staffingForm(undefined);
+    expect(readStaffing(blank)).toEqual({ errors: [] });
+    expect(readStaffing({ ...blank, memberCount: '2' }).staffing).toEqual({ kind: 'roles', member: { count: 2, minRate: 0 } });
+    expect(readStaffing({ ...blank, piCount: '1', piRate: '120' }).errors).toHaveLength(1);
+    expect(readStaffing({ ...blank, kind: 'total', total: '0' }).errors).toHaveLength(1);
+    expect(staffingText({ kind: 'total', rate: 300 })).toBe('총 필요 참여율 300% (3명분)');
+    expect(staffingText({ kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } })).toBe('연구책임자 1명 × 30% 이상 + 참여연구원 3명 × 20% 이상');
+  });
+});
+
+describe('이 구성으로 과제 만들기', () => {
+  it('제안이 채워진 확인 창에서 고친 뒤 만들어야 저장, 과제 정보가 열림', () => {
+    render(<App />);
+    fill();
+    fillNeed();
+    const before = current().assignments.length;
+    click('이 구성으로 과제 만들기');
+    const dlg = within(screen.getByRole('dialog', { name: '과제 만들기' }));
+    const value = (label: string) => (dlg.getByLabelText(label) as HTMLInputElement).value;
+    expect([value('가상E 참여율'), value('가상E 역할'), value('가상C 참여율'), value('가상C 역할')]).toEqual(['30', 'PI', '20', 'member']);
+    expect((dlg.getByLabelText('가상F 배정') as HTMLInputElement).checked).toBe(false);
+    expect(dlg.queryByLabelText('가상G 배정')).toBeNull();
+    fireEvent.change(dlg.getByLabelText('가상C 참여율'), { target: { value: '90' } });
+    expect(screen.getByTestId('create-warnings').textContent).toContain('가상C: 투입 가능 82%를 넘음');
+    fireEvent.change(dlg.getByLabelText('가상C 참여율'), { target: { value: '45' } });
+    fireEvent.click(dlg.getByLabelText('가상H 배정'));
+    expect(current().assignments).toHaveLength(before);
+    fireEvent.click(dlg.getByRole('button', { name: '과제 만들기' }));
+    const project = current().projects.at(-1)!;
+    expect(project).toMatchObject({ name: '2027 신규 과제(검토)', periods: [{ start: '2027-01', end: '2027-12' }] });
+    expect(current().assignments.slice(before)).toMatchObject([
+      { personId: 'E', projectId: project.id, role: 'PI', rate: 30, autoSpan: true },
+      { personId: 'C', projectId: project.id, role: 'member', rate: 45, autoSpan: true },
+      { personId: 'B', projectId: project.id, role: 'member', rate: 20, autoSpan: true },
+    ]);
+    expect(navStore.getState().panel).toEqual({ kind: 'project', id: project.id });
+  });
+
+  it('참여율이 비었거나 과제명이 없으면 만들 수 없음, 취소하면 그대로', () => {
+    render(<ReviewPage />);
+    fill();
+    type('과제명', '');
+    click('이 구성으로 과제 만들기');
+    const dlg = within(screen.getByRole('dialog', { name: '과제 만들기' }));
+    fireEvent.click(dlg.getByLabelText('가상E 배정'));
+    expect(dlg.getByRole('alert').textContent).toMatch(/과제명을 입력하세요.*가상E: 참여율을 입력하세요/);
+    expect((dlg.getByRole('button', { name: '과제 만들기' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(dlg.getByRole('button', { name: '취소' }));
+    expect(current().projects).toHaveLength(appendixData().projects.length);
+  });
+});

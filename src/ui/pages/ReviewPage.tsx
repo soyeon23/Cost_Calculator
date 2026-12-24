@@ -1,0 +1,400 @@
+/**
+ * 신규 과제 검토 (개편 4차 G3, D68): 왼쪽 입력, 오른쪽 결과. 입력을 바꾸면 바로 다시 계산하고 실제 과제·배정은 바꾸지 않는다.
+ * 저장은 가상 과제(capacityScenarios)를 그대로 쓴다. 급여 정산 기능을 켜면 월별 금액·필요 인상률을 보는 '월별 상세'로 바꿔 볼 수 있다.
+ */
+import { useMemo, useState, type ReactNode } from 'react';
+import type { CapacityScenario, Dataset } from '../../domain/types';
+import { computeReview, type ReviewResult } from '../../engine/projectReview';
+import { appStore, useApp, useSettlement } from '../../store';
+import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors } from '../capacity/model';
+import { FUND_NOTE, fundText, headcount, judgeText, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
+import { HintText } from '../components/HintTag';
+import { DateTextInput, ErrorList, Field, YmInput } from '../components/inputs';
+import { GUESS_NOTE, Secret } from '../components/Secret';
+import { ROLE_LABEL } from '../sheet/model';
+import { btn, cx, fmtWon, inputCls, newId } from '../util';
+import { CapacityPage } from './CapacityPage';
+
+export function ReviewPage() {
+  const settlement = useSettlement();
+  const [detail, setDetail] = useState(false);
+  if (!settlement) return <Review />;
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="검토 보기" className="mx-auto flex max-w-[1240px] gap-1">
+        {(
+          [
+            [false, '참여율·인원 검토'],
+            [true, '월별 금액·필요 인상률'],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={label}
+            type="button"
+            role="tab"
+            aria-selected={detail === v}
+            className={cx('rounded-full border border-sage-200 px-4 py-1 text-sm font-medium', detail === v ? 'bg-brand-700 text-white' : 'bg-white text-slate-600 hover:bg-sage-100')}
+            onClick={() => setDetail(v)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {detail ? <CapacityPage /> : <Review />}
+    </div>
+  );
+}
+
+const nameErrorText = (e: string) => e.replace('가상 과제명', '과제명').replace('과제 기간', '사업기간');
+
+function Review() {
+  const dataset = useApp((s) => s.dataset);
+  const saved = dataset.capacityScenarios ?? [];
+  const [draft, setDraft] = useState<CapacityScenario>(() => newScenario(newId('cs')));
+  const [form, setForm] = useState<StaffingForm>(() => staffingForm(undefined));
+  const [errors, setErrors] = useState<string[]>([]);
+  const [msg, setMsg] = useState<string>();
+  const [creating, setCreating] = useState(false);
+
+  const need = useMemo(() => readStaffing(form), [form]);
+  // 필요 인력은 입력칸 글자에서 읽은 값을 씀
+  const scenario = useMemo(() => {
+    const next = { ...draft };
+    delete next.staffing;
+    return need.staffing ? { ...next, staffing: need.staffing } : next;
+  }, [draft, need]);
+  const pe = periodError(draft);
+  const result = useMemo(() => (pe ? undefined : computeReview(dataset, scenario)), [dataset, scenario, pe]);
+
+  const edit = (fn: (s: CapacityScenario) => CapacityScenario) => {
+    setDraft(fn);
+    setMsg(undefined);
+  };
+  const open = (s: CapacityScenario) => {
+    setDraft(s);
+    setForm(staffingForm(s.staffing));
+    setErrors([]);
+    setMsg(undefined);
+  };
+  const save = () => {
+    const errs = [...scenarioErrors(scenario).map(nameErrorText), ...need.errors];
+    setErrors(errs);
+    if (errs.length > 0) return;
+    const s = { ...scenario, name: scenario.name.trim(), savedAt: savedAtOf() };
+    appStore.getState().upsertScenario(s);
+    setDraft(s);
+    setMsg(`저장함: ${s.name} · 실제 과제·배정은 그대로`);
+  };
+  const remove = (s: CapacityScenario) => {
+    if (!window.confirm(`검토안 '${s.name}'을(를) 삭제할까요?\n\n- 실제 과제·배정에는 영향 없음`)) return;
+    appStore.getState().deleteScenario(s.id);
+    if (draft.id === s.id) open(newScenario(newId('cs')));
+  };
+
+  return (
+    <div className="mx-auto grid max-w-[1240px] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <section aria-label="검토 입력" className="space-y-3">
+        <div className="rounded-xl border border-sage-200 bg-white p-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">저장한 검토안</h2>
+            <button type="button" className={btn.link} onClick={() => open(newScenario(newId('cs')))}>
+              + 새 검토안
+            </button>
+          </div>
+          {saved.length === 0 ? (
+            <p className="mt-1 text-[13px] text-slate-500">없음 · 저장하면 다시 열 수 있음</p>
+          ) : (
+            <ul className="mt-1 divide-y divide-sage-100" aria-label="저장한 검토안 목록">
+              {saved.map((s) => (
+                <li key={s.id} className={cx('flex items-center gap-2 py-1 text-sm', s.id === draft.id && 'font-semibold')}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate" title={s.name}>
+                      {s.name}
+                    </span>
+                    <span className="block text-[13px] font-normal text-slate-500">
+                      {s.start}~{s.end}
+                    </span>
+                  </span>
+                  <button type="button" className={btn.link} onClick={() => open(s)} aria-label={`${s.name} 열기`}>
+                    열기
+                  </button>
+                  <button type="button" className="text-sm text-red-700 hover:underline" onClick={() => remove(s)} aria-label={`${s.name} 삭제`}>
+                    삭제
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <ReviewForm dataset={dataset} draft={draft} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); }} />
+        <ErrorList errors={errors.length > 0 ? errors : need.errors} />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={cx(btn.base, btn.primary)} onClick={save}>
+            {saved.some((x) => x.id === draft.id) ? '변경 저장' : '검토안 저장'}
+          </button>
+          {msg && (
+            <span role="status" className="text-[13px] text-slate-600">
+              {msg}
+            </span>
+          )}
+        </div>
+      </section>
+
+      <section aria-label="검토 결과" className="min-w-0 space-y-3">
+        {!result ? (
+          <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
+        ) : (
+          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} />
+        )}
+        <p role="note" className="text-[13px] text-slate-600">
+          {REVIEW_NOTICE} · {FUND_NOTE}
+        </p>
+      </section>
+      {creating && result && (
+        <ReviewCreateDialog
+          dataset={dataset}
+          scenario={scenario}
+          result={result}
+          onClose={() => setCreating(false)}
+          onCreated={(text) => {
+            setCreating(false);
+            setMsg(text);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReviewForm({ dataset, draft, edit, form, setForm }: { dataset: Dataset; draft: CapacityScenario; edit: (fn: (s: CapacityScenario) => CapacityScenario) => void; form: StaffingForm; setForm: (f: StaffingForm) => void }) {
+  const persons = dataset.persons;
+  const chosen = new Set(draft.personIds ?? persons.map((p) => p.id));
+  const count = persons.filter((p) => chosen.has(p.id)).length;
+  const setPersons = (ids: string[] | undefined) =>
+    edit((s) => {
+      const next = { ...s };
+      delete next.personIds;
+      return ids ? { ...next, personIds: ids } : next;
+    });
+  const num = (key: Exclude<keyof StaffingForm, 'kind'>, label: string, unit: string, wide?: boolean) => (
+    <span className="inline-flex items-center gap-1">
+      <input
+        aria-label={label}
+        inputMode="decimal"
+        className={cx(inputCls, wide ? 'w-20' : 'w-14', 'text-right tabular-nums')}
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value.replace(/[^\d.]/g, '') })}
+      />
+      {unit}
+    </span>
+  );
+  return (
+    <div className="space-y-3 rounded-xl border border-sage-200 bg-white p-3">
+      <h2 className="text-sm font-semibold">신규 과제</h2>
+      <Field label="과제명">
+        <input aria-label="과제명" className={cx(inputCls, 'w-full')} placeholder="예: 2027 신규 과제(검토)" value={draft.name} onChange={(e) => edit((s) => ({ ...s, name: e.target.value }))} />
+      </Field>
+      <div>
+        <span className="text-xs font-medium text-slate-600">사업기간</span>
+        <div className="flex items-center gap-2">
+          <YmInput allowDate ariaLabel="사업기간 시작" value={draft.start} onChange={(v) => edit((s) => ({ ...s, start: v }))} />
+          <span className="text-slate-500">~</span>
+          <YmInput allowDate ariaLabel="사업기간 종료" value={draft.end} onChange={(v) => edit((s) => ({ ...s, end: v }))} />
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => edit((s) => ({ ...s, countsTowardLimit: e.target.checked }))} />
+        3책5공 산입
+      </label>
+
+      <fieldset className="space-y-1.5 text-sm">
+        <legend className="text-xs font-medium text-slate-600">필요 인력 (선택)</legend>
+        <div className="flex gap-4">
+          {(
+            [
+              ['roles', '역할별 인원'],
+              ['total', '총 필요 참여율'],
+            ] as const
+          ).map(([k, label]) => (
+            <label key={k} className="flex items-center gap-1">
+              <input type="radio" name="staffing-kind" checked={form.kind === k} onChange={() => setForm({ ...form, kind: k })} />
+              {label}
+            </label>
+          ))}
+        </div>
+        {form.kind === 'roles' ? (
+          <div className="grid grid-cols-[auto_auto_auto] items-center justify-start gap-x-2 gap-y-1">
+            <span>연구책임자</span>
+            {num('piCount', '연구책임자 인원', '명 ×')}
+            {num('piRate', '연구책임자 최소 참여율', '% 이상')}
+            <span>참여연구원</span>
+            {num('memberCount', '참여연구원 인원', '명 ×')}
+            {num('memberRate', '참여연구원 최소 참여율', '% 이상')}
+          </div>
+        ) : (
+          <div>{num('total', '총 필요 참여율(%)','% (300% = 3명분)', true)}</div>
+        )}
+      </fieldset>
+
+      <Field label="공고일 (선택)" hint="6개월 전 이후 입사자를 '현금 가능'으로 표시">
+        <DateTextInput
+          ariaLabel="공고일"
+          placeholder="YYYY-MM-DD"
+          value={draft.announceDate ?? ''}
+          onChange={(v) =>
+            edit((s) => {
+              const next = { ...s };
+              delete next.announceDate;
+              return v === '' ? next : { ...next, announceDate: v };
+            })
+          }
+        />
+      </Field>
+
+      <details className="rounded-lg border border-sage-200">
+        <summary className="cursor-pointer px-2 py-1.5 text-sm font-medium">
+          대상 인원 <span className="font-normal text-slate-600">{draft.personIds ? `${count}명 / 전체 ${persons.length}명` : `전체 ${persons.length}명`}</span>
+        </summary>
+        <div className="space-y-1 border-t border-sage-200 p-2">
+          <div className="flex gap-3 text-[13px]">
+            <button type="button" className={btn.link} onClick={() => setPersons(undefined)}>
+              모두 선택
+            </button>
+            <button type="button" className={btn.link} onClick={() => setPersons([])}>
+              모두 해제
+            </button>
+          </div>
+          <ul className="max-h-56 space-y-0.5 overflow-auto">
+            {persons.map((p) => (
+              <li key={p.id}>
+                <label className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    aria-label={`${p.name} 대상`}
+                    checked={chosen.has(p.id)}
+                    onChange={(e) => {
+                      const next = persons.map((x) => x.id).filter((x) => (x === p.id ? e.target.checked : chosen.has(x)));
+                      setPersons(next.length === persons.length ? undefined : next);
+                    }}
+                  />
+                  {p.name}
+                  {p.position && <span className="text-[13px] text-slate-500">{p.position}</span>}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function Stat({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+  return (
+    <div className="rounded-lg bg-sage-50 p-2">
+      <dt className="text-[13px] text-slate-600">{label}</dt>
+      <dd className="text-lg font-semibold tabular-nums" data-testid={testId}>
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario; result: ReviewResult; onCreate: () => void }) {
+  const s = r.summary;
+  const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
+  const ignored = scenario.maxRates !== undefined || scenario.minRate !== undefined;
+  const th = 'px-2 py-1.5 font-medium whitespace-nowrap';
+  const td = 'px-2 py-1.5 align-top';
+  return (
+    <>
+      <div className="rounded-xl border border-sage-200 bg-white p-3">
+        {r.verdict && (
+          <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-red-700')}>
+            {verdictText(r.verdict)}
+          </p>
+        )}
+        <dl className="grid grid-cols-2 gap-2 md:grid-cols-4" aria-label="검토 요약">
+          <Stat label="투입 가능 참여율 합" testId="review-usable">
+            {fmtBp(s.usableBp)} <span className="text-sm font-medium text-slate-600">({headcount(s.usableBp)})</span>
+          </Stat>
+          <Stat label={scenario.staffing?.kind === 'roles' ? '최소 참여율을 만족하는 인원' : '참여할 수 있는 인원'} testId="review-people">
+            {s.people}명
+          </Stat>
+          <Stat label="편성 가능 인건비 · 현물" testId="review-inKind">
+            <Secret kind="amount" text={fmtWon(s.inKind)} label="현물 합계" />
+          </Stat>
+          <Stat label="편성 가능 인건비 · 현금 가능" testId="review-cash">
+            <Secret kind="amount" text={fmtWon(s.cash)} label="현금 가능 합계" />
+          </Stat>
+        </dl>
+        {(s.noSalary > 0 || s.undecided > 0) && (
+          <p className="mt-2 text-[13px] text-slate-600" data-testid="review-notes">
+            {[s.noSalary > 0 ? `연봉 미입력 ${s.noSalary}명은 인건비에서 빠짐` : '', s.undecided > 0 ? `참여율 미정 ${s.undecided}명은 미정을 0%로 보고 계산` : ''].filter(Boolean).join(' · ')}
+          </p>
+        )}
+        {ignored && <p className="mt-2 text-[13px] text-orange-700">'월별 금액·필요 인상률'에서 정한 사람별 최대 참여율·최소 참여율은 여기에 반영하지 않음</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-sage-100 pt-3 text-sm">
+          {r.proposal && (
+            <p data-testid="review-proposal">
+              <span className="font-semibold">배정 제안</span> {r.proposal.map((x) => `${nameOf(x.personId)}(${scenario.staffing?.kind === 'roles' ? `${ROLE_LABEL[x.role]} ` : ''}${x.rate}%)`).join(', ')}
+            </p>
+          )}
+          <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} onClick={onCreate}>
+            이 구성으로 과제 만들기
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white">
+        <table className="w-full text-sm" aria-label="사람별 검토 결과">
+          <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
+            <tr>
+              <th className={th}>이름</th>
+              <th className={cx(th, 'text-right')}>투입 가능</th>
+              <th className={th}>늘어나는 시점</th>
+              <th className={th}>3책5공</th>
+              <th className={cx(th, 'text-right')}>편성 가능 인건비</th>
+              <th className={th}>재원</th>
+              <th className={th}>판정</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sortReview(r.persons).map((p) => (
+              <tr key={p.personId} data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && 'bg-slate-50 text-slate-500')}>
+                <td className={cx(td, 'whitespace-nowrap')}>
+                  <span className="font-medium">{p.name}</span> {p.position && <span className="text-[13px] text-slate-500">{p.position}</span>}
+                  {p.span && (
+                    <span className="block text-[13px] text-slate-500">
+                      참여 {p.span.start}~{p.span.end}
+                    </span>
+                  )}
+                </td>
+                <td className={cx(td, 'text-right font-semibold whitespace-nowrap tabular-nums')}>
+                  {fmtBp(p.usableBp)}
+                  {p.undecided && <span className="block text-xs font-normal text-slate-500">미정 포함</span>}
+                </td>
+                <td className={cx(td, 'tabular-nums')}>{laterText(p)}</td>
+                <td className={cx(td, 'text-[13px] whitespace-nowrap tabular-nums')}>{limitText(p)}</td>
+                <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
+                  {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="amount" text={fmtWon(p.amount)} label={`${p.name} 편성 가능 인건비`} />}
+                </td>
+                <td className={cx(td, 'whitespace-nowrap')}>{p.fundReason ? <HintText hint={p.fundReason}>{fundText(p)}</HintText> : fundText(p)}</td>
+                <td className={td}>{judgeText(p, scenario)}</td>
+              </tr>
+            ))}
+            {r.persons.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-2 py-3 text-slate-500">
+                  대상 인원 없음
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[13px] text-slate-500">{GUESS_NOTE}</p>
+    </>
+  );
+}

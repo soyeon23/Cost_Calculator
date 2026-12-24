@@ -108,7 +108,7 @@ export function computeReview(d: Dataset, s: CapacityScenario): ReviewResult {
       noSalary: fit.filter((p) => p.amount === undefined).length,
       undecided: fit.filter((p) => p.undecided).length,
     },
-    ...(s.staffing ? judge(fit, s.staffing) : {}),
+    ...(s.staffing && (s.staffing.kind === 'total' || s.staffing.pi || s.staffing.member) ? judge(fit, s.staffing) : {}),
   };
 }
 

@@ -1,0 +1,102 @@
+/** '신규 과제 검토' 화면용 순수 함수 (개편 4차 G3, D68). 계산은 engine/projectReview.ts가 하고, 여기서는 입력 읽기와 문구만. 엑셀 시트도 같은 문구를 쓴다 */
+import type { CapacityScenario, ReviewStaffing } from '../../domain/types';
+import type { ReviewPerson, ReviewResult } from '../../engine/projectReview';
+import { fmtBp } from './model';
+
+export const REVIEW_NOTICE = '투입 가능 참여율은 남은 참여율을 모두 쓴다고 가정한 상한 · 참여율은 실제 업무 비중으로 정하세요(고시 제65조②)';
+export const FUND_NOTE = '재원은 기본 현물 · 공고일을 넣으면 6개월 전 이후 입사자만 현금 가능(고시 제65조④)';
+
+/** 필요 인력 입력칸의 글자 그대로 (쓰는 중인 값도 담음) */
+export interface StaffingForm {
+  kind: ReviewStaffing['kind'];
+  piCount: string;
+  piRate: string;
+  memberCount: string;
+  memberRate: string;
+  total: string;
+}
+const str = (n: number | undefined) => (n === undefined ? '' : String(n));
+
+export function staffingForm(s: ReviewStaffing | undefined): StaffingForm {
+  const roles = s?.kind === 'roles' ? s : undefined;
+  return {
+    kind: s?.kind ?? 'roles',
+    piCount: str(roles?.pi?.count),
+    piRate: str(roles?.pi?.minRate),
+    memberCount: str(roles?.member?.count),
+    memberRate: str(roles?.member?.minRate),
+    total: str(s?.kind === 'total' ? s.rate : undefined),
+  };
+}
+
+const RATE_RE = /^\d+(\.\d{1,2})?$/;
+
+/** 입력 → 필요 인력. 비워 두면 staffing 없음(판정하지 않음). 최소 참여율을 비우면 0% = 1명당 조금이라도 여유가 있으면 됨 */
+export function readStaffing(f: StaffingForm): { staffing?: ReviewStaffing; errors: string[] } {
+  const errors: string[] = [];
+  if (f.kind === 'total') {
+    const t = f.total.trim();
+    if (t === '') return { errors };
+    if (!RATE_RE.test(t) || Number(t) <= 0 || Number(t) > 100_000) return { errors: ['총 필요 참여율: 0보다 큰 숫자, 소수 둘째 자리까지 (300 = 3명분)'] };
+    return { staffing: { kind: 'total', rate: Number(t) }, errors };
+  }
+  const read = (label: string, count: string, rate: string) => {
+    const [c, r] = [count.trim(), rate.trim()];
+    if (c === '' && r === '') return undefined;
+    if (!/^\d+$/.test(c) || Number(c) > 1000 || (Number(c) === 0 && r !== '')) errors.push(`${label}: 인원 수를 1 이상 정수로 입력하세요`);
+    if (r !== '' && (!RATE_RE.test(r) || Number(r) > 100)) errors.push(`${label}: 최소 참여율은 0~100, 소수 둘째 자리까지`);
+    return Number(c) === 0 ? undefined : { count: Number(c), minRate: Number(r || 0) };
+  };
+  const pi = read('연구책임자', f.piCount, f.piRate);
+  const member = read('참여연구원', f.memberCount, f.memberRate);
+  if (errors.length > 0 || (!pi && !member)) return { errors };
+  return { staffing: { kind: 'roles', ...(pi ? { pi } : {}), ...(member ? { member } : {}) }, errors };
+}
+
+export function staffingText(s: ReviewStaffing | undefined): string {
+  if (!s) return '입력 안 함';
+  if (s.kind === 'total') return `총 필요 참여율 ${s.rate}% (${headcount(s.rate * 100)})`;
+  const one = (label: string, x: { count: number; minRate: number } | undefined) => (x ? [`${label} ${x.count}명 × ${x.minRate}% 이상`] : []);
+  return [...one('연구책임자', s.pi), ...one('참여연구원', s.member)].join(' + ') || '입력 안 함';
+}
+
+/** 인원 환산: 36000bp → '3.6명분' */
+export const headcount = (bp: number) => `${Number((bp / 10_000).toFixed(2))}명분`;
+
+export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}부터 ${fmtBp(x.bp)}`).join(', ');
+export const limitText = (p: ReviewPerson) => `동시수행 ${p.concurrent}/${p.maxConcurrent} · 책임 ${p.pi}/${p.maxPI}`;
+export const fundText = (p: Pick<ReviewPerson, 'fund'>) => (p.fund === 'cash' ? '현금 가능' : '현물');
+
+const piOver = (p: ReviewPerson) => `책임 과제 ${p.limit!.pi! + 1}개가 됨`;
+
+/** 판정 칸: '가능' / '참여연구원만 가능 (…)' / '제외: …' */
+export function judgeText(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>): string {
+  const need = s.staffing?.kind === 'roles' ? s.staffing : undefined;
+  switch (p.reason) {
+    case 'beforeHire':
+      return '제외: 입사 전';
+    case 'afterResign':
+      return '제외: 퇴사 후';
+    case 'leave':
+      return '제외: 휴직';
+    case 'limit':
+      return `제외: 3책5공 (${p.limit?.concurrent !== undefined ? `동시수행 ${p.limit.concurrent + 1}개가 됨` : piOver(p)})`;
+    case 'low': {
+      const mins = [need?.pi?.minRate, need?.member?.minRate].filter((x) => x !== undefined);
+      const min = mins.length > 0 ? Math.min(...mins) : 0;
+      return min > 0 ? `제외: 여유 부족 (${min}% 미만)` : '제외: 여유 없음';
+    }
+  }
+  if (!p.canPI && (!need || need.pi)) return `참여연구원만 가능 (연구책임자: ${p.limit?.pi !== undefined ? piOver(p) : `${need!.pi!.minRate}% 미만`})`;
+  if (!p.canMember && need?.member) return `연구책임자만 가능 (참여연구원: ${need.member.minRate}% 미만)`;
+  return '가능';
+}
+
+export function verdictText(v: NonNullable<ReviewResult['verdict']>): string {
+  if (v.ok) return '충족';
+  const parts = [v.short.pi > 0 ? `연구책임자 ${v.short.pi}명` : '', v.short.member > 0 ? `참여연구원 ${v.short.member}명` : '', v.short.rateBp > 0 ? `참여율 ${fmtBp(v.short.rateBp)} (${headcount(v.short.rateBp)})` : ''];
+  return `부족: ${parts.filter(Boolean).join(' · ')}`;
+}
+
+/** 보이는 순서: 가능한 사람(투입 가능 참여율이 큰 순) → 제외. 같으면 등록 순 */
+export const sortReview = (list: readonly ReviewPerson[]): ReviewPerson[] => [...list].sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || (a.reason ? 0 : b.usableBp - a.usableBp));

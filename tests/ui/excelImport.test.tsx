@@ -95,7 +95,7 @@ describe('설정 › 엑셀 불러오기', () => {
     render(<SettingsPage />);
     fireEvent.change(screen.getByLabelText('엑셀 파일 선택'), { target: { files: [xlsxFile(rows())] } });
     fireEvent.click(within(await screen.findByRole('status', { name: '불러오기 미리보기' }, { timeout: 3000 })).getByRole('button', { name: '불러오기' }));
-    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('- 추가 과제 여력의 가상 과제 2건도 지워집니다 (엑셀 양식에 없음).');
+    expect(vi.mocked(window.confirm).mock.calls[0]![0]).toContain('- 신규 과제 검토안 2건도 지워집니다 (엑셀 양식에 없음).');
     expect(appStore.getState().dataset.capacityScenarios).toBeUndefined();
   });
 

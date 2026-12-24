@@ -40,7 +40,7 @@ export function ExcelImport() {
     // 엑셀 양식에는 협약 기준(D41)·가상 과제(D44)가 없어서 덮어쓰면 사라짐
     const snaps = cur.projects.reduce((n, p) => n + (p.agreements?.length ?? 0), 0);
     const scenarios = cur.capacityScenarios?.length ?? 0;
-    const lost = [snaps > 0 ? `협약 기준 ${snaps}건` : '', scenarios > 0 ? `추가 과제 여력의 가상 과제 ${scenarios}건` : ''].filter(Boolean).join(' · ');
+    const lost = [snaps > 0 ? `협약 기준 ${snaps}건` : '', scenarios > 0 ? `신규 과제 검토안 ${scenarios}건` : ''].filter(Boolean).join(' · ');
     const snapLine = lost ? `\n- ${lost}도 지워집니다 (엑셀 양식에 없음). JSON 백업을 먼저 받으세요.` : '';
     const ok = window.confirm(
       `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}${snapLine}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
