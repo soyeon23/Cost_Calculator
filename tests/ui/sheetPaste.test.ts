@@ -99,7 +99,6 @@ describe('회사 시트 그대로', () => {
       const d = base();
       const p = plan(d, s);
       expect(p.problems).toEqual([]);
-      expect(p.hasFund).toBe(true);
       const next = p.apply(d);
       expect(rates(next)).toEqual({ 가상A: ['51%', '26%'], 가상B: ['30%', ''], 가상C: ['', ''] });
       expect(funds(next)).toEqual(want);

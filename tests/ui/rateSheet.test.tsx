@@ -281,7 +281,8 @@ describe('칸 메뉴와 표시', () => {
   it('급여 정산 끔: 지급구분은 현금/현물만, 현금은 요건에 맞는 재원으로 저장. 역할, 표시와 낭독 문구', () => {
     open(base({ assignments: [asg('x', 30)] }));
     const el = () => rate('가상A', '과제X');
-    expect(cellOf(el()).textContent).toBe('');
+    expect(cellOf(el()).textContent).toBe('현물');
+    expect(cellOf(rate('가상A', '과제Y')).textContent).toBe(''); // 배정이 없으면 표시 없음
     const m = menu(el());
     expect(m.getAllByRole('menuitemradio').map((x) => x.textContent!.replace(/^✓/, '').trim())).toEqual(['현물', '현금', '참여연구원', '연구책임자']);
     expect(m.getByRole('menuitemradio', { name: '현물' }).getAttribute('aria-checked')).toBe('true');
@@ -405,12 +406,13 @@ describe('붙여넣기', () => {
     expect(saved()).toEqual([['a', 'x', '2025-04', '2027-12', 10]]);
   });
 
-  it('[엑셀에서 붙여넣기]: 회사 시트(과제명 아래 지급구분 · 참여율) → 꺼 둔 직급·지급구분 열을 켬', () => {
+  it('[엑셀에서 붙여넣기]: 회사 시트(과제명 아래 지급구분 · 참여율) → 꺼 둔 직급 열을 켬. 지급구분은 열 대신 과제 칸 안에 표시', () => {
     open(base({ persons: [] }));
     fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));
     fireEvent.paste(dialog().getByLabelText('엑셀에서 복사한 내용'), { clipboardData: { getData: () => '이름\t직급\t과제X\t\n\t\t지급구분\t참여율\n가상A\t책임\t현금\t51' } });
     fireEvent.click(dialog().getByRole('button', { name: '반영' }));
-    expect(heads().slice(0, 4)).toEqual(['이름', '직급', '연봉', '지급구분']);
+    expect(heads().slice(0, 4)).toEqual(['이름', '직급', '연봉', `과제X${SPAN}`]);
+    expect(rate('가상A', '과제X').closest('td')!.textContent).toBe('현금');
     expect(current().persons[0]).toMatchObject({ name: '가상A', position: '책임' });
     expect(saved()).toEqual([[current().persons[0]!.id, 'x', '2025-04', '2027-12', 51]]);
     expect(current().assignments[0]!.fundSource).toBe('cashMinistry');

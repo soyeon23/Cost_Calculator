@@ -69,8 +69,6 @@ export interface PastePlan {
   kept: number;
   /** 숫자가 모두 0~1: 비율·그대로 중에서 고를 수 있음 */
   ratioChoice: boolean;
-  /** 지급구분을 읽음 (꺼 둔 열을 켤지) */
-  hasFund: boolean;
   apply: (d: Dataset) => Dataset;
 }
 
@@ -307,7 +305,6 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const edits: { personId: string; projectId: string; rate?: number | null; fund?: 'cash' | 'inKind'; whole?: boolean }[] = [];
   const used = new Map<string, number>();
   let kept = 0;
-  let hasFund = false;
 
   body.forEach(({ line, no }, i) => {
     if (line.every((t) => t === '')) return;
@@ -391,7 +388,6 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
         ...(mixed && n && !n.percent && n.value <= 1 ? [`${rateLabel(v)}가 맞는지 확인`] : []),
         ...(input.settlement && fundChanges && wanted === 'cash' ? ['재원 확인 필요'] : []),
       ];
-      if (fundText) hasFund = true;
       const from = (now && (partial ? spansText(now) : pairText(now))) || '·';
       const newFund = fundChanges ? fundText : merged;
       changes.push({
@@ -409,7 +405,6 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       const now = fundKindText(pairRate(d, { personId: person.id, projectId }).assignments);
       const to = fund === 'cash' ? '현금' : '현물';
       if (now === '' || now === to) continue;
-      hasFund = true;
       changes.push({ person: who, column: `${projectName(d.projects.find((p) => p.id === projectId)!)} 지급구분`, from: now, to, ...(input.settlement && fund === 'cash' ? { check: '재원 확인 필요' } : {}) });
       edits.push({ personId: row.id, projectId, fund });
     }
@@ -445,7 +440,6 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
     problems,
     kept,
     ratioChoice,
-    hasFund,
     apply(now) {
       const people = [...now.persons.map((p) => updated.get(p.id) ?? p), ...toPersons(created.map((x) => x.row).filter((r) => !isBlank(r)), [], ym)];
       let next: Dataset = { ...now, persons: people };
@@ -472,5 +466,5 @@ export function fundAttrs(d: Dataset, personId: string, projectId: string, fund:
   return { fundSource: now?.fundSource ?? (person && project ? cashSourceFor(person, project, d.company) : 'cashMinistry') };
 }
 
-/** 머리글에만 있던 꺼진 열을 켤지 알 수 있게: 바뀌는 열 */
-export const hiddenColumnsIn = (plan: PastePlan): OptionalColumn[] => OPTIONAL_COLUMNS.filter((c) => (c === 'fund' ? plan.hasFund : plan.changes.some((x) => x.column === OPTIONAL_LABEL[c])));
+/** 머리글에만 있던 꺼진 열을 켤지 알 수 있게: 바뀌는 열. 지급구분은 과제 칸 안에 보이므로 켜지 않는다 (D74) */
+export const hiddenColumnsIn = (plan: PastePlan): OptionalColumn[] => OPTIONAL_COLUMNS.filter((c) => c !== 'fund' && plan.changes.some((x) => x.column === OPTIONAL_LABEL[c]));

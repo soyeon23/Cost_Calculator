@@ -165,7 +165,7 @@ export function RateCell(props: {
   );
 }
 
-/** 칸 왼쪽의 작은 표시: 연구책임자 아이콘, '현금' (현물·참여연구원은 표시 없음) */
+/** 칸 왼쪽의 작은 표시: 연구책임자 아이콘, '현금'(강조) · '현물'(회색 글씨). 참여연구원은 표시 없음 */
 export function CellMarks({ assignments, detail }: { assignments: readonly Assignment[]; /** 현금의 세부 재원까지 (급여 정산 기능을 켰을 때) */ detail: boolean }) {
   const cash = [...new Set(assignments.map((a) => a.fundSource).filter((f) => f !== 'inKind'))];
   return (
@@ -182,6 +182,11 @@ export function CellMarks({ assignments, detail }: { assignments: readonly Assig
       {cash.length > 0 && (
         <span title={detail ? cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ') : '지급구분: 현금'} className="shrink-0 rounded bg-brand-50 px-1 text-xs text-brand-800">
           현금
+        </span>
+      )}
+      {assignments.some((a) => a.fundSource === 'inKind') && (
+        <span title="지급구분: 현물" className="shrink-0 text-xs text-slate-500">
+          현물
         </span>
       )}
     </>

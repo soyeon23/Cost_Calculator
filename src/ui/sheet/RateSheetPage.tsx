@@ -257,7 +257,7 @@ export function RateSheetPage() {
                           onPaste={(ev) => pasteAt(ev, i, k)}
                         />
                       ) : c.kind === 'fund' ? (
-                        <span className="text-slate-600">{fundKindText(d.assignments.filter((a) => a.personId === p.id && a.rate !== 0)) || '-'}</span>
+                        <span className="block min-w-20 whitespace-nowrap text-slate-600">{fundKindText(d.assignments.filter((a) => a.personId === p.id && a.rate !== 0)) || '-'}</span>
                       ) : (
                         <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} onPaste={(ev) => pasteAt(ev, i, k)} />
                       )}
@@ -464,7 +464,7 @@ const STATE_TEXT = { active: '', before: '시작 전', ended: '종료', none: '�
 function HeadCell({ col, code }: { col: SheetCol; code?: string }) {
   if (col.kind !== 'rate')
     return (
-      <th scope="col" className={cx(TH, col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'name' && cx(FIRST, 'z-20'))}>
+      <th scope="col" className={cx(TH, 'whitespace-nowrap', col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'fund' && 'min-w-24',col.kind === 'name' && cx(FIRST, 'z-20'))}>
         {col.label}
       </th>
     );
