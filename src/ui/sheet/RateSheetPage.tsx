@@ -1,66 +1,78 @@
 /**
- * 인원·참여율 (수정 묶음 3, D61): 사람 × 과제 표 한 화면에서 연봉과 연차별 참여율을 본다.
- * 합계·잔여·상태는 엔진 값과 계산기 목록의 함수를 그대로 쓴다.
+ * 참여율 현황 (첫 화면, 개편 4차 G2 · D66): 사람 × 과제 = 총 사업기간 참여율 하나. 기준 시점에 진행 중인 과제를 더해 잔여와 추가 가능 인건비를 본다.
+ * 합계·잔여·3책5공·금액은 engine/rateStatus.ts, 월 단위 100% 초과는 보고서(RATE_OVER) 값을 그대로 쓴다.
  */
-import { useMemo, useRef, useState, type ClipboardEvent, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type ClipboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { readDate } from '../../domain/dateInput';
 import type { Assignment, Dataset, Person } from '../../domain/types';
-import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
+import { startDateOf, ymOf } from '../../domain/yearMonth';
+import { pairRate, pairRateAt, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
+import { computeRateStatus, summarizeRates, type RateStatus, type RateSummary } from '../../engine/rateStatus';
 import { FUND_SOURCE_LABEL, selectableFundSources, suggestFundSource } from '../../engine/suggest';
-import { refitAuto, removeYear, setYearAttrs, setYearRate, yearCells, type Attrs, type YearCell } from '../../engine/yearRates';
-import { computeRemaining, remainingScope, scopeOptions, type Scope } from '../../engine/yearView';
-import { useApp } from '../../store';
-import { createQuickPerson, thisMonth } from '../calculator/model';
+import { refitAuto, setPairAttrs, type Attrs } from '../../engine/yearRates';
+import { useApp, useSettlement } from '../../store';
+import { createQuickPerson } from '../calculator/model';
 import { fullRange } from '../calculator/tags';
-import { employmentOf, employmentReason, statusScope, UNDECIDED_RATE_TAG } from '../cards/employment';
-import { fmtRange } from '../cards/model';
-import { isUnassigned } from '../cards/model';
-import { RemainingAmount, RemainingRate } from '../cards/PersonRow';
+import { employmentOf, employmentReason, UNDECIDED_RATE_TAG, type StatusScope } from '../cards/employment';
+import { bpToPct, fmtRanges, monthRanges } from '../cards/model';
 import { StartGuide } from '../cards/StartGuide';
+import { DateTextInput } from '../components/inputs';
 import { HintTag, HintText } from '../components/HintTag';
 import { SampleBanner } from '../components/SampleBanner';
-import { GUESS_NOTE, HIDE_NOTE, RevealAllButton } from '../components/Secret';
+import { GUESS_NOTE, HIDE_NOTE, RevealAllButton, Secret } from '../components/Secret';
 import { navStore, useNav } from '../nav';
-import { COLUMN_LABEL, duplicateNames } from '../people/model';
-import { btn, cx, getReport, inputCls, newId, todayDate } from '../util';
+import { duplicateNames } from '../people/model';
+import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
-import { OPTIONAL_COLUMNS, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
-import { hiddenColumnsIn, looksLikeRatio } from './paste';
+import { fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
+import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
 import { CellMarks, focusCell, RateCell } from './RateCell';
 import { useUndo } from './useUndo';
 
-const BASIS = { rest: '이번 달부터 남은 달 기준', past: '지난 기간 전체 · 참고용', full: '그 해 전체 기준' } as const;
 /** 고정 열·머리줄은 뒤 칸이 비치지 않게 바탕색이 있어야 한다 */
 const TH = 'sticky top-0 z-10 border-b border-sage-200 bg-sage-50 px-2 py-2 text-[13px] font-normal text-slate-600';
 const TD = 'border-b border-sage-100 px-2 py-1';
 const FIRST = 'sticky left-0 border-r border-sage-200';
 
+const YEAR_CHECK_TAG = '연차별 확인 권장';
+const YEAR_CHECK_HINT = '연차별 참여율 확인 권장 (참고)\n규정상 100% 제한은 월 기준이라, 연차별로 참여율이 다르면 특정 해에 넘을 수 있음';
+
+/** 기준 시점: 입력을 읽을 수 없으면 오늘. 월만 넣으면 그 달 1일 */
+export function basisDate(text: string | undefined): string {
+  const r = text ? readDate(text) : undefined;
+  return r?.ok && r.value ? startDateOf(r.value) : todayDate();
+}
+
 export function RateSheetPage() {
   const d = useApp((s) => s.dataset);
-  const { projectId, year, shown } = useNav((s) => s.sheet);
+  const settlement = useSettlement();
+  const view = useNav((s) => s.sheet);
+  const { shown } = view;
   const setSheet = navStore.getState().setSheet;
   const result = getReport(d);
 
-  const project = d.projects.find((p) => p.id === projectId);
-  const scopes = useMemo(() => scopeOptions(d, undefined, todayDate()), [d]);
-  const years = scopes.options.filter((o): o is Scope & { year: number } => o.year !== undefined);
-  const scope = years.find((o) => o.year === year) ?? years.find((o) => o.key === scopes.defaultKey);
-  const columns = useMemo(() => visibleColumns(d, scope?.year, project?.id, new Set(shown)), [d, scope?.year, project?.id, shown]);
-  const totals = useMemo(() => (result.ok && scope ? yearTotals(result.report, scope.year) : undefined), [result, scope]);
-  const rest = scope && remainingScope(scope, thisMonth());
-  const remaining = useMemo(() => (rest ? computeRemaining(d, rest) : undefined), [d, rest?.start, rest?.end]); // eslint-disable-line react-hooks/exhaustive-deps
-  const status = statusScope(scope, thisMonth());
+  const date = basisDate(view.date);
+  const project = d.projects.find((p) => p.id === view.projectId);
+  const columns = useMemo(() => visibleColumns(d, { date, projectId: project?.id, shown, showEnded: view.showEnded }), [d, date, project?.id, shown, view.showEnded]);
+  const ended = useMemo(() => d.projects.filter((p) => rateColumn(p, date).state === 'ended').length, [d.projects, date]);
+  const status = useMemo(() => computeRateStatus(d, date), [d, date]);
+  const summary = useMemo(() => summarizeRates(status.values()), [status]);
+  const month = ymOf(date);
+  const scope: StatusScope = { start: month, end: month, label: month, thisMonth: true };
   const area = useRef<HTMLDivElement>(null);
   const { edit, undo, label: undoLabel } = useUndo(area);
   const [paste, setPaste] = useState<{ text?: string; at?: { row: number; col: number } }>();
   const [menu, setMenu] = useState<{ label: string; anchor: HTMLElement; groups: MenuGroup[] }>();
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
+  const overMonths = (personId: string) => result.report.issues.flatMap((i) => (i.code === 'RATE_OVER' && i.personId === personId && i.month ? [i.month] : []));
 
+  type Ref = { personId: string; projectId: string; newId: () => string };
   /** 참여율 칸 하나 바꾸기 */
-  const change = (p: Person, c: RateColumn, what: string, fn: (d: Dataset, ref: { personId: string; projectId: string; year: number; newId: () => string }) => Assignment[] | null) =>
+  const change = (p: Person, c: RateColumn, what: string, fn: (d: Dataset, ref: Ref) => Assignment[] | null) =>
     edit(`${p.name} ${c.label} ${what}`, (x) => {
-      const assignments = fn(x, { personId: p.id, projectId: c.projectId, year: c.projectYear, newId: () => newId('asg') });
+      const assignments = fn(x, { personId: p.id, projectId: c.projectId, newId: () => newId('asg') });
       return assignments === null || assignments === x.assignments ? x : { ...x, assignments };
     });
 
@@ -78,12 +90,45 @@ export function RateSheetPage() {
       externalParticipations: x.externalParticipations.filter(others),
     }));
   };
-  /** 사람별 배정 창에서 그 칸의 기간 나누기 */
-  const openSplit = (p: Person, c: RateColumn) => navStore.getState().openAssign({ personId: p.id, projectId: c.projectId, year: c.projectYear, split: true });
+  const openAssign = (p: Person, c?: RateColumn) => navStore.getState().openAssign({ personId: p.id, ...(c ? { projectId: c.projectId } : {}) });
   const personMenu = (p: Person): MenuGroup[] => [
-    { items: [{ label: '모든 과제 배정', onSelect: () => navStore.getState().openAssign({ personId: p.id }) }, { label: '인력 상세', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) }] },
+    { items: [{ label: '모든 과제 배정', onSelect: () => openAssign(p) }, { label: '인력 상세', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) }] },
     { items: [{ label: '사람 삭제', danger: true, onSelect: () => removePerson(p) }] },
   ];
+  const rateMenu = (p: Person, c: RateColumn, pair: PairRate): MenuGroup[] => {
+    const undecide = { label: pair.kind === 'none' ? '미정으로 참여' : '미정으로 두기', onSelect: () => change(p, c, '미정', (x, ref) => setPairRate(x, { ...ref, rate: null })) };
+    if (pair.kind === 'none') return [{ items: [undecide] }];
+    const all = <K extends 'role' | 'fundSource'>(key: K, v: Assignment[K]) => pair.assignments.every((a) => a[key] === v);
+    const attrs = (what: string, a: (x: Dataset) => Attrs) => () => change(p, c, what, (x) => setPairAttrs(x, p.id, c.projectId, a(x)));
+    const suggested = suggestFundSource(p, d.projects.find((x) => x.id === c.projectId)!, d.company).source;
+    return [
+      settlement
+        ? {
+            title: '재원',
+            items: selectableFundSources(d.company, pair.assignments[0]!.fundSource).map((f) => ({
+              label: `${FUND_SOURCE_LABEL[f]}${f === suggested ? ' (제안)' : ''}`,
+              checked: all('fundSource', f),
+              onSelect: attrs(FUND_SOURCE_LABEL[f], () => ({ fundSource: f })),
+            })),
+          }
+        : {
+            title: '지급구분',
+            items: (['inKind', 'cash'] as const).map((f) => ({
+              label: f === 'cash' ? '현금' : '현물',
+              checked: fundKindText(pair.assignments) === (f === 'cash' ? '현금' : '현물'),
+              onSelect: attrs(f === 'cash' ? '현금' : '현물', (x) => fundAttrs(x, p.id, c.projectId, f)),
+            })),
+          },
+      { title: '역할', items: (['member', 'PI'] as const).map((r) => ({ label: ROLE_LABEL[r], checked: all('role', r), onSelect: attrs(ROLE_LABEL[r], () => ({ role: r })) })) },
+      {
+        items: [
+          ...(pair.kind === 'single' && pair.rate !== null ? [undecide] : []),
+          { label: '참여 기간 · 연차별로 다르게', onSelect: () => openAssign(p, c) },
+          { label: '이 과제 참여 빼기', danger: true, onSelect: () => change(p, c, '참여 빼기', removePair) },
+        ],
+      },
+    ];
+  };
   const openMenu = (e: MouseEvent<HTMLElement>, label: string, groups: MenuGroup[]) => {
     e.preventDefault();
     setMenu({ label: `${label} 메뉴`, anchor: e.currentTarget, groups });
@@ -103,27 +148,27 @@ export function RateSheetPage() {
     setPaste({ text, at: { row, col } });
   };
 
-  /** 옆 칸으로 (사람 행의 아래 끝은 '+ 사람 추가') */
-  const move = (row: number, col: number, dx: number, dy: number) => focusCell(area.current, row + dy, row + dy === d.persons.length ? 0 : col + dx);
+  /** 옆 칸으로 (사람 행의 아래 끝은 '+ 사람 추가'). 지급구분은 표시만 하는 열이라 건너뜀 */
+  const move = (row: number, col: number, dx: number, dy: number) => {
+    const next = columns[col + dx]?.kind === 'fund' ? col + dx * 2 : col + dx;
+    focusCell(area.current, row + dy, row + dy === d.persons.length ? 0 : next);
+  };
 
   return (
     <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
       <SampleBanner d={d} />
       {(d.projects.length === 0 || d.persons.length === 0 || d.assignments.length === 0) && <StartGuide d={d} />}
       <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600">
-        <h2 className="text-base font-bold text-slate-900">인원·참여율</h2>
-        {scope && (
-          <label className="flex items-center gap-1">
-            기준 연도
-            <select aria-label="기준 연도" className={cx(inputCls, 'h-8')} value={scope.year} onChange={(e) => setSheet({ year: Number(e.target.value) })}>
-              {years.map((o) => (
-                <option key={o.key} value={o.year}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <h2 className="text-base font-bold text-slate-900">참여율 현황</h2>
+        <span className="flex items-center gap-1">
+          <span aria-hidden>기준 시점</span>
+          <DateTextInput ariaLabel="기준 시점" value={view.date ?? todayDate()} onChange={(v) => setSheet({ date: v })} />
+          {(view.date ?? todayDate()) !== todayDate() && (
+            <button type="button" className={btn.link} onClick={() => setSheet({ date: undefined })}>
+              오늘로
+            </button>
+          )}
+        </span>
         {d.projects.length > 0 && (
           <label className="flex items-center gap-1">
             과제
@@ -131,10 +176,16 @@ export function RateSheetPage() {
               <option value="">전체</option>
               {d.projects.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name || p.code || '(과제명 없음)'}
+                  {projectName(p)}
                 </option>
               ))}
             </select>
+          </label>
+        )}
+        {ended > 0 && !project && (
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={view.showEnded ?? false} onChange={(e) => setSheet({ showEnded: e.target.checked })} />
+            끝난 과제 {ended}개 보기
           </label>
         )}
         <span className="ml-auto flex flex-wrap items-center gap-2">
@@ -148,39 +199,29 @@ export function RateSheetPage() {
           </button>
         </span>
       </div>
-      {scope && (
-        <p className="text-[13px] text-slate-600" data-testid="sheet-note">
-          합계 = {scope.label} 중 가장 높은 달(외부 과제 포함) · 잔여 = {BASIS[rest!.basis]} ({fmtRange(rest!)}){rest!.basis === 'rest' && ' · 기간이 달라 합계와 더해 100%가 아닐 수 있음'}
-        </p>
-      )}
+      <p className="text-[13px] text-slate-600" data-testid="sheet-note">
+        합계 = {date}에 진행 중인 과제의 참여율 합(외부 과제 포함) · 잔여 = 상한 − 합계 · 추가 가능 인건비 = 연봉 × 잔여, 12개월 기준
+      </p>
 
       <div className="max-h-[calc(100vh-13rem)] min-h-60 overflow-auto rounded-2xl border border-sage-200 bg-white" data-testid="sheet-scroll">
         <table className="w-full border-separate border-spacing-0 text-sm" data-testid="rate-sheet">
           <thead>
             <tr>
               {columns.map((c) => (
-                <HeadCell
-                  key={c.key}
-                  col={c}
-                  {...(c.kind === 'rate' && {
-                    code: d.projects.find((x) => x.id === c.projectId)?.code,
-                    period: c.crosses || columns.filter((x) => x.kind === 'rate' && x.projectId === c.projectId).length > 1,
-                  })}
-                />
+                <HeadCell key={c.key} col={c} code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined} />
               ))}
-              {scope && (
-                <>
-                  <th scope="col" className={cx(TH, 'text-right')}>
-                    합계
-                  </th>
-                  <th scope="col" className={cx(TH, 'text-right')}>
-                    잔여
-                  </th>
-                  <th scope="col" className={cx(TH, 'text-right whitespace-nowrap')}>
-                    잔여 금액
-                  </th>
-                </>
-              )}
+              {['합계', '잔여'].map((t) => (
+                <th key={t} scope="col" className={cx(TH, 'text-right')}>
+                  {t}
+                </th>
+              ))}
+              <th scope="col" className={cx(TH, 'text-right')}>
+                <span className="block whitespace-nowrap">추가 가능 인건비</span>
+                <span className="block text-xs">잔여 기준 · 연간</span>
+              </th>
+              <th scope="col" className={cx(TH, 'text-left')}>
+                3책5공
+              </th>
               <th scope="col" className={cx(TH, 'text-left')}>
                 상태
               </th>
@@ -188,79 +229,48 @@ export function RateSheetPage() {
           </thead>
           <tbody>
             {d.persons.map((p, i) => {
-              const total = totals?.get(p.id) ?? NO_TOTAL;
-              const left = remaining?.get(p.id);
-              const e = employmentOf(d, p, status);
-              /** 칸 메뉴: 재원·역할은 그 연차만 (배정 창은 과제의 모든 연차) */
-              const rateMenu = (c: RateColumn, cell: YearCell): MenuGroup[] => {
-                const undecide = { label: cell.kind === 'none' ? '미정으로 참여' : '미정으로 두기', onSelect: () => change(p, c, '미정', (x, ref) => setYearRate(x, { ...ref, rate: null })) };
-                if (cell.kind === 'none') return [{ items: [undecide] }];
-                const all = <K extends 'role' | 'fundSource'>(key: K, v: Assignment[K]) => cell.assignments.every((a) => a[key] === v);
-                const attrs = (what: string, a: Attrs) => () => change(p, c, what, (x, ref) => setYearAttrs(x, { ...ref, attrs: a }));
-                const suggested = suggestFundSource(p, d.projects.find((x) => x.id === c.projectId)!, d.company).source;
-                return [
-                  {
-                    title: `재원 (${c.projectYear}차만)`,
-                    items: selectableFundSources(d.company, cell.assignments[0]!.fundSource).map((f) => ({
-                      label: `${FUND_SOURCE_LABEL[f]}${f === suggested ? ' (제안)' : ''}`,
-                      checked: all('fundSource', f),
-                      onSelect: attrs(FUND_SOURCE_LABEL[f], { fundSource: f }),
-                    })),
-                  },
-                  {
-                    title: `역할 (${c.projectYear}차만)`,
-                    items: (['member', 'PI'] as const).map((r) => ({ label: ROLE_LABEL[r], checked: all('role', r), onSelect: attrs(ROLE_LABEL[r], { role: r }) })),
-                  },
-                  { items: [...(cell.kind === 'single' && cell.rate !== null ? [undecide] : []), { label: '기간 나누기', onSelect: () => openSplit(p, c) }, { label: '이 해 참여 빼기', danger: true, onSelect: () => change(p, c, '참여 빼기', removeYear) }] },
-                ];
-              };
-              const cells = new Map(d.projects.map((pj) => [pj.id, yearCells(d, p.id, pj.id)]));
+              const s = status.get(p.id)!;
+              const e = employmentOf(d, p, scope);
+              const over = monthRanges(overMonths(p.id));
               return (
                 <tr key={p.id} id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`}>
-                  {columns.map((c, k) => {
-                    const cell = c.kind === 'rate' ? cells.get(c.projectId)!.find((x) => x.year === c.projectYear)! : undefined;
-                    return (
+                  {columns.map((c, k) => (
                     <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
                       {c.kind === 'name' ? (
                         <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
                       ) : c.kind === 'rate' ? (
-                        <RateCell
-                          cell={cell!}
-                          label={`${p.name || '(이름 없음)'} ${c.label} ${scope!.year}년 참여율`}
-                          marks={<CellMarks assignments={cell!.assignments} />}
-                          onContextMenu={(ev) => openMenu(ev, `${p.name} ${c.label}`, rateMenu(c, cell!))}
-                          over={total.overProjects.has(c.projectId)}
-                          onRate={(rate) => change(p, c, rateLabel(rate), (x, ref) => setYearRate(x, { ...ref, rate }))}
-                          onRemove={() => change(p, c, '참여 빼기', removeYear)}
-                          onMixed={() => openSplit(p, c)}
+                        <PairCell
+                          d={d}
+                          person={p}
+                          col={c}
+                          date={date}
+                          detail={settlement}
+                          over={s.remainingBp < 0}
+                          onRate={(rate) => change(p, c, rateLabel(rate), (x, ref) => setPairRate(x, { ...ref, rate }))}
+                          onRemove={() => change(p, c, '참여 빼기', removePair)}
+                          onOpen={() => openAssign(p, c)}
+                          onContextMenu={(ev, pair) => openMenu(ev, `${p.name} ${c.label}`, rateMenu(p, c, pair))}
                           onMove={(dx, dy) => move(i, k, dx, dy)}
                           onPaste={(ev) => pasteAt(ev, i, k)}
                         />
+                      ) : c.kind === 'fund' ? (
+                        <span className="text-slate-600">{fundKindText(d.assignments.filter((a) => a.personId === p.id && a.rate !== 0)) || '-'}</span>
                       ) : (
                         <PersonCell person={p} col={c.kind} onSave={savePerson} onMove={(dx, dy) => move(i, k, dx, dy)} onPaste={(ev) => pasteAt(ev, i, k)} />
                       )}
                     </td>
-                    );
-                  })}
-                  {scope && (
-                    <>
-                      <td
-                        className={cx(TD, 'text-right font-semibold tabular-nums', total.overMonths.length > 0 && 'text-red-700')}
-                        data-testid={`total-${p.id}`}
-                        title={[total.month && `가장 높은 달 ${total.month}`, total.undecided && '참여율 미정은 0%로 보고 합계', total.overMonths.length > 0 && `상한 초과 ${total.overMonths.length}개월`].filter(Boolean).join('\n') || undefined}
-                      >
-                        {totalText(total)}
-                      </td>
-                      <td className={cx(TD, 'text-right')} data-testid={`left-${p.id}`}>
-                        <RemainingRate value={left} />
-                      </td>
-                      <td className={cx(TD, 'text-right')} data-testid={`left-amount-${p.id}`}>
-                        <RemainingAmount name={p.name} value={left} muted={isUnassigned(d, p.id)} />
-                      </td>
-                    </>
-                  )}
+                  ))}
+                  <StatusCells s={s} person={p} />
                   <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
-                    <HintTag text={e.status} hint={employmentReason(d, p, status)} /> {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, status)} />}
+                    <span className="inline-flex items-center gap-1">
+                      <HintTag text={e.status} hint={employmentReason(d, p, scope)} />
+                      {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, scope)} />}
+                      {over.length > 0 ? (
+                        <HintTag tone="error" text="월 상한 초과" hint={`월 참여율 합계가 상한을 넘는 달: ${fmtRanges(over, 5)}`} />
+                      ) : (
+                        s.checkYears && <HintTag text={YEAR_CHECK_TAG} hint={YEAR_CHECK_HINT} />
+                      )}
+                    </span>
                   </td>
                 </tr>
               );
@@ -274,17 +284,18 @@ export function RateSheetPage() {
                   onPaste={(ev) => pasteAt(ev, d.persons.length, 0)}
                 />
               </td>
-              <td colSpan={columns.length + 3} className={cx(TD, 'text-[13px] text-slate-500')}>
+              <td colSpan={columns.length + 4} className={cx(TD, 'text-[13px] text-slate-500')}>
                 이름을 넣고 Enter · 엑셀에서 복사한 여러 행은 여기에 Ctrl+V
               </td>
             </tr>
           </tbody>
+          {d.persons.length > 0 && <SummaryRow summary={summary} columns={columns} />}
         </table>
       </div>
       <ul className="list-disc pl-5 text-[13px] text-slate-500">
-        <li>빈칸(·) = 그 연차 미참여 · 미정(? 입력) = 참여하지만 참여율 모름 · 0% = 불참</li>
-        <li>방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소, 오른쪽 클릭(메뉴 키)으로 칸 메뉴</li>
-        <li>연봉은 사람에 붙는 값이라 모든 과제에 반영 · '상세 ›'는 급여 이력이 여러 건이거나 항목별 입력이라 인력 상세에서 수정</li>
+        <li>칸 = 과제마다 총 사업기간 참여율 하나 · 빈칸(·) = 미참여 · 미정(? 입력) = 참여하지만 참여율 모름 · 0% = 불참</li>
+        <li>참여 기간을 따로 정하거나 연차마다 다르게 넣으려면 칸에서 오른쪽 클릭(메뉴 키) → '참여 기간 · 연차별로 다르게'</li>
+        <li>방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소</li>
         <li>
           {HIDE_NOTE} · {GUESS_NOTE}
         </li>
@@ -307,26 +318,162 @@ export function RateSheetPage() {
   );
 }
 
-/** 과제 열 제목: 과제명 최대 두 줄, 그 아래 연차(해를 걸치거나 같은 과제의 연차 열이 여럿이면 기간까지 한 줄). 전체 이름은 마우스·포커스로 (D64) */
-function HeadCell({ col, code, period }: { col: SheetCol; code?: string; period?: boolean }) {
+/** 사람 × 과제 칸: 총기간 참여율. '연차별' 칸은 기간 가중평균과 기준일 값을 함께 보이고 누르면 배정 창 */
+function PairCell(props: {
+  d: Dataset;
+  person: Person;
+  col: RateColumn;
+  date: string;
+  detail: boolean;
+  over: boolean;
+  onRate: (rate: number | null) => void;
+  onRemove: () => void;
+  onOpen: () => void;
+  onContextMenu: (e: MouseEvent<HTMLElement>, pair: PairRate) => void;
+  onMove: (dx: number, dy: number) => void;
+  onPaste: (e: ClipboardEvent<HTMLInputElement>) => void;
+}) {
+  const { d, person: p, col, date } = props;
+  const pair = pairRate(d, { personId: p.id, projectId: col.projectId });
+  const now = pairRateAt(pair, date);
+  const note: ReactNode =
+    pair.kind === 'byYear' ? `연차별 · ${now === undefined ? '기준일 참여 없음' : `기준일 ${rateLabel(now)}`}` : pair.kind === 'single' && !pair.auto ? fullRange(pair.span) : undefined;
+  const counted = pair.kind === 'none' || now !== undefined;
+  return (
+    <span className={cx('block', !counted && 'opacity-55')}>
+      <RateCell
+        cell={pair.kind === 'byYear' ? { kind: 'mixed', text: pairText(pair) } : pair}
+        label={`${p.name || '(이름 없음)'} ${col.label} 참여율`}
+        target="이 과제 참여"
+        note={note}
+        title={counted ? undefined : '기준 시점에 참여 기간이 아니라 합계에 넣지 않음'}
+        marks={<CellMarks assignments={pair.assignments} detail={props.detail} />}
+        over={props.over && counted}
+        onRate={props.onRate}
+        onRemove={props.onRemove}
+        onMixed={props.onOpen}
+        onContextMenu={(e) => props.onContextMenu(e, pair)}
+        onMove={props.onMove}
+        onPaste={props.onPaste}
+      />
+    </span>
+  );
+}
+
+const Dash = ({ why }: { why: string }) => (
+  <span className="text-[13px] text-slate-400" title={why}>
+    -
+  </span>
+);
+
+const ABSENT = { beforeHire: '기준 시점에 입사 전', afterResign: '기준 시점에 퇴사', leave: '기준 시점에 휴직' } as const;
+
+/** 합계 · 잔여 · 추가 가능 인건비 · 3책5공 */
+function StatusCells({ s, person: p }: { s: RateStatus; person: Person }) {
+  const absent = s.presence === 'active' ? undefined : ABSENT[s.presence];
+  const blocked = s.limit?.concurrent !== undefined;
+  const hint = [...(s.externalBp > 0 ? [`외부 과제 ${bpToPct(s.externalBp)} 포함`] : []), ...(s.undecided ? ['참여율 미정은 0%로 보고 합산'] : [])].join('\n');
+  return (
+    <>
+      <td className={cx(TD, 'text-right font-semibold tabular-nums', s.remainingBp < 0 && 'text-red-700')} data-testid={`total-${p.id}`} title={hint || undefined}>
+        {bpToPct(s.totalBp)}
+        {s.undecided && '+'}
+      </td>
+      <td className={cx(TD, 'text-right tabular-nums')} data-testid={`left-${p.id}`}>
+        {absent ? <Dash why={absent} /> : <span className={cx('font-semibold', s.remainingBp < 0 ? 'text-red-700' : blocked && 'text-slate-400')}>{bpToPct(s.remainingBp)}</span>}
+      </td>
+      <td className={cx(TD, 'text-right tabular-nums')} data-testid={`left-amount-${p.id}`}>
+        {absent ? (
+          <Dash why={absent} />
+        ) : s.amount === undefined ? (
+          <span className="text-[13px] text-slate-500" title="연봉을 넣으면 연봉 × 잔여로 계산">
+            연봉 미입력
+          </span>
+        ) : (
+          <span className={cx(blocked ? 'text-slate-400' : 'text-slate-700')}>
+            <Secret kind="amount" text={fmtNum(s.amount)} label={`${p.name} 추가 가능 인건비`} />
+          </span>
+        )}
+        {!absent && s.undecided && <span className="block text-xs text-slate-500">미정 포함</span>}
+      </td>
+      <td className={cx(TD, 'text-[13px] whitespace-nowrap')} data-testid={`limit-${p.id}`}>
+        <span className="tabular-nums">
+          동시수행 {s.concurrent}/{s.maxConcurrent} · 책임 {s.pi}/{s.maxPI}
+        </span>
+        {s.limit && (
+          <span className="block">
+            <HintTag
+              tone="warning"
+              text={blocked ? '동시수행 상한' : '책임 상한'}
+              hint={[...(blocked ? [`동시수행 ${s.concurrent}개 · 새 과제에 참여할 수 없음`] : []), ...(s.limit.pi !== undefined ? [`책임 과제 ${s.pi}개 · 새 과제의 연구책임자가 될 수 없음`] : [])].join('\n')}
+            />
+          </span>
+        )}
+      </td>
+    </>
+  );
+}
+
+/** 합계 줄: 잔여 참여율 합(인원 환산) · 연봉 있는 인원 수 · 추가 가능 인건비 합 · 연봉 없는 인원의 잔여 합 */
+function SummaryRow({ summary: s, columns }: { summary: RateSummary; columns: SheetCol[] }) {
+  const cell = 'sticky bottom-0 z-10 border-t border-sage-300 bg-sage-50 px-2 py-2 align-top';
+  const annualAt = columns.findIndex((c) => c.kind === 'annual');
+  return (
+    <tfoot data-testid="sheet-summary">
+      <tr>
+        <th scope="row" className={cx(cell, FIRST, 'z-20 text-left font-semibold')}>
+          합계 {s.people}명
+          {s.left > 0 && <span className="block text-xs font-normal text-slate-500">입사 전·퇴사·휴직 {s.left}명 제외</span>}
+        </th>
+        {annualAt > 1 && <td colSpan={annualAt - 1} className={cell} />}
+        <td className={cx(cell, 'text-right text-[13px] whitespace-nowrap')} data-testid="sum-salary">
+          연봉 있음 {s.withSalary}명
+        </td>
+        <td colSpan={columns.length - annualAt} className={cell} />
+        <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-left">
+          <span className="font-semibold">{bpToPct(s.remainingBp)}</span>
+          <span className="block text-xs whitespace-nowrap text-slate-600">{s.remainingBp / 10_000}명분</span>
+        </td>
+        <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-amount">
+          <span className="font-semibold">
+            <Secret kind="amount" text={fmtNum(s.amount)} label="추가 가능 인건비 합계" />
+          </span>
+        </td>
+        <td colSpan={2} className={cx(cell, 'text-[13px] text-slate-600')} data-testid="sum-notes">
+          {s.noSalary > 0 && (
+            <span className="block">
+              연봉 없는 {s.noSalary}명의 잔여 {bpToPct(s.noSalaryBp)}는 금액에서 제외
+            </span>
+          )}
+          {s.limited.people > 0 && (
+            <span className="block text-orange-800">
+              동시수행 상한 {s.limited.people}명의 잔여 {bpToPct(s.limited.remainingBp)}가 들어 있음 (새 과제 참여 불가)
+            </span>
+          )}
+        </td>
+      </tr>
+    </tfoot>
+  );
+}
+
+const STATE_TEXT = { active: '', before: '시작 전', ended: '종료', none: '사업기간 없음' } as const;
+
+/** 과제 열 제목: 과제명 최대 두 줄, 그 아래 사업기간. 전체 이름은 마우스·포커스로 (D64) */
+function HeadCell({ col, code }: { col: SheetCol; code?: string }) {
   if (col.kind !== 'rate')
     return (
       <th scope="col" className={cx(TH, col.kind === 'annual' ? 'text-right' : 'text-left', col.kind === 'name' && cx(FIRST, 'z-20'))}>
         {col.label}
       </th>
     );
-  const i = col.label.lastIndexOf(' ');
-  const name = col.label.slice(0, i);
-  const year = col.label.slice(i + 1);
-  const hint = [name, ...(code ? [`과제번호 ${code}`] : []), `${year} ${fullRange(col)}`, ...(col.crosses ? ['연차가 해를 걸쳐 다른 해에도 같은 칸이 보임 · 고치면 함께 바뀜'] : [])].join('\n');
+  const state = STATE_TEXT[col.state];
+  const hint = [col.label, ...(code ? [`과제번호 ${code}`] : []), ...(col.span ? [`사업기간 ${fullRange(col.span)}`] : ["사업기간을 넣어야 참여율을 넣을 수 있음"]), ...(state && col.span ? [`기준 시점에 ${state} · 합계에 넣지 않음`] : [])].join('\n');
   return (
     <th scope="col" className={cx(TH, 'min-w-24 text-right align-bottom')}>
       <HintText hint={hint} className="ml-auto block max-w-38 text-right">
-        <span className="line-clamp-2 wrap-anywhere break-keep">{name}</span>
-        <span className="block whitespace-nowrap">
-          <span className="font-semibold text-slate-800">{year}</span>
-          {period && <span className="text-xs"> {fullRange(col)}</span>}
-        </span>
+        <span className="line-clamp-2 font-semibold wrap-anywhere break-keep text-slate-800">{col.label}</span>
+        {col.span && <span className="block text-xs whitespace-nowrap">{fullRange(col.span)}</span>}
+        {state && <span className="block text-xs">{state}</span>}
       </HintText>
     </th>
   );
@@ -343,7 +490,7 @@ function ColumnSettings() {
         {OPTIONAL_COLUMNS.map((c) => (
           <label key={c} className="flex items-center gap-1.5">
             <input type="checkbox" checked={shown.includes(c)} onChange={(e) => navStore.getState().setSheet({ shown: e.target.checked ? [...shown, c] : shown.filter((x) => x !== c) })} />
-            {COLUMN_LABEL[c]}
+            {OPTIONAL_LABEL[c]}
           </label>
         ))}
       </div>

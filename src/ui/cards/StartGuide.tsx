@@ -7,15 +7,15 @@ import { cx } from '../util';
 
 export function StartGuide({ d }: { d: Dataset }) {
   const nav = navStore.getState();
-  /** 인원·참여율 표의 칸으로 (표가 그려진 뒤) */
+  /** 참여율 현황 표의 칸으로 (표가 그려진 뒤) */
   const toSheet = (selector: string) => {
     nav.setTab('sheet');
     requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
   };
   const steps = [
-    { title: '사람 등록', note: '인원·참여율 표에 이름 · 연봉을 입력하거나 엑셀에서 붙여넣기', done: d.persons.length > 0 && `${d.persons.length}명`, action: '사람 등록', run: () => toSheet('[aria-label="사람 추가: 이름"]') },
-    { title: '과제 추가', note: '협약 기간을 넣으면 연차가 나뉨', done: d.projects.length > 0 && `${d.projects.length}개`, action: '+ 과제', run: () => nav.openPanel({ kind: 'project', id: NEW_PROJECT }) },
-    { title: '참여율 입력', note: '인원·참여율 표에서 사람 × 과제 칸에 연차별 참여율 입력 → 인건비 계산', done: false, action: '참여율 입력', run: () => toSheet('input[aria-label$="참여율"]') },
+    { title: '사람 등록', note: '참여율 현황 표에 이름을 입력하거나 엑셀에서 붙여넣기 (연봉은 선택)', done: d.persons.length > 0 && `${d.persons.length}명`, action: '사람 등록', run: () => toSheet('[aria-label="사람 추가: 이름"]') },
+    { title: '과제 추가', note: '과제명과 사업기간을 넣으면 표에 과제 열이 생김', done: d.projects.length > 0 && `${d.projects.length}개`, action: '+ 과제', run: () => nav.openPanel({ kind: 'project', id: NEW_PROJECT }) },
+    { title: '참여율 입력', note: '사람 × 과제 칸에 총 사업기간 참여율 하나를 입력하거나 회사 시트를 붙여넣기 → 잔여 참여율', done: false, action: '참여율 입력', run: () => toSheet('input[aria-label$="참여율"]') },
   ];
   const next = steps.findIndex((s) => !s.done);
   return (

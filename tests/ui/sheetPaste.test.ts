@@ -1,40 +1,48 @@
-/** 인원·참여율 표 붙여넣기 (수정 묶음 3, D62). 이름·금액은 모두 가상 */
+/** 참여율 현황 표 붙여넣기 (D62, 개편 4차 G2 · D67). 이름·금액은 모두 가상 */
 import { describe, expect, it } from 'vitest';
 import type { Dataset } from '../../src/domain/types';
 import { openSalaryRecord } from '../../src/engine/estimate';
-import { yearCells } from '../../src/engine/yearRates';
+import { pairRate } from '../../src/engine/pairRate';
+import { computeRateStatus } from '../../src/engine/rateStatus';
 import { parseClipboard } from '../../src/ui/people/model';
-import { cellText, visibleColumns, type OptionalColumn } from '../../src/ui/sheet/model';
+import { fundKindText, pairText, visibleColumns, type OptionalColumn } from '../../src/ui/sheet/model';
 import { looksLikeRatio, planPaste, readPastedRate, type PasteInput } from '../../src/ui/sheet/paste';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
+import { appendixData, TODAY } from '../engine/rateFixture';
 
 const YEARS = [
   { year: 1, start: '2026-01', end: '2026-12' },
   { year: 2, start: '2027-01', end: '2027-12' },
 ];
+const ALL = { start: '2026-01', end: '2027-12' };
 const base = (over: Partial<Dataset> = {}) =>
   dataset({
     persons: ['a', 'b', 'c'].map((id) => person({ id, name: `가상${id.toUpperCase()}`, salaryHistory: [openSalaryRecord(48_000_000)] })),
-    projects: [project({ id: 'x', name: '과제X', periods: YEARS }), project({ id: 'y', name: '과제Y', periods: YEARS })],
+    projects: [project({ id: 'x', code: 'RS-X', name: '과제X', periods: YEARS }), project({ id: 'y', code: 'RS-Y', name: '과제Y', periods: YEARS })],
     ...over,
   });
 let seq = 0;
-const cols = (d: Dataset, shown: OptionalColumn[] = []) => visibleColumns(d, 2027, undefined, new Set(shown));
-/** 열: 0 이름 · 1 연봉 · 2 과제X 2차 · 3 과제Y 2차 */
+const cols = (d: Dataset, shown: OptionalColumn[] = [], date = TODAY) => visibleColumns(d, { date, shown });
+/** 열: 0 이름 · 1 연봉 · 2 과제X · 3 과제Y */
 const plan = (d: Dataset, text: string, opts: Partial<PasteInput> = {}) => planPaste(d, { cells: parseClipboard(text), cols: cols(d), ym: '2026-12', newId: () => `n${++seq}`, ...opts });
-const rates = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, ['x', 'y'].map((id) => cellText(yearCells(d, p.id, id)[1]!))]));
+const pairOf = (d: Dataset, personId: string, projectId: string) => pairRate(d, { personId, projectId });
+const rates = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, ['x', 'y'].map((id) => pairText(pairOf(d, p.id, id)))]));
+const funds = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, ['x', 'y'].map((id) => fundKindText(pairOf(d, p.id, id).assignments))]));
 
 describe('범위 맞추기', () => {
-  it('3명 × 2과제: 선택한 칸부터', () => {
+  it('3명 × 2과제: 선택한 칸부터. 과제마다 총 사업기간 배정 한 줄', () => {
     const d = base();
     const p = plan(d, '51\t26\n30\t?\n0\t10%', { at: { row: 0, col: 2 } });
     expect(p).toMatchObject({ newPeople: [], problems: [], kept: 0 });
     expect(p.changes).toHaveLength(6);
-    expect(rates(p.apply(d))).toEqual({ 가상A: ['51%', '26%'], 가상B: ['30%', '미정'], 가상C: ['0%', '10%'] });
+    const next = p.apply(d);
+    expect(rates(next)).toEqual({ 가상A: ['51%', '26%'], 가상B: ['30%', '미정'], 가상C: ['0%', '10%'] });
+    expect(next.assignments).toHaveLength(6);
+    expect(next.assignments[0]).toMatchObject({ ...ALL, autoSpan: true });
   });
 
   it('첫 열이 이름이면 이름으로 찾고, 없는 이름은 새 사람. 빈칸은 기존 값 유지', () => {
-    const d = base({ assignments: [assignment({ personId: 'c', projectId: 'y', start: '2027-01', end: '2027-12', rate: 40 })] });
+    const d = base({ assignments: [assignment({ personId: 'c', projectId: 'y', ...ALL, rate: 40, autoSpan: true })] });
     for (const at of [{ row: 0, col: 2 }, { row: 1, col: 0 }]) {
       const text = at.col === 0 ? '가상C\t\t51\t\n가상N\t30,000,000\t20\t30\n가상A\t\t\t5' : '가상C\t51\t\n가상N\t20\t30\n가상A\t\t5';
       const p = plan(d, text, { at });
@@ -46,9 +54,9 @@ describe('범위 맞추기', () => {
     }
   });
 
-  it('머리글이 있으면 열 순서와 상관없이 이름으로 맞추고, 꺼 둔 열도 받고, 모르는 열은 알림', () => {
+  it('머리글이 있으면 열 순서와 상관없이 이름·과제번호로 맞추고, 꺼 둔 열도 받고, 모르는 열은 알림', () => {
     const d = base();
-    const p = plan(d, '과제Y 2차\t이름\t비고\t직급\t연봉 (원)\t입사일\t과제X\n26\t가상A\t메모\t책임\t50,000,000\t20250401\t51');
+    const p = plan(d, '과제Y 참여율\t이름\t비고\t직급\t연봉 (원)\t입사일\tRS-X\t합계\t잔여\n26\t가상A\t메모\t책임\t50,000,000\t20250401\t51\t77\t23');
     expect(p.problems).toMatchObject([{ line: 1, column: '비고' }]);
     const next = p.apply(d);
     expect(rates(next)['가상A']).toEqual(['51%', '26%']);
@@ -68,14 +76,75 @@ describe('범위 맞추기', () => {
   });
 });
 
+describe('회사 시트 그대로', () => {
+  it('부록: 이름 | 과제X | 과제Y 표를 머리글까지 붙여넣으면 합계·잔여가 부록과 같음. 합계 줄은 사람으로 만들지 않음', () => {
+    const d = { ...appendixData(), persons: [], assignments: [] };
+    const sheet = ['이름\t과제X\t과제Y', '가상A\t64%\t35%', '가상B\t30%\t10%', '가상C\t-\t18%', '가상D\t51%\t26%', '가상E\t\t', '가상F\t60%\t15%', '합계\t205%\t104%'].join('\n');
+    const p = plan(d, sheet);
+    expect(p.newPeople).toHaveLength(6);
+    expect(p.problems).toMatchObject([{ column: '이름', text: '합계' }]);
+    const next = p.apply(d);
+    expect([...computeRateStatus(next, TODAY).values()].map((s) => [s.totalBp / 100, s.remainingBp / 100])).toEqual([[99, 1], [40, 60], [18, 82], [77, 23], [0, 100], [75, 25]]);
+  });
+
+  it("과제마다 '지급구분 · 참여율' 두 열: 한 줄 머리글, 두 줄 머리글(병합), 지급구분이 뒤에 오는 순서 모두 같은 결과", () => {
+    const want = { 가상A: ['현금', '현물'], 가상B: ['현물', ''], 가상C: ['', ''] };
+    const sheets = [
+      '이름\t지급구분\t과제X\t지급구분\t과제Y\n가상A\t현금\t51\t현물\t26\n가상B\t현물\t30\t\t',
+      '이름\t과제X 지급구분\t과제X 참여율\t과제Y 지급구분\t과제Y 참여율(%)\n가상A\t현금\t51\t현물\t26\n가상B\t현물\t30\t\t',
+      '이름\t과제X\t\t과제Y\t\n\t지급구분\t참여율\t지급구분\t참여율\n가상A\t현금\t51\t현물\t26\n가상B\t현물\t30\t\t',
+      '이름\t과제X\t지급구분\t과제Y\t지급구분\n가상A\t51\t현금\t26\t현물\n가상B\t30\t현물\t\t',
+    ];
+    for (const s of sheets) {
+      const d = base();
+      const p = plan(d, s);
+      expect(p.problems).toEqual([]);
+      expect(p.hasFund).toBe(true);
+      const next = p.apply(d);
+      expect(rates(next)).toEqual({ 가상A: ['51%', '26%'], 가상B: ['30%', ''], 가상C: ['', ''] });
+      expect(funds(next)).toEqual(want);
+    }
+  });
+
+  it('지급구분이 하나뿐이면 모든 과제에 적용. 참여율을 비우면 이미 있는 배정의 지급구분만 바꿈. 못 읽으면 알림', () => {
+    const d = base({ assignments: [assignment({ personId: 'b', projectId: 'x', ...ALL, rate: 30, autoSpan: true })] });
+    const p = plan(d, '이름\t지급구분\t과제X\t과제Y\n가상A\t현금\t51\t26\n가상B\t현금\t\t\n가상C\t기타\t10\t');
+    expect(p.problems).toMatchObject([{ line: 4, text: '기타', reason: "'현금' 또는 '현물'로 쓰세요" }]);
+    const next = p.apply(d);
+    expect(funds(next)).toEqual({ 가상A: ['현금', '현금'], 가상B: ['현금', ''], 가상C: ['현물', ''] });
+    expect(rates(next)['가상B']).toEqual(['30%', '']);
+  });
+
+  it("'현금'은 신규채용 요건에 맞으면 현금-신규채용, 이미 현금이면 세부 재원 유지. '재원 확인 필요'는 급여 정산을 켰을 때만", () => {
+    const d = base({
+      persons: [person({ id: 'a', name: '가상A', hireDate: '2025-12-01' }), person({ id: 'b', name: '가상B', hireDate: '2020-01-01' }), person({ id: 'c', name: '가상C' })],
+      projects: [project({ id: 'x', name: '과제X', periods: YEARS, announceDate: '2025-12-20' })],
+      assignments: [assignment({ personId: 'c', projectId: 'x', ...ALL, rate: 5, autoSpan: true, fundSource: 'cashSpecialist' })],
+    });
+    const text = '이름\t지급구분\t과제X\n가상A\t현금\t10\n가상B\t현금\t10\n가상C\t현금\t10';
+    const off = plan(d, text);
+    expect(off.apply(d).assignments.map((a) => [a.personId, a.fundSource]).sort()).toEqual([['a', 'cashNewHire'], ['b', 'cashMinistry'], ['c', 'cashSpecialist']]);
+    expect(off.changes.some((c) => c.check)).toBe(false);
+    expect(plan(d, text, { settlement: true }).changes.map((c) => c.check)).toEqual(['재원 확인 필요', '재원 확인 필요', undefined]);
+  });
+
+  it('끝난 과제처럼 표에 안 보이는 과제도 머리글로 맞춤. 같은 이름의 과제가 둘이면 과제번호로', () => {
+    const d = base({ projects: [...base().projects, project({ id: 'old', code: 'RS-O', name: '과제X', periods: [{ year: 1, start: '2024-01', end: '2024-12' }] })] });
+    expect(cols(d)).toHaveLength(4);
+    const p = plan(d, '이름\t과제X\tRS-O\n가상A\t10\t20');
+    expect(p.problems.map((x) => x.reason)).toEqual(['같은 이름의 과제가 둘 이상 · 과제번호로 쓰세요']);
+    expect(p.apply(d).assignments).toMatchObject([{ projectId: 'old', rate: 20, start: '2024-01', end: '2024-12' }]);
+  });
+});
+
 describe('바꾸지 않고 이유를 적는 값', () => {
   it('못 읽는 참여율·날짜·연봉, 넘치는 줄과 열', () => {
     const d = base();
     const p = plan(d, 'abc\t26\n101\t5\n12.345\t5\n7\t5\t9', { at: { row: 0, col: 2 } });
     expect(p.problems.map((x) => [x.line, x.column, x.text])).toEqual([
-      [1, '과제X 2차', 'abc'],
-      [2, '과제X 2차', '101'],
-      [3, '과제X 2차', '12.345'],
+      [1, '과제X', 'abc'],
+      [2, '과제X', '101'],
+      [3, '과제X', '12.345'],
       [4, '이름', '7 5 9'],
     ]);
     expect(p.changes).toHaveLength(3);
@@ -84,7 +153,7 @@ describe('바꾸지 않고 이유를 적는 값', () => {
     expect(q.apply(d).persons).toEqual(d.persons);
   });
 
-  it('동명이인, 붙여넣은 이름 중복, 나뉜 칸, 항목별 연봉', () => {
+  it("동명이인, 붙여넣은 이름 중복, '연차별' 칸, 항목별 연봉", () => {
     const d = base({
       persons: [
         person({ id: 'a', name: '가상A', salaryHistory: [{ effectiveFrom: '2020-01', components: salary(30_000_000, { bonus: 1_000_000 }) }] }),
@@ -92,19 +161,19 @@ describe('바꾸지 않고 이유를 적는 값', () => {
         person({ id: 'c', name: '가상B' }),
       ],
       assignments: [
-        assignment({ personId: 'a', projectId: 'x', start: '2027-01', end: '2027-06', rate: 30 }),
-        assignment({ personId: 'a', projectId: 'x', start: '2027-07', end: '2027-12', rate: 50 }),
+        assignment({ personId: 'a', projectId: 'x', start: '2026-01', end: '2026-12', rate: 30 }),
+        assignment({ personId: 'a', projectId: 'x', start: '2027-01', end: '2027-12', rate: 50 }),
       ],
     });
     const p = plan(d, '가상A\t40,000,000\t20\t10\n가상B\t\t20\t10\n가상A\t\t1\t2', { at: { row: 0, col: 0 } });
     expect(p.problems.map((x) => [x.line, x.column, x.secret ?? false])).toEqual([
-      [1, '과제X 2차', false],
+      [1, '과제X', false],
       [1, '연봉', true],
       [2, '이름', false],
       [3, '이름', false],
     ]);
-    expect(p.problems[0]!.reason).toContain('30→50%');
-    expect(rates(p.apply(d))['가상A']).toEqual(['30→50%', '10%']);
+    expect(p.problems[0]!.reason).toContain('연차별로 다르게 넣은 칸(평균 40%)');
+    expect(rates(p.apply(d))['가상A']).toEqual(['평균 40%', '10%']);
   });
 });
 

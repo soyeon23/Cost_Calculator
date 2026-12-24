@@ -1,8 +1,8 @@
 /**
- * 참여율 칸 (수정 묶음 3, D61). 인원·참여율 표와 사람별 배정 창이 함께 쓴다.
+ * 참여율 칸 (수정 묶음 3, D61). 참여율 현황 표(총기간 참여율)와 사람별 배정 창(총기간·연차별)이 함께 쓴다.
  * - 칸은 늘 입력칸이다(한글 '미정'도 바로 입력). 칸에 들어가면 전체가 선택되어, 치면 새 값·방향키면 이동.
  * - Enter·위아래·Tab으로 옮기면 저장, Esc는 입력 취소. 읽을 수 없는 값은 저장하지 않고 칸 아래에 알린다.
- * - 배정된 칸을 비우면(Delete 포함) '미정으로 두기 / 이 해 참여 빼기'를 묻는다.
+ * - 배정된 칸을 비우면(Delete 포함) '미정으로 두기 / 이 과제(이 해) 참여 빼기'를 묻는다.
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Assignment } from '../../domain/types';
@@ -10,7 +10,7 @@ import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import type { YearCell } from '../../engine/yearRates';
 import { useDismiss } from '../components/inputs';
 import { btn, cx } from '../util';
-import { cellText, RATE_HINT, readRateText } from './model';
+import { cellText, RATE_HINT, rateLabel, readRateText } from './model';
 
 /** 고정 머리줄·이름 열에 가리지 않게 스크롤 */
 export const SCROLL_MARGIN = 'scroll-mt-24 scroll-ml-44 scroll-mr-4 scroll-mb-4';
@@ -33,15 +33,24 @@ export function focusCell(area: HTMLElement | null, row: number, col: number) {
   cell?.querySelector<HTMLElement>('input, button')?.focus();
 }
 
+/** 칸 하나의 값: 총기간 참여율(PairRate)과 연차 칸(YearCell)이 함께 씀. mixed = 칸에서 바로 고칠 수 없고 누르면 배정 창 */
+export type RateCellValue = { kind: 'none' } | { kind: 'single'; rate: number | null } | { kind: 'mixed'; text: string };
+export const yearCellValue = (c: YearCell): RateCellValue => (c.kind === 'mixed' ? { kind: 'mixed', text: cellText(c) } : c);
+const valueText = (c: RateCellValue) => (c.kind === 'none' ? '' : c.kind === 'single' ? rateLabel(c.rate) : c.text);
+
 export function RateCell(props: {
-  cell: YearCell;
-  /** 화면 낭독용 이름: '가상A 제조안전 3차 2027년 참여율' */
+  cell: RateCellValue;
+  /** 화면 낭독용 이름: '가상A 제조안전 참여율' */
   label: string;
+  /** 비울 때 뺄 대상: '이 과제 참여' · '이 해 참여' */
+  target: string;
+  /** 칸 아래 작은 글씨 (참여 기간, 연차별 표시) */
+  note?: ReactNode;
   over?: boolean;
   title?: string;
   onRate: (rate: number | null) => void;
   onRemove: () => void;
-  /** 연도 중간에 바뀌는 칸(30→50%)을 누름 */
+  /** 기간에 따라 다른 칸(30→50%, 평균 40%)을 누름 */
   onMixed: () => void;
   onMove?: Move;
   onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
@@ -109,8 +118,8 @@ export function RateCell(props: {
       <span className="flex items-center justify-end gap-1">
         {props.marks}
         {cell.kind === 'mixed' ? (
-          <button ref={ref as React.RefObject<HTMLButtonElement>} type="button" aria-label={`${label} ${cellText(cell)}`} className={cx(look, 'h-7 whitespace-nowrap underline decoration-dotted underline-offset-4')} onClick={props.onMixed} {...shared}>
-            {cellText(cell)}
+          <button ref={ref as React.RefObject<HTMLButtonElement>} type="button" aria-label={`${label} ${valueText(cell)}`} className={cx(look, 'h-7 whitespace-nowrap underline decoration-dotted underline-offset-4')} onClick={props.onMixed} {...shared}>
+            {valueText(cell)}
           </button>
         ) : (
           <input
@@ -120,7 +129,7 @@ export function RateCell(props: {
             autoComplete="off"
             placeholder="·"
             className={cx(look, 'h-7', error && 'border-red-500', cell.kind === 'single' && cell.rate === null && text === null && 'text-slate-500')}
-            value={text ?? cellText(cell)}
+            value={text ?? valueText(cell)}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setText(e.target.value)}
             onBlur={() => !asking && commit()}
@@ -129,6 +138,7 @@ export function RateCell(props: {
           />
         )}
       </span>
+      {props.note && <span className="block px-1.5 text-right text-xs whitespace-nowrap text-slate-500">{props.note}</span>}
       {error && (
         <span role="alert" className="block text-left text-xs text-red-700">
           {RATE_HINT}
@@ -137,6 +147,7 @@ export function RateCell(props: {
       {asking && (
         <ClearChoice
           label={label}
+          target={props.target}
           canUndecide={cell.kind === 'single' && cell.rate !== null}
           anchor={ref.current}
           onUndecided={() => {
@@ -155,7 +166,7 @@ export function RateCell(props: {
 }
 
 /** 칸 왼쪽의 작은 표시: 연구책임자 아이콘, '현금' (현물·참여연구원은 표시 없음) */
-export function CellMarks({ assignments }: { assignments: readonly Assignment[] }) {
+export function CellMarks({ assignments, detail }: { assignments: readonly Assignment[]; /** 현금의 세부 재원까지 (급여 정산 기능을 켰을 때) */ detail: boolean }) {
   const cash = [...new Set(assignments.map((a) => a.fundSource).filter((f) => f !== 'inKind'))];
   return (
     <>
@@ -169,7 +180,7 @@ export function CellMarks({ assignments }: { assignments: readonly Assignment[] 
         </span>
       )}
       {cash.length > 0 && (
-        <span title={cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ')} className="shrink-0 rounded bg-brand-50 px-1 text-xs text-brand-800">
+        <span title={detail ? cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ') : '지급구분: 현금'} className="shrink-0 rounded bg-brand-50 px-1 text-xs text-brand-800">
           현금
         </span>
       )}
@@ -178,10 +189,10 @@ export function CellMarks({ assignments }: { assignments: readonly Assignment[] 
 }
 
 /** 배정된 칸을 비울 때의 작은 선택지 */
-function ClearChoice(props: { label: string; canUndecide: boolean; anchor: HTMLElement | null; onUndecided: () => void; onRemove: () => void; onClose: () => void }) {
+function ClearChoice(props: { label: string; target: string; canUndecide: boolean; anchor: HTMLElement | null; onUndecided: () => void; onRemove: () => void; onClose: () => void }) {
   return (
     <CellPopup label={`${props.label} 비우기`} anchor={props.anchor} onClose={props.onClose}>
-      <p className="mb-1.5">{props.canUndecide ? '미정으로 둘까요, 이 해 참여를 뺄까요?' : '이 해 참여를 뺄까요?'}</p>
+      <p className="mb-1.5">{props.canUndecide ? `미정으로 둘까요, ${props.target}를 뺄까요?` : `${props.target}를 뺄까요?`}</p>
       <span className="flex gap-1.5">
         {props.canUndecide && (
           <button type="button" className={cx(btn.base, btn.secondary)} onClick={props.onUndecided}>
@@ -189,7 +200,7 @@ function ClearChoice(props: { label: string; canUndecide: boolean; anchor: HTMLE
           </button>
         )}
         <button type="button" className={cx(btn.base, btn.secondary)} onClick={props.onRemove}>
-          이 해 참여 빼기
+          {props.target} 빼기
         </button>
         <button type="button" className="px-1 text-slate-500 hover:underline" onClick={props.onClose}>
           취소

@@ -195,7 +195,7 @@ describe('연차 다시 나누기 · + 연차 (D40, fix-batch-3)', () => {
   });
 });
 
-describe('참여 인원 → 인원·참여율 (수정 묶음 3, D61)', () => {
+describe('참여 인원 → 참여율 현황 (수정 묶음 3, D61)', () => {
   const load = () =>
     appStore.getState().replaceDataset(
       dataset({
@@ -204,16 +204,16 @@ describe('참여 인원 → 인원·참여율 (수정 묶음 3, D61)', () => {
         assignments: [1, 2].map((y) => assignment({ personId: 'a', projectId: 'x', start: `${2022 + y}-01`, end: `${2022 + y}-12`, rate: 10, autoYear: y })),
       }),
     );
-  const link = () => screen.getByRole('button', { name: '인원·참여율에서 이 과제 보기' });
+  const link = () => screen.getByRole('button', { name: '참여율 현황에서 이 과제 보기' });
 
-  it('참여 인원 표 대신 링크: 과제로 거른 표를 과제 기간의 가까운 연도로 엶', () => {
+  it('참여 인원 표 대신 링크: 과제로 거른 참여율 현황을 엶', () => {
     load();
     render(<ProjectPanel projectId="x" />);
     expect(screen.getByTestId('project-people-count').textContent).toBe('참여 인원 1명');
     expect(screen.queryByRole('button', { name: '인원 불러오기' })).toBeNull();
     fireEvent.click(link());
     expect(window.confirm).not.toHaveBeenCalled();
-    expect(navStore.getState()).toMatchObject({ tab: 'sheet', panel: undefined, sheet: { projectId: 'x', year: 2024 } });
+    expect(navStore.getState()).toMatchObject({ tab: 'sheet', panel: undefined, sheet: { projectId: 'x' } });
   });
 
   it('저장하지 않은 변경이 있으면 확인하고 이동', () => {
@@ -230,7 +230,7 @@ describe('참여 인원 → 인원·참여율 (수정 묶음 3, D61)', () => {
   it('새 과제를 추가하면 패널이 그 과제로 이어지고 링크가 보임', () => {
     appStore.getState().replaceDataset(dataset({}));
     render(<ProjectPanel projectId={NEW_PROJECT} />);
-    expect(screen.queryByRole('button', { name: '인원·참여율에서 이 과제 보기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '참여율 현황에서 이 과제 보기' })).toBeNull();
     fireEvent.change(document.querySelector('[role=dialog] input')!, { target: { value: '새 과제' } });
     for (const [label, v] of [['협약 시작', '20250401'], ['협약 종료', '20271231']] as const) {
       const el = screen.getByLabelText(label);

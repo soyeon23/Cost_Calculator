@@ -37,12 +37,12 @@ afterEach(() => {
 });
 
 describe('추가 과제 여력 화면', () => {
-  it("탭 순서: '인원·참여율'이 첫 번째이자 처음 여는 화면, '추가 과제 여력'은 상세 결과 다음", () => {
+  it("탭 순서: '참여율 현황'이 첫 번째이자 처음 여는 화면, '추가 과제 여력'은 상세 결과 다음", () => {
     expect(navStore.getInitialState().tab).toBe('sheet');
     act(() => navStore.getState().setTab('calc'));
     render(<App />);
     const tabs = within(screen.getByRole('navigation', { name: '화면' })).getAllByRole('button').map((b) => b.textContent);
-    expect(tabs).toEqual(['인원·참여율', '계산기', '상세 결과', '추가 과제 여력', '설정']);
+    expect(tabs).toEqual(['참여율 현황','계산기', '상세 결과', '추가 과제 여력', '설정']);
     fireEvent.click(screen.getByRole('button', { name: '추가 과제 여력' }));
     expect(navStore.getState().tab).toBe('capacity');
   });

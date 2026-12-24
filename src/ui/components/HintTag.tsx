@@ -65,11 +65,11 @@ export function HintText({ hint, label, className, testId, children }: { hint: s
   );
 }
 
-export const HintTag = ({ text, hint, tone = 'normal', testId }: { text: string; hint: string; tone?: 'normal' | 'warning'; testId?: string }) => (
+export const HintTag = ({ text, hint, tone = 'normal', testId }: { text: string; hint: string; tone?: 'normal' | 'warning' | 'error'; testId?: string }) => (
   <HintText
     hint={hint}
     testId={testId}
-    className={cx('shrink-0 rounded-full px-1.5 text-[13px] whitespace-nowrap', tone === 'warning' ? 'bg-orange-50 text-orange-800' : 'bg-slate-100 text-slate-600')}
+    className={cx('shrink-0 rounded-full px-1.5 text-[13px] whitespace-nowrap', tone === 'error' ? 'bg-red-50 text-red-800' : tone === 'warning' ? 'bg-orange-50 text-orange-800' :'bg-slate-100 text-slate-600')}
   >
     {text}
   </HintText>

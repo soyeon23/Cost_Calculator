@@ -15,7 +15,7 @@ import { RateSheetPage } from './sheet/RateSheetPage';
 import { cx } from './util';
 
 const TABS = [
-  { id: 'sheet', label: '인원·참여율', Page: RateSheetPage },
+  { id: 'sheet', label: '참여율 현황', Page: RateSheetPage },
   { id: 'calc', label: '계산기', Page: CalcPage },
   { id: 'detail', label: '상세 결과', Page: DetailPage },
   { id: 'capacity', label: '추가 과제 여력', Page: CapacityPage },

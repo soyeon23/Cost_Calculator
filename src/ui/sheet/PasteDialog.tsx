@@ -1,6 +1,7 @@
 /** 붙여넣기 미리보기 (수정 묶음 3, D62): 바뀌는 칸·새로 만들 사람·못 읽은 값을 보고 [반영]을 눌러야 저장된다 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Dataset } from '../../domain/types';
+import { useSettlement } from '../../store';
 import { thisMonth } from '../calculator/model';
 import { MASK, Secret } from '../components/Secret';
 import { parseClipboard } from '../people/model';
@@ -21,9 +22,10 @@ export function PasteDialog(props: {
   const [text, setText] = useState(props.text);
   const [mode, setMode] = useState<RatioMode>('ratio');
   const ref = useRef<HTMLDivElement>(null);
+  const settlement = useSettlement();
   const plan = useMemo(
-    () => (text === undefined ? undefined : planPaste(dataset, { cells: parseClipboard(text), cols, at, mode, ym: thisMonth(), newId: () => newId('id') })),
-    [dataset, cols, text, at, mode],
+    () => (text === undefined ? undefined : planPaste(dataset, { cells: parseClipboard(text), cols, at, mode, settlement, ym: thisMonth(), newId: () => newId('id') })),
+    [dataset, cols, text, at, mode, settlement],
   );
   useEffect(() => ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(), [text]);
   const checks = plan?.changes.filter((c) => c.check).length ?? 0;
@@ -48,7 +50,8 @@ export function PasteDialog(props: {
               }}
             />
             <ul className="list-disc pl-5 text-[13px] text-slate-600">
-              <li>엑셀에서 이름이 든 범위를 복사 · 첫 줄이 머리글이면 열 이름으로 맞춤 (이름, 직급, 입사일, 연봉, 퇴사일, 과제명 또는 '과제명 3차')</li>
+              <li>회사 시트를 머리글까지 복사 · 이름, 과제명(또는 과제번호) 열을 이름으로 맞춤 · 연봉, 직급, 입사일, 퇴사일도 읽음</li>
+              <li>지급구분(현금/현물) 열은 옆 과제에 붙임 · 과제명 아래 '지급구분 · 참여율' 두 줄 머리글도 읽음</li>
               <li>머리글이 없으면 표에 보이는 순서: {cols.map((c) => c.label).join(' · ')}</li>
               <li>표의 칸을 고르고 Ctrl+V를 눌러도 됨 (그 칸부터 채움)</li>
             </ul>

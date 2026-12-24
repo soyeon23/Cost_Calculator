@@ -18,6 +18,8 @@ export interface Settings {
   autoSave: boolean;
   /** 인건비 금액도 가리기 (D60). 켰을 때만 있음 */
   hideAmounts?: true;
+  /** 급여 정산 기능 사용 (개편 4차 G4, D70). 기본 꺼짐, 켰을 때만 있음. 꺼도 데이터는 지우지 않음 */
+  settlement?: true;
 }
 
 export const DEFAULT_SETTINGS: Settings = { autoSave: true };
@@ -70,7 +72,7 @@ export function createIdbStorage(dbName: string = DB_NAME): AppStorage {
 export function parseSettings(value: unknown): Settings {
   if (typeof value === 'object' && value !== null && typeof (value as Settings).autoSave === 'boolean') {
     const v = value as Settings;
-    return { autoSave: v.autoSave, ...(v.hideAmounts === true ? { hideAmounts: true } : {}) };
+    return { autoSave: v.autoSave, ...(v.hideAmounts === true ? { hideAmounts: true } : {}), ...(v.settlement === true ? { settlement: true } : {}) };
   }
   return { ...DEFAULT_SETTINGS };
 }

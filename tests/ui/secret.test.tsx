@@ -27,6 +27,9 @@ beforeEach(() => {
           person({ id: 'b', name: '가상B', salaryHistory: [{ effectiveFrom: '2026-01', components: salary(36_000_000, { bonus: 1_000_000 }) }] }),
           person({ id: 'c', name: '가상C', salaryHistory: [] }),
         ],
+        // 참여가 없으면 추가 가능 인건비(연봉 × 100%)가 연봉과 같은 숫자라 10%를 둠
+        projects: [project({ id: 'x', name: '과제X', periods: [{ year: 1, start: '2020-01', end: '2039-12' }] })],
+        assignments: ['a', 'b'].map((personId) => assignment({ id: personId, personId, projectId: 'x', start: '2020-01', end: '2039-12', rate: 10 })),
       }),
     ),
   );
@@ -36,7 +39,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('인원·참여율 표', () => {
+describe('참여율 현황 표', () => {
   it('처음에는 가림: 값이 화면 요소에 없고 낭독기에는 연봉 가림, 빈칸은 그대로', () => {
     render(<RateSheetPage />);
     expect(html()).not.toMatch(/48,000,000|37,000,000/);

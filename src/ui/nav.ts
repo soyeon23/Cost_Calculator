@@ -17,11 +17,13 @@ export interface GoalSeekRequest {
   target?: number;
 }
 
-/** '인원·참여율' 표의 보기 설정 (저장하지 않음, 탭을 옮겨도 유지) */
+/** '참여율 현황' 표의 보기 설정 (저장하지 않음, 탭을 옮겨도 유지) */
 export interface SheetView {
   projectId?: string;
-  /** 없으면 올해 */
-  year?: number;
+  /** 기준 시점 입력 글자. 없거나 읽을 수 없으면 오늘 */
+  date?: string;
+  /** 기준 시점에 끝난 과제의 열도 보임 */
+  showEnded?: boolean;
   /** [열 설정]으로 켠 열 */
   shown: OptionalColumn[];
 }

@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { parseBackupJson } from '../../io/backup';
-import { appStore, hasUserData, useApp } from '../../store';
+import { appStore, hasUserData, useApp, useSettlement } from '../../store';
 import { downloadBackup } from '../fileActions';
 import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
@@ -34,6 +34,8 @@ export function SettingsPage() {
   const setAutoSave = useApp((s) => s.setAutoSave);
   const hideAmounts = useAmountsHidden();
   const setHideAmounts = useApp((s) => s.setHideAmounts);
+  const settlement = useSettlement();
+  const setSettlement = useApp((s) => s.setSettlement);
   const clearAllData = useApp((s) => s.clearAllData);
   const presets = useApp((s) => s.dataset.presets);
 
@@ -113,6 +115,18 @@ export function SettingsPage() {
         <CompanySection />
 
         <section className={section}>
+          <h3 className="font-medium">급여 정산 기능</h3>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settlement} onChange={(e) => void setSettlement(e.target.checked)} />
+            급여 정산 기능 사용
+          </label>
+          <ul className="list-disc pl-5 text-xs text-slate-500">
+            <li>월 단가 내역 · 일할·반월 · 반올림 · 재원별 계상표 · 협약 기준·별지 제3호서식 · 목표 금액 맞추기</li>
+            <li>꺼도 데이터는 지우지 않음 · 연봉 입력과 추가 가능 인건비는 그대로 보임 · 이 선택은 브라우저에 저장</li>
+          </ul>
+        </section>
+
+        <section className={section}>
           <h3 className="font-medium">연봉 가리기</h3>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={hideAmounts} onChange={(e) => void setHideAmounts(e.target.checked)} />
@@ -122,7 +136,7 @@ export function SettingsPage() {
           <ul className="list-disc pl-5 text-xs text-slate-500">
             <li>연봉은 늘 가린 상태로 시작 · 칸 옆 눈 버튼으로 그 칸만 보기 · 새로고침하면 다시 가림</li>
             <li>{GUESS_NOTE.replace('설정에서', '위에서')}</li>
-            <li>금액도 가리기: 계산기 목록·과제별 표, 인원·참여율의 잔여 금액, 과제 화면의 연차별 계상액에 적용 · 상세 결과와 추가 과제 여력의 금액은 그대로 · 이 선택은 브라우저에 저장</li>
+            <li>금액도 가리기: 계산기 목록·과제별 표, 참여율 현황의 추가 가능 인건비, 과제 화면의 연차별 계상액에 적용 · 상세 결과와 추가 과제 여력의 금액은 그대로 · 이 선택은 브라우저에 저장</li>
             <li>{HIDE_NOTE}</li>
           </ul>
         </section>

@@ -261,15 +261,10 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   };
 
   const people = new Set(assignments.filter((a) => a.projectId === p.id).map((a) => a.personId)).size;
-  /** 인원·참여율 표를 이 과제로 걸러 엶. 연도는 올해, 과제 기간 밖이면 가까운 쪽 */
+  /** 참여율 현황 표를 이 과제로 걸러 엶 (끝난 과제여도 열이 보임) */
   const openSheet = () => {
     if (JSON.stringify([p, rows, agree]) !== opened && !window.confirm('저장하지 않은 과제 변경이 있습니다.\n저장하지 않고 이동할까요?')) return;
-    const span = projectSpan(props.initial);
-    const thisYear = Number(todayDate().slice(0, 4));
-    navStore.getState().setSheet({
-      projectId: p.id,
-      ...(span ? { year: Math.min(Math.max(thisYear, Number(span.start.slice(0, 4))), Number(span.end.slice(0, 4))) } : {}),
-    });
+    navStore.getState().setSheet({ projectId: p.id });
     navStore.getState().setTab('sheet');
     props.onClose();
   };
@@ -437,14 +432,14 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       </Section>
 
       {props.isNew ? (
-        <p className="text-[13px] text-slate-600">과제를 추가하면 '인원·참여율' 표에 이 과제의 연차 열이 생김</p>
+        <p className="text-[13px] text-slate-600">과제를 추가하면 '참여율 현황' 표에 이 과제 열이 생김</p>
       ) : (
         <div id="project-people" className="scroll-mt-2">
           <Section title="참여 인원">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
               <span data-testid="project-people-count">{people === 0 ? '참여 인원 없음' : `참여 인원 ${people}명`}</span>
               <button type="button" className={cx(btn.base, btn.secondary)} onClick={openSheet}>
-                인원·참여율에서 이 과제 보기
+                참여율 현황에서 이 과제 보기
               </button>
             </div>
             {!samePeriods(rows, props.initial.periods) && <p className="text-[13px] text-orange-800">연차 기간을 저장하면 참여율 칸과 자동 참여 기간도 바뀜</p>}

@@ -1,41 +1,11 @@
 /**
- * '인원·참여율' 표의 열과 사람별 합계 (수정 묶음 3, D61). 순수 함수, 오늘 날짜는 화면에서 받는다.
- * - 열은 항상 연차 단위: 그 해에 걸친 연차마다 한 열. 해를 걸치는 연차는 두 해에서 같은 칸이 보인다.
- * - 합계: 그 해 월별 참여율 합계(외부 과제 포함) 중 가장 높은 달. 값과 초과 판정은 엔진 보고서(personMonths, RATE_OVER) 그대로.
- * - 잔여·잔여 금액은 계산기 '잔여' 열과 같은 함수(yearView.computeRemaining)를 화면에서 부른다.
+ * 사람별 배정 창의 연도별 합계 (수정 묶음 3, D61·D63). 순수 함수.
+ * 그 해 월별 참여율 합계(외부 과제 포함) 중 가장 높은 달. 값과 초과 판정은 엔진 보고서(personMonths, RATE_OVER) 그대로.
+ * (첫 화면 '참여율 현황'의 합계는 기준일 하루 기준이라 rateStatus.ts를 쓴다)
  */
-import type { Dataset, YearMonth } from '../domain/types';
-import { isYmOrDate, startDateOf, ymOf, ymYear } from '../domain/yearMonth';
+import type { YearMonth } from '../domain/types';
+import { ymYear } from '../domain/yearMonth';
 import type { CostReport } from './report';
-
-export interface SheetColumn {
-  key: string;
-  projectId: string;
-  projectYear: number;
-  start: string;
-  end: string;
-  /** 연차가 그 해 안에 다 들어 있지 않음: 다른 해에도 같은 칸이 보임 */
-  crosses: boolean;
-}
-
-/** 그 해에 진행하는 과제의 연차 열. 과제 등록 순 → 연차 순 */
-export function sheetColumns(d: Pick<Dataset, 'projects'>, year: number, projectId?: string): SheetColumn[] {
-  return d.projects
-    .filter((p) => projectId === undefined || p.id === projectId)
-    .flatMap((p) =>
-      p.periods
-        .filter((x) => isYmOrDate(x.start) && isYmOrDate(x.end) && ymYear(ymOf(x.start)) <= year && ymYear(ymOf(x.end)) >= year)
-        .sort((a, b) => (startDateOf(a.start) < startDateOf(b.start) ? -1 : 1))
-        .map((x) => ({
-          key: `${p.id}|${x.year}`,
-          projectId: p.id,
-          projectYear: x.year,
-          start: x.start,
-          end: x.end,
-          crosses: ymYear(ymOf(x.start)) !== year || ymYear(ymOf(x.end)) !== year,
-        })),
-    );
-}
 
 export interface YearTotal {
   /** 가장 높은 달의 참여율 합계 (bp, 미정은 0%) */

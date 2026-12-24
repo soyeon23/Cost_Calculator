@@ -21,7 +21,7 @@ import { navStore, useNav, type AssignRequest } from '../nav';
 import { btn, cx, getReport, inputCls, LEVEL_TEXT, newId, todayDate } from '../util';
 import { byStart, cutLines, halve, lineError, linesOverlap, mergeLines, moveEdge } from './lines';
 import { RATE_HINT, rateLabel, readRateText, ROLE_LABEL } from './model';
-import { focusCell, moveByKey, RateCell } from './RateCell';
+import { focusCell, moveByKey, RateCell, yearCellValue } from './RateCell';
 
 export function PersonAssignDialog() {
   const req = useNav((s) => s.assign);
@@ -334,7 +334,8 @@ function ProjectRow(props: {
               </p>
               <div data-cell={`${props.row}-${col}`} className="rounded border border-sage-300">
                 <RateCell
-                  cell={c}
+                  cell={yearCellValue(c)}
+                  target="이 해 참여"
                   label={`${name} ${c.year}차 ${calendarYears(c.period)}년 참여율`}
                   over={props.overOf(c)}
                   onRate={(rate) => props.onRate(c, rate)}

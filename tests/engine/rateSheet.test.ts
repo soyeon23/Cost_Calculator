@@ -1,8 +1,8 @@
-/** '인원·참여율' 표의 열과 합계 (수정 묶음 3, D61) */
+/** 사람별 배정 창의 연도별 합계 (수정 묶음 3, D61) */
 import { describe, expect, it } from 'vitest';
 import type { Dataset } from '../../src/domain/types';
 import { openSalaryRecord } from '../../src/engine/estimate';
-import { sheetColumns, totalText, yearTotals } from '../../src/engine/rateSheet';
+import { totalText, yearTotals } from '../../src/engine/rateSheet';
 import { computeReport } from '../../src/engine/report';
 import { setYearRate } from '../../src/engine/yearRates';
 import { computeRemaining, remainingScope } from '../../src/engine/yearView';
@@ -22,18 +22,6 @@ const base = (yEnd?: string) =>
     projects: [project({ id: 'x', periods: YEARS() }), project({ id: 'y', periods: YEARS(yEnd) })],
   });
 const total = (d: Dataset, year: number) => yearTotals(computeReport(d), year).get('a');
-
-describe('열: 그 해에 걸친 연차마다', () => {
-  it('1월~12월 과제는 한 열, 해를 걸치는 연차는 두 해에 같은 열, 과제 필터', () => {
-    const d = dataset({
-      projects: [project({ id: 'x', periods: YEARS() }), project({ id: 'b', periods: [{ year: 1, start: '2026-07', end: '2027-06' }, { year: 2, start: '2027-07', end: '2028-06' }] })],
-    });
-    expect(sheetColumns(d, 2026).map((c) => [c.key, c.crosses])).toEqual([['x|2', false], ['b|1', true]]);
-    expect(sheetColumns(d, 2027).map((c) => c.key)).toEqual(['x|3', 'b|1', 'b|2']);
-    expect(sheetColumns(d, 2027, 'b').map((c) => c.key)).toEqual(['b|1', 'b|2']);
-    expect(sheetColumns(d, 2030)).toEqual([]);
-  });
-});
 
 describe('합계와 잔여', () => {
   it('사용자 예시: 연봉 48,000,000, 2027년 과제X 51% · 과제Y 26%(2027-12까지) → 77%, 잔여 23% · 11,040,000', () => {

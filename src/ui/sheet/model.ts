@@ -1,39 +1,84 @@
-/** '인원·참여율' 표의 화면용 순수 함수 (수정 묶음 3, D61): 보이는 열, 열 이름, 참여율 칸 글자 */
-import type { Dataset } from '../../domain/types';
-import { sheetColumns, type SheetColumn } from '../../engine/rateSheet';
-import type { YearCell } from '../../engine/yearRates';
+/** '참여율 현황' 표의 화면용 순수 함수 (D61, 개편 4차 G2 · D66): 보이는 열, 열 이름, 참여율 칸 글자 */
+import type { Assignment, Dataset, Project } from '../../domain/types';
+import { endDateOf, startDateOf } from '../../domain/yearMonth';
+import type { PairRate } from '../../engine/pairRate';
+import { autoSpan, type YearCell } from '../../engine/yearRates';
 import { COLUMN_LABEL, type Column } from '../people/model';
 import { parseRate } from '../calculator/model';
 
-/** [열 설정]으로 켜고 끄는 열 (기본 꺼짐) */
-export const OPTIONAL_COLUMNS = ['position', 'hireDate', 'resignDate'] as const;
+/** [열 설정]으로 켜고 끄는 열 (기본 꺼짐). fund = 지급구분(현금/현물, 표시용) */
+export const OPTIONAL_COLUMNS = ['position', 'hireDate', 'resignDate', 'fund'] as const;
 export type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number];
+export const OPTIONAL_LABEL: Record<OptionalColumn, string> = { position: COLUMN_LABEL.position, hireDate: COLUMN_LABEL.hireDate, resignDate: COLUMN_LABEL.resignDate, fund: '지급구분' };
 
-export interface RateColumn extends SheetColumn {
+/** 기준일에 그 과제가 진행 중인지. none = 과제 기간이 없음 */
+export type ProjectState = 'active' | 'before' | 'ended' | 'none';
+
+export interface RateColumn {
   kind: 'rate';
-  /** '제조안전 3차' */
+  key: string;
+  projectId: string;
+  /** 과제명 */
   label: string;
+  /** 사업기간 */
+  span?: { start: string; end: string };
+  state: ProjectState;
 }
-export type SheetCol = { kind: Column; key: string; label: string } | RateColumn;
+export type SheetCol = { kind: Column; key: string; label: string } | { kind: 'fund'; key: 'fund'; label: string } | RateColumn;
 
-/** 입력할 수 있는 열을 왼쪽부터: 이름 · (직급) · (입사일) · 연봉 · (퇴사일) · 과제 연차 */
-export function visibleColumns(d: Pick<Dataset, 'projects'>, year: number | undefined, projectId: string | undefined, shown: ReadonlySet<OptionalColumn>): SheetCol[] {
+export const projectName = (p: Pick<Project, 'name' | 'code'>) => p.name || p.code || '(과제명 없음)';
+
+export function rateColumn(p: Project, date: string): RateColumn {
+  const span = autoSpan(p, {}) ?? undefined;
+  const state: ProjectState = !span ? 'none' : date < startDateOf(span.start) ? 'before' : date > endDateOf(span.end) ? 'ended' : 'active';
+  return { kind: 'rate', key: p.id, projectId: p.id, label: projectName(p), ...(span ? { span } : {}), state };
+}
+
+export interface ColumnOptions {
+  date: string;
+  /** 고른 과제만 (끝난 과제여도 보임) */
+  projectId?: string;
+  shown?: Iterable<OptionalColumn>;
+  /** 기준일에 끝난 과제도 보임 */
+  showEnded?: boolean;
+}
+
+/** 표의 열을 왼쪽부터: 이름 · (직급) · (입사일) · 연봉 · (퇴사일) · (지급구분) · 과제마다 한 열 */
+export function visibleColumns(d: Pick<Dataset, 'projects'>, o: ColumnOptions): SheetCol[] {
+  const shown = new Set(o.shown);
   const field = (kind: Column): SheetCol => ({ kind, key: kind, label: COLUMN_LABEL[kind] });
-  const name = new Map(d.projects.map((p) => [p.id, p.name || p.code || '(과제명 없음)']));
   return [
     field('name'),
     ...(['position', 'hireDate'] as const).filter((c) => shown.has(c)).map(field),
     field('annual'),
     ...(shown.has('resignDate') ? [field('resignDate')] : []),
-    ...(year === undefined ? [] : sheetColumns(d, year, projectId)).map((c): RateColumn => ({ ...c, kind: 'rate', label: `${name.get(c.projectId)} ${c.projectYear}차` })),
+    ...(shown.has('fund') ? [{ kind: 'fund', key: 'fund', label: OPTIONAL_LABEL.fund } as const] : []),
+    ...d.projects
+      .filter((p) => o.projectId === undefined || p.id === o.projectId)
+      .map((p) => rateColumn(p, o.date))
+      .filter((c) => c.state !== 'ended' || o.showEnded || o.projectId !== undefined),
   ];
+}
+
+/** 지급구분 글자: '현금' · '현물' · '현금·현물' · 배정 없음 '' */
+export function fundKindText(assignments: readonly Pick<Assignment, 'fundSource'>[]): string {
+  const cash = assignments.some((a) => a.fundSource !== 'inKind');
+  const inKind = assignments.some((a) => a.fundSource === 'inKind');
+  return [cash && '현금', inKind && '현물'].filter(Boolean).join('·');
 }
 
 export const ROLE_LABEL = { member: '참여연구원', PI: '연구책임자' } as const;
 
 export const rateLabel = (rate: number | null) => (rate === null ? '미정' : `${rate}%`);
 
-/** 칸 글자: 빈칸(미참여) '' · '51%' · '미정' · '30→50%' · '30+20%' */
+/** 총기간 칸 글자: '' · '51%' · '미정' · '평균 40.9%' */
+export function pairText(p: PairRate): string {
+  if (p.kind === 'none') return '';
+  if (p.kind === 'single') return rateLabel(p.rate);
+  return p.averageBp === null ? '미정' : `평균 ${p.averageBp / 100}%`;
+}
+
+/** 연차 칸 글자: 빈칸(미참여) '' · '51%' · '미정' · '30→50%' · '30+20%' */
 export function cellText(c: YearCell): string {
   if (c.kind === 'none') return '';
   if (c.kind === 'single') return rateLabel(c.rate);
