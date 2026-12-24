@@ -39,6 +39,8 @@ const open = (d: Dataset, sheet: Partial<ReturnType<typeof navStore.getState>['s
 };
 const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
 const text = (id: string) => screen.getByTestId(id).textContent;
+/** 사람별 금액은 연봉과 함께 가려져 있으므로 값을 확인할 때 모두 보기 (D71) */
+const showAll = () => act(() => navStore.getState().setShowSecrets(true));
 const setDate = (v: string) => {
   const el = screen.getByLabelText('기준 시점');
   fireEvent.change(el, { target: { value: v } });
@@ -60,6 +62,7 @@ afterEach(async () => {
 describe('부록 8명 (기준 시점 2026-12-23)', () => {
   it('합계 · 잔여 · 3책5공 · 추가 가능 인건비 · 상태', () => {
     open(appendixData());
+    showAll();
     expect(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((id) => [text(`total-${id}`), text(`left-${id}`)])).toEqual([
       ['99%', '1%'], ['40%', '60%'], ['18%', '82%'], ['77%', '23%'], ['0%', '100%'], ['75%', '25%'], ['60%', '40%'], ['30%', '70%'],
     ]);
@@ -118,13 +121,15 @@ describe('표 보기', () => {
 
   it('사용자 예시: 과제X 51% · 과제Y 26% → 합계 77%, 잔여 23%, 11,040,000. 연봉은 가림', () => {
     open(base({ assignments: [asg('x', 51), asg('y', 26, { id: 'y1' })] }));
-    expect([text('total-a'), text('left-a'), text('left-amount-a')]).toEqual(['77%', '23%', '11,040,000']);
     expect(text('state-a')).toContain('참여 중');
-    expect(document.body.innerHTML).not.toContain('48,000,000');
+    expect(document.body.innerHTML).not.toMatch(/48,000,000|11,040,000/);
+    showAll();
+    expect([text('total-a'), text('left-a'), text('left-amount-a')]).toEqual(['77%', '23%', '11,040,000']);
   });
 
   it("미정은 합계에 '+', 상한을 넘으면 잔여가 음수·빨강이고 월 상한 초과 표시", () => {
     open(base({ assignments: [asg('x', 50), asg('y', null, { id: 'y1' }), asg('x', 80, { id: 'b1', personId: 'b' }), asg('y', 30, { id: 'b2', personId: 'b' })] }));
+    showAll();
     expect(text('total-a')).toBe('50%+');
     expect(text('state-a')).toContain('참여율 미정');
     expect(text('left-amount-a')).toBe('24,000,000미정 포함');
@@ -161,16 +166,33 @@ describe('표 보기', () => {
     expect(text('sheet-summary')).toContain('합계 1명입사 전·퇴사·휴직 1명 제외');
   });
 
-  it("설정 '인건비 금액도 가리기'를 켜면 추가 가능 인건비와 합계도 가림", async () => {
+  it("잔여 100%면 금액 = 연봉: 기본 가림, '연봉 모두 보기'로 함께 표시, 합계는 늘 표시 (D71)", async () => {
+    open(base()); // 가상A 48,000,000 · 가상B 36,000,000, 둘 다 참여 없음
+    expect([text('left-a'), text('left-amount-a'), text('left-amount-b')]).toEqual(['100%', '금액 가림●●●●●●', '금액 가림●●●●●●']);
+    expect(document.body.innerHTML).not.toMatch(/48,000,000|36,000,000/);
+    expect(text('sum-amount')).toBe('84,000,000');
+    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 보기' }));
+    expect([text('left-amount-a'), field('가상A 연봉').value]).toEqual(['48,000,000', '48,000,000']);
+    fireEvent.click(screen.getByRole('button', { name: '연봉 모두 가리기' }));
+    expect(document.body.innerHTML).not.toMatch(/48,000,000|36,000,000/);
+    // 급여 정산 화면용 설정은 합계에 영향 없음
     await act(() => appStore.getState().setHideAmounts(true));
-    open(base({ assignments: [asg('x', 77)] }));
-    expect(text('left-amount-a')).toContain('금액 가림');
-    expect(document.body.innerHTML).not.toMatch(/11,040,000|47,040,000/);
+    expect(text('sum-amount')).toBe('84,000,000');
     await act(() => appStore.getState().setHideAmounts(false));
+  });
+
+  it('눈 버튼: 연봉·금액 어느 쪽을 눌러도 그 사람의 두 칸이 함께 바뀜', () => {
+    open(base());
+    fireEvent.click(screen.getByRole('button', { name: '가상A 추가 가능 인건비 보기' }));
+    expect([text('left-amount-a'), field('가상A 연봉').value]).toEqual(['48,000,000', '48,000,000']);
+    expect(document.body.innerHTML).not.toContain('36,000,000');
+    fireEvent.click(screen.getByRole('button', { name: '가상A 연봉 가리기' }));
+    expect(document.body.innerHTML).not.toContain('48,000,000');
   });
 
   it('연봉 미입력, 항목별 연봉은 합계로', () => {
     open(base({ persons: [person({ id: 'a', name: '가상A', salaryHistory: [] }), person({ id: 'b', name: '가상B', salaryHistory: [{ effectiveFrom: '2020-01', components: salary(30_000_000, { bonus: 5_000_000 }) }] })] }));
+    showAll();
     expect([text('left-a'), text('left-amount-a'), text('left-amount-b')]).toEqual(['100%', '연봉 미입력', '35,000,000']);
   });
 });

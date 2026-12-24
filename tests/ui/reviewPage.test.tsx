@@ -65,6 +65,7 @@ describe('검토 결과', () => {
     expect(text('review-cash')).toBe('0원');
     expect(text('review-notes')).toContain('연봉 미입력 5명');
     expect(text('review-proposal')).toBe('배정 제안 가상E(연구책임자 30%), 가상C(참여연구원 20%), 가상H(참여연구원 20%), 가상B(참여연구원 20%)');
+    click('연봉 모두 보기');
     expect(within(screen.getByTestId('review-B')).getByText('28,800,000원')).toBeTruthy();
   });
 
@@ -81,12 +82,21 @@ describe('검토 결과', () => {
     expect(screen.queryByTestId('review-proposal')).toBeNull();
   });
 
-  it('금액 가리기 설정이면 금액이 화면에 없음, 급여 정산을 꺼도 금액은 보임', () => {
+  it('사람별 금액은 기본 가림, 눈 버튼·연봉 모두 보기로 표시. 요약 합계는 늘 표시 (D71)', () => {
     render(<ReviewPage />);
     fill();
-    expect(document.body.textContent).toContain('28,800,000');
-    act(() => void appStore.getState().setHideAmounts(true));
-    expect(document.body.innerHTML).not.toContain('28,800,000');
+    expect(text('review-B')).toContain('금액 가림');
+    expect(text('review-B')).not.toContain('28,800,000');
+    expect(text('review-inKind')).toBe('28,800,000원');
+    click('가상B 편성 가능 인건비 보기');
+    expect(text('review-B')).toContain('28,800,000원');
+    click('가상B 편성 가능 인건비 가리기');
+    click('연봉 모두 보기');
+    expect(text('review-B')).toContain('28,800,000원');
+    click('연봉 모두 가리기');
+    act(() => void appStore.getState().setHideAmounts(true)); // 급여 정산 화면용 설정
+    expect(text('review-inKind')).toBe('28,800,000원');
+    expect(text('review-B')).not.toContain('28,800,000');
   });
 
   it('급여 정산을 켰을 때만 월별 금액·필요 인상률로 바꿔 볼 수 있음', () => {

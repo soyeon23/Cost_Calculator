@@ -4,30 +4,44 @@
  * - 보기 상태는 어디에도 저장하지 않는다: 새로고침하거나 화면·창을 다시 열면 가림.
  * - 가린 값은 화면 요소(글자·설명·입력값)에도 넣지 않는다.
  */
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useApp } from '../../store';
 import { navStore, useNav } from '../nav';
 import { btn, cx, inputCls } from '../util';
 
 export const MASK = '●●●●●●';
-/** salary = 늘 가림 대상, amount = 설정 '인건비 금액도 가리기'를 켰을 때만 */
-export type SecretKind = 'salary' | 'amount';
-const KIND_LABEL: Record<SecretKind, string> = { salary: '연봉', amount: '금액' };
+/**
+ * salary = 연봉, personAmount = 연봉을 되짚을 수 있는 사람별 금액(추가 가능·편성 가능 인건비): 둘 다 늘 가림 대상 (D71)
+ * amount = 급여 정산 화면의 금액: 설정 '인건비 금액도 가리기'를 켰을 때만
+ */
+export type SecretKind = 'salary' | 'personAmount' | 'amount';
+const KIND_LABEL: Record<SecretKind, string> = { salary: '연봉', personAmount: '금액', amount: '금액' };
 
 export const HIDE_NOTE = '가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다(엑셀은 내보낼 때 뺄 수 있음)';
 
-export const GUESS_NOTE = '연봉을 가려도 인건비 금액으로 연봉을 짐작할 수 있음 · 필요하면 설정에서 금액도 가리기';
+export const PERSON_AMOUNT_NOTE = '사람별 금액은 연봉과 함께 가림 · 합계는 늘 표시';
 
 /** 설정 '인건비 금액도 가리기'가 켜졌는지. 금액이 든 마우스 설명을 뺄 때 */
 export const useAmountsHidden = () => useApp((s) => s.settings.hideAmounts === true);
 
-/** 칸 하나의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
+type Own = { seq: number; shown: boolean } | undefined;
+const GroupContext = createContext<[Own, (own: Own) => void] | undefined>(undefined);
+
+/** 한 사람의 연봉과 사람별 금액을 묶음: 어느 눈 버튼을 눌러도 함께 보이고 함께 가려진다 (D71) */
+export function SecretGroup({ children }: { children: ReactNode }) {
+  const state = useState<Own>();
+  return <GroupContext.Provider value={state}>{children}</GroupContext.Provider>;
+}
+
+/** 칸 하나(또는 묶음)의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
 function useReveal(kind: SecretKind): { hideable: boolean; shown: boolean; toggle: () => void } {
   const all = useNav((s) => s.showSecrets);
   const seq = useNav((s) => s.secretSeq);
   const hideAmounts = useAmountsHidden();
-  const [own, setOwn] = useState<{ seq: number; shown: boolean }>();
-  const hideable = kind === 'salary' || hideAmounts;
+  const single = useState<Own>();
+  const group = useContext(GroupContext);
+  const [own, setOwn] = kind !== 'amount' && group ? group : single;
+  const hideable = kind !== 'amount' || hideAmounts;
   const shown = !hideable || (own?.seq === seq ? own.shown : all);
   return { hideable, shown, toggle: () => setOwn({ seq, shown: !shown }) };
 }

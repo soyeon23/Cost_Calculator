@@ -44,14 +44,14 @@ describe('참여율 현황 표', () => {
     render(<RateSheetPage />);
     expect(html()).not.toMatch(/48,000,000|37,000,000/);
     expect((screen.getByLabelText('가상A 연봉 가림') as HTMLInputElement).value).toBe('');
-    expect(screen.getAllByText('●●●●●●')).toHaveLength(2);
+    expect(screen.getAllByText('●●●●●●')).toHaveLength(4); // 두 사람의 연봉 + 추가 가능 인건비 (D71)
     expect(screen.getAllByText('●●●●●●').every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(screen.getByText('연봉 가림')).toBeTruthy(); // 표시만 하는 칸 (항목별 입력)
     expect((screen.getByLabelText('가상C 연봉') as HTMLInputElement).placeholder).toBe('연봉 미입력');
     expect(screen.getByText(/가리기는 화면 표시용입니다\. 내보낸 파일에는 연봉이 들어 있습니다/)).toBeTruthy();
   });
 
-  it('눈 버튼은 그 칸만, 다시 누르면 가림', () => {
+  it('눈 버튼은 그 사람만, 다시 누르면 가림', () => {
     render(<RateSheetPage />);
     fireEvent.click(button('가상A 연봉 보기'));
     expect((screen.getByLabelText('가상A 연봉') as HTMLInputElement).value).toBe('48,000,000');
@@ -145,6 +145,7 @@ describe("설정 '인건비 금액도 가리기'", () => {
     expect(box.checked).toBe(false);
     await act(async () => void fireEvent.click(box));
     expect(appStore.getState().settings).toEqual({ autoSave: true, hideAmounts: true });
+    expect(screen.getByText(/'인건비 금액도 가리기'는 급여 정산 화면에만 적용/)).toBeTruthy();
     expect(screen.getByText('가리기는 화면 표시용입니다. 내보낸 파일에는 연봉이 들어 있습니다(엑셀은 내보낼 때 뺄 수 있음)')).toBeTruthy();
     await act(async () => void fireEvent.click(box));
     expect(appStore.getState().settings).toEqual({ autoSave: true });

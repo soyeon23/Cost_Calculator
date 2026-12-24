@@ -12,7 +12,7 @@ import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ExportButton } from '../components/ExportDialog';
 import { HintText } from '../components/HintTag';
 import { DateTextInput, ErrorList, Field, YmInput } from '../components/inputs';
-import { GUESS_NOTE, Secret } from '../components/Secret';
+import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
 import { ROLE_LABEL } from '../sheet/model';
 import { btn, cx, fmtWon, inputCls, newId } from '../util';
 import { CapacityPage } from './CapacityPage';
@@ -325,10 +325,10 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
             {s.people}명
           </Stat>
           <Stat label="편성 가능 인건비 · 현물" testId="review-inKind">
-            <Secret kind="amount" text={fmtWon(s.inKind)} label="현물 합계" />
+            {fmtWon(s.inKind)}
           </Stat>
           <Stat label="편성 가능 인건비 · 현금 가능" testId="review-cash">
-            <Secret kind="amount" text={fmtWon(s.cash)} label="현금 가능 합계" />
+            {fmtWon(s.cash)}
           </Stat>
         </dl>
         {(s.noSalary > 0 || s.undecided > 0) && (
@@ -380,7 +380,7 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
                 <td className={cx(td, 'tabular-nums')}>{laterText(p)}</td>
                 <td className={cx(td, 'text-[13px] whitespace-nowrap tabular-nums')}>{limitText(p)}</td>
                 <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
-                  {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="amount" text={fmtWon(p.amount)} label={`${p.name} 편성 가능 인건비`} />}
+                  {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="personAmount" text={fmtWon(p.amount)} label={`${p.name} 편성 가능 인건비`} />}
                 </td>
                 <td className={cx(td, 'whitespace-nowrap')}>{p.fundReason ? <HintText hint={p.fundReason}>{fundText(p)}</HintText> : fundText(p)}</td>
                 <td className={td}>{judgeText(p, scenario)}</td>
@@ -396,7 +396,9 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
           </tbody>
         </table>
       </div>
-      <p className="text-[13px] text-slate-500">{GUESS_NOTE}</p>
+      <p className="flex flex-wrap items-center gap-2 text-[13px] text-slate-500">
+        <RevealAllButton /> {PERSON_AMOUNT_NOTE}
+      </p>
     </>
   );
 }

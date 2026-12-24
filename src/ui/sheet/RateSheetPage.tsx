@@ -20,7 +20,7 @@ import { ExportButton } from '../components/ExportDialog';
 import { DateTextInput } from '../components/inputs';
 import { HintTag, HintText } from '../components/HintTag';
 import { SampleBanner } from '../components/SampleBanner';
-import { GUESS_NOTE, HIDE_NOTE, RevealAllButton, Secret } from '../components/Secret';
+import { HIDE_NOTE, PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretGroup } from '../components/Secret';
 import { navStore, useNav } from '../nav';
 import { duplicateNames } from '../people/model';
 import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
@@ -235,7 +235,8 @@ export function RateSheetPage() {
               const e = employmentOf(d, p, scope);
               const over = monthRanges(overMonths(p.id));
               return (
-                <tr key={p.id} id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`}>
+                <SecretGroup key={p.id}>
+                <tr id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`}>
                   {columns.map((c, k) => (
                     <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5] bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
                       {c.kind === 'name' ? (
@@ -275,6 +276,7 @@ export function RateSheetPage() {
                     </span>
                   </td>
                 </tr>
+                </SecretGroup>
               );
             })}
             <tr>
@@ -299,7 +301,7 @@ export function RateSheetPage() {
         <li>참여 기간을 따로 정하거나 연차마다 다르게 넣으려면 칸에서 오른쪽 클릭(메뉴 키) → '참여 기간 · 연차별로 다르게'</li>
         <li>방향키·Tab·Enter로 이동, Delete로 비우기, Esc로 입력 취소</li>
         <li>
-          {HIDE_NOTE} · {GUESS_NOTE}
+          {HIDE_NOTE} · {PERSON_AMOUNT_NOTE}
         </li>
       </ul>
       {menu && <CellMenu label={menu.label} anchor={menu.anchor} groups={menu.groups} onClose={closeMenu} />}
@@ -393,7 +395,7 @@ function StatusCells({ s, person: p }: { s: RateStatus; person: Person }) {
           </span>
         ) : (
           <span className={cx(blocked ? 'text-slate-400' : 'text-slate-700')}>
-            <Secret kind="amount" text={fmtNum(s.amount)} label={`${p.name} 추가 가능 인건비`} />
+            <Secret kind="personAmount" text={fmtNum(s.amount)} label={`${p.name} 추가 가능 인건비`} />
           </span>
         )}
         {!absent && s.undecided && <span className="block text-xs text-slate-500">미정 포함</span>}
@@ -437,9 +439,7 @@ function SummaryRow({ summary: s, columns }: { summary: RateSummary; columns: Sh
           <span className="block text-xs whitespace-nowrap text-slate-600">{s.remainingBp / 10_000}명분</span>
         </td>
         <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-amount">
-          <span className="font-semibold">
-            <Secret kind="amount" text={fmtNum(s.amount)} label="추가 가능 인건비 합계" />
-          </span>
+          <span className="font-semibold">{fmtNum(s.amount)}</span>
         </td>
         <td colSpan={2} className={cx(cell, 'text-[13px] text-slate-600')} data-testid="sum-notes">
           {s.noSalary > 0 && (

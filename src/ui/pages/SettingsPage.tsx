@@ -6,7 +6,7 @@ import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
 import { ExportButton } from '../components/ExportDialog';
 import { SaveStatus } from '../components/SaveStatus';
-import { GUESS_NOTE, HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
+import { HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
 import { btn, cx, inputCls } from '../util';
 import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
 import type { CompanySize } from '../../domain/types';
@@ -134,9 +134,8 @@ export function SettingsPage() {
           </label>
           <RevealAllButton />
           <ul className="list-disc pl-5 text-xs text-slate-500">
-            <li>연봉은 늘 가린 상태로 시작 · 칸 옆 눈 버튼으로 그 칸만 보기 · 새로고침하면 다시 가림</li>
-            <li>{GUESS_NOTE.replace('설정에서', '위에서')}</li>
-            <li>금액도 가리기: 계산기 목록·과제별 표, 참여율 현황의 추가 가능 인건비, 신규 과제 검토의 편성 가능 인건비, 과제 화면의 연차별 계상액에 적용 · 상세 결과와 '월별 금액·필요 인상률'의 금액은 그대로 · 이 선택은 브라우저에 저장</li>
+            <li>연봉과 사람별 추가 가능·편성 가능 인건비는 늘 가린 상태로 시작 · 눈 버튼으로 그 사람만 보기 · 새로고침하면 다시 가림 · 합계는 늘 표시</li>
+            <li>'인건비 금액도 가리기'는 급여 정산 화면에만 적용: 계산기 목록·과제별 표·합계, 과제 화면의 연차별 계상액 · 상세 결과와 '월별 금액·필요 인상률'의 금액은 그대로 · 이 선택은 브라우저에 저장</li>
             <li>{HIDE_NOTE}</li>
           </ul>
         </section>
