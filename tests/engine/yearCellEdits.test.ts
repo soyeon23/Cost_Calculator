@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Assignment, Dataset } from '../../src/domain/types';
 import { openSalaryRecord } from '../../src/engine/estimate';
 import { computeReport } from '../../src/engine/report';
-import { outsideSpans, removeYear, setPairAttrs, setYearAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines } from '../../src/engine/yearRates';
+import { outsideSpans, removeYear, setPairAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines } from '../../src/engine/yearRates';
 import { assignment, dataset, person, project } from './fixtures';
 
 const PERIODS = [
@@ -62,15 +62,11 @@ describe('참여율이 그대로면 배정을 나누지 않음', () => {
 });
 
 describe('재원·역할', () => {
-  it('칸 메뉴는 그 연차만, 배정 창은 그 과제의 모든 연차', () => {
+  it('늘 그 과제의 모든 배정에 적용 (연차마다 다르게 둘 수 없음, D78)', () => {
     const d = base([whole()]);
-    const one = setYearAttrs(d, { ...at(2), attrs: { fundSource: 'cashMinistry' } });
-    expect(one.map((a) => [a.start, a.fundSource])).toEqual([
-      ['2025-04', 'inKind'],
-      ['2026-01', 'cashMinistry'],
-      ['2027-01', 'inKind'],
-    ]);
-    expect(setYearAttrs(d, { ...at(2), attrs: { fundSource: 'inKind', role: 'member' } })).toBe(d.assignments);
+    const split = base(setYearRate(d, { ...at(2), rate: 50 })!);
+    expect(split.assignments).toHaveLength(3);
+    expect(setPairAttrs(split, 'a', 'x', { fundSource: 'cashMinistry' }).map((a) => a.fundSource)).toEqual(['cashMinistry', 'cashMinistry', 'cashMinistry']);
     expect(setPairAttrs(d, 'a', 'x', { role: 'PI' })).toEqual([{ ...whole(), role: 'PI' }]);
     expect(setPairAttrs(d, 'a', 'x', { role: 'member' })).toBe(d.assignments);
   });

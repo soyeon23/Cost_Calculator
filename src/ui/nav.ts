@@ -146,6 +146,7 @@ export function issueTarget(i: Issue, personOfAssignment: (id: string) => string
         };
       }
       return cellTarget(i, personOfAssignment);
+    case 'FUND_MIXED_IN_PROJECT':
     case 'OUT_OF_PERIOD':
     case 'BEFORE_HIRE':
     case 'AFTER_RESIGN':

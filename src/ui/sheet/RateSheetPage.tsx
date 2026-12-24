@@ -6,7 +6,8 @@ import { useMemo, useRef, useState, type ClipboardEvent, type MouseEvent, type R
 import { readDate } from '../../domain/dateInput';
 import type { Assignment, Dataset, Person } from '../../domain/types';
 import { startDateOf, ymOf } from '../../domain/yearMonth';
-import { pairRate, pairRateAt, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
+import { unifyFund } from '../../engine/fundKind';
+import { mainFundSource, pairRate, pairRateAt, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { computeRateStatus, summarizeRates, type RateStatus, type RateSummary } from '../../engine/rateStatus';
 import { FUND_SOURCE_LABEL, selectableFundSources, suggestFundSource } from '../../engine/suggest';
 import { refitAuto, setPairAttrs, type Attrs } from '../../engine/yearRates';
@@ -70,6 +71,8 @@ export function RateSheetPage() {
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
   const overMonths = (personId: string) => result.report.issues.flatMap((i) => (i.code === 'RATE_OVER' && i.personId === personId && i.month ? [i.month] : []));
 
+  const mixedFunds = (personId: string) => result.report.issues.flatMap((i) => (i.code === 'FUND_MIXED_IN_PROJECT' && i.personId === personId ? [i.message] : []));
+
   type Ref = { personId: string; projectId: string; newId: () => string };
   /** 참여율 칸 하나 바꾸기 */
   const change = (p: Person, c: RateColumn, what: string, fn: (d: Dataset, ref: Ref) => Assignment[] | null) =>
@@ -103,10 +106,15 @@ export function RateSheetPage() {
     const all = <K extends 'role' | 'fundSource'>(key: K, v: Assignment[K]) => pair.assignments.every((a) => a[key] === v);
     const attrs = (what: string, a: (x: Dataset) => Attrs) => () => change(p, c, what, (x) => setPairAttrs(x, p.id, c.projectId, a(x)));
     const suggested = suggestFundSource(p, d.projects.find((x) => x.id === c.projectId)!, d.company).source;
+    const mixed = pair.assignments.some((a) => a.fundSource !== pair.assignments[0]!.fundSource);
+    const main = FUND_SOURCE_LABEL[mainFundSource(pair.assignments)];
     return [
+      ...(mixed
+        ? [{ title: '지급구분이 섞여 있음', items: [{ label: `하나로 맞추기 (${settlement ? main : main.slice(0, 2)}, 가장 긴 기간 기준)`, onSelect: () => change(p, c, '지급구분 하나로 맞추기', (x) => unifyFund(x, p.id, c.projectId)) }] }]
+        : []),
       settlement
         ? {
-            title: '재원',
+            title: '이 과제 전체 재원',
             items: selectableFundSources(d.company, pair.assignments[0]!.fundSource).map((f) => ({
               label: `${FUND_SOURCE_LABEL[f]}${f === suggested ? ' (제안)' : ''}`,
               checked: all('fundSource', f),
@@ -114,7 +122,7 @@ export function RateSheetPage() {
             })),
           }
         : {
-            title: '지급구분',
+            title: '이 과제 전체 지급구분',
             items: (['inKind', 'cash'] as const).map((f) => ({
               label: f === 'cash' ? '현금' : '현물',
               checked: fundKindText(pair.assignments) === (f === 'cash' ? '현금' : '현물'),
@@ -274,6 +282,7 @@ export function RateSheetPage() {
                       ) : (
                         s.checkYears && <HintTag text={YEAR_CHECK_TAG} hint={YEAR_CHECK_HINT} />
                       )}
+                      {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text="지급구분 섞임" hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
                     </span>
                   </td>
                 </tr>

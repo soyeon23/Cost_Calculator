@@ -11,7 +11,7 @@ import type { Assignment, Dataset, FundSource, Person, Project, ProjectPeriod, R
 import { endDateOf, isYmOrDate, ymOf, ymYear } from '../../domain/yearMonth';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
 import { FUND_SOURCE_LABEL, NEW_HIRE_NOTICE, selectableFundSources, SPECIALIST_NOTICE, suggestFundSource } from '../../engine/suggest';
-import { pairRate, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
+import { mainFundSource, pairRate, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { autoPeriod, autoSpan, outsideSpans, removeYear, setPairAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines, type Attrs, type Span, type YearCell, type YearLine } from '../../engine/yearRates';
 import { computeRemaining, remainingScope } from '../../engine/yearView';
 import { useApp, useSettlement } from '../../store';
@@ -353,6 +353,7 @@ function ProjectRow(props: {
   const pair = pairRate(d, { personId: person.id, projectId: p.id });
   const yearly = props.yearly || pair.kind === 'byYear';
   const kindText = assigned.length === 0 ? (fund === 'inKind' ? '현물' : '현금') : fundKindText(assigned);
+  const mixedFund = assigned.some((a) => a.fundSource !== assigned[0]!.fundSource);
   const kind = kindText === '현물' ? 'inKind' : kindText === '현금' ? 'cash' : MIXED;
 
   return (
@@ -417,9 +418,10 @@ function ProjectRow(props: {
           ))}
         </div>
         )}
+        <div>
         {props.settlement ? (
           <label className="block text-[13px] text-slate-600">
-            재원
+            이 과제 전체 재원
             <select
               aria-label={`${name} 재원`}
               title={fund === suggestion.source && suggestion.reason ? `제안 근거: ${suggestion.reason}` : undefined}
@@ -442,7 +444,7 @@ function ProjectRow(props: {
           </label>
         ) : (
           <label className="block text-[13px] text-slate-600">
-            지급구분
+            이 과제 전체 지급구분
             <select
               aria-label={`${name} 지급구분`}
               className={cx(inputCls, 'block w-full')}
@@ -459,6 +461,12 @@ function ProjectRow(props: {
             </select>
           </label>
         )}
+        {mixedFund && (
+          <button type="button" className="text-[13px] text-orange-700 underline" title={`가장 긴 기간의 ${props.settlement ? FUND_SOURCE_LABEL[mainFundSource(assigned)] : fundKindText([{ fundSource: mainFundSource(assigned) }])} 기준`} aria-label={`${name} 지급구분 하나로 맞추기`} onClick={() => props.onAttrs({ fundSource: mainFundSource(assigned) })}>
+            섞여 있음 · 하나로 맞추기
+          </button>
+        )}
+        </div>
         <label className="block text-[13px] text-slate-600">
           역할
           <select aria-label={`${name} 역할`} className={cx(inputCls, 'block w-full')} value={role} onChange={(e) => props.onAttrs({ role: e.target.value as Role })}>

@@ -64,6 +64,23 @@ describe('급여 정산 기능 끔 (기본)', () => {
     expect(text()).toMatch(/CAP_NOT_SET/);
   });
 
+  it('같은 과제에 섞인 지급구분은 급여 정산을 꺼도 보이고, 검증 목록에서 확인 후 하나로 맞춤 (D78)', () => {
+    const d = data();
+    const later = assignment({ id: 'ax2', personId: 'a', projectId: 'x', start: '2026-10', end: '2026-12', rate: 70, fundSource: 'cashMinistry' });
+    act(() => appStore.getState().replaceDataset({ ...d, assignments: [{ ...d.assignments[0]!, end: '2026-09' }, ...d.assignments.slice(1), later] }));
+    navStore.setState({ tab: 'detail', detailView: 'issues' });
+    render(<App />);
+    const funds = () => appStore.getState().dataset.assignments.filter((a) => a.personId === 'a' && a.projectId === 'x').map((a) => a.fundSource);
+    const press = () => fireEvent.click(screen.getByRole('button', { name: '하나로 맞추기' }));
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    press();
+    expect(vi.mocked(window.confirm).mock.lastCall![0]).toContain('맞출 값: 현물 (가장 긴 기간 기준)');
+    expect(funds()).toEqual(['inKind', 'cashMinistry']);
+    press();
+    expect(funds()).toEqual(['inKind', 'inKind']);
+    expect(screen.queryByRole('button', { name: '하나로 맞추기' })).toBeNull();
+  });
+
   it('검증 항목을 누르면 참여율 현황으로, 배정이 원인이면 배정 창이 열림', () => {
     navStore.setState({ tab: 'detail', detailView: 'issues' });
     render(<App />);

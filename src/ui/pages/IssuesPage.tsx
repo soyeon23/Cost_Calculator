@@ -3,7 +3,10 @@
  */
 import { useEffect, useState } from 'react';
 import type { Issue, IssueCode, IssueLevel } from '../../domain/types';
-import { useApp, useSettlement } from '../../store';
+import { unifyFund } from '../../engine/fundKind';
+import { mainFundSource } from '../../engine/pairRate';
+import { FUND_SOURCE_LABEL } from '../../engine/suggest';
+import { appStore, useApp, useSettlement } from '../../store';
 import { issueTarget, useNav } from '../nav';
 import { visibleIssues } from '../settlement';
 import { cx, getReport, inputCls, ISSUE_LABEL, LEVEL_BADGE } from '../util';
@@ -42,6 +45,13 @@ export function IssuesPage() {
       return rateAt.get(`${i.personId}|${i.month}`)?.items.some((it) => it.kind === 'project' && it.id === projectId) ?? false;
     }
     return false;
+  };
+
+  /** 섞인 지급구분을 가장 긴 기간의 재원으로 (D78) */
+  const unify = (person: string, project: string) => {
+    const to = FUND_SOURCE_LABEL[mainFundSource(dataset.assignments.filter((a) => a.personId === person && a.projectId === project))];
+    if (!window.confirm(`${personName.get(person)} · ${projectName.get(project)}의 지급구분을 하나로 맞출까요?\n\n- 맞출 값: ${to} (가장 긴 기간 기준)\n- 참여율과 기간은 그대로`)) return;
+    appStore.getState().update((d) => ({ ...d, assignments: unifyFund(d, person, project) }));
   };
 
   const sorted = [...r.issues].sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level));
@@ -173,6 +183,17 @@ export function IssuesPage() {
                         </button>
                       ) : (
                         '—'
+                      )}
+                      {i.code === 'FUND_MIXED_IN_PROJECT' && (
+                        <button
+                          className="ml-3 text-brand-700 hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            unify(i.personId!, i.projectId!);
+                          }}
+                        >
+                          하나로 맞추기
+                        </button>
                       )}
                     </td>
                   </tr>

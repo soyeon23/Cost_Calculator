@@ -4,7 +4,7 @@
  * - 참여율이 모두 같고 기간이 이어진 배정(이전의 연차별 배정 포함)은 숫자 하나로, 아니면 '연차별'로 보고 기간 가중평균을 낸다.
  * - 배정 없음 = 미참여, null = 미정, 0 = 불참 (D61과 같음)
  */
-import type { Assignment, Dataset } from '../domain/types';
+import type { Assignment, Dataset, FundSource } from '../domain/types';
 import { endDateOf, isYmOrDate, startDateOf } from '../domain/yearMonth';
 import { rateToBp } from './cost';
 import { asEnd, asStart, samePeriod } from './periods';
@@ -26,6 +26,13 @@ const isPair = (r: Ref) => (a: Assignment) => a.personId === r.personId && a.pro
 const dayNo = (date: string) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / 86_400_000;
 /** 양끝을 포함한 일수 (YYYY-MM은 1일~말일) */
 export const daysOf = (x: Span) => dayNo(endDateOf(x.end)) - dayNo(startDateOf(x.start)) + 1;
+
+/** 재원이 섞인 배정의 대표 재원: 배정 일수의 합이 가장 긴 재원, 같으면 먼저 시작한 쪽 (D78). rows는 1건 이상 */
+export function mainFundSource(rows: readonly Assignment[]): FundSource {
+  const days = new Map<FundSource, number>();
+  for (const a of [...rows].sort((x, y) => (startDateOf(x.start) < startDateOf(y.start) ? -1 : 1))) days.set(a.fundSource, (days.get(a.fundSource) ?? 0) + daysOf(a));
+  return [...days].reduce((best, x) => (x[1] > best[1] ? x : best))[0];
+}
 
 /** Σ 참여율 × 일수 ÷ 참여한 일수. 같은 때 겹친 배정은 참여율을 더함 */
 function averageBp(rows: readonly Assignment[]): number | null {
@@ -97,7 +104,7 @@ export function setPairRate(d: Data, req: PairEdit, force = false): Assignment[]
   if (!span) return null; // 과제 기간이 없음
   const auto = wanted === undefined || (whole !== null && samePeriod(whole, wanted));
   const { autoYear: _y, autoSpan: _s, ...source } = first ?? newRow(d, project, person, 0, span, req.newId());
-  const row: Assignment = { ...source, ...req.attrs, start: asStart(startDateOf(span.start)), end: asEnd(endDateOf(span.end)), rate: req.rate, ...(auto ? { autoSpan: true as const } : {}) };
+  const row: Assignment = { ...source, ...(first ? { fundSource: mainFundSource(now.assignments) } : {}), ...req.attrs, start: asStart(startDateOf(span.start)), end: asEnd(endDateOf(span.end)), rate: req.rate, ...(auto ? { autoSpan: true as const } : {}) };
   if (!first) return [...d.assignments, row];
   const drop = new Set(now.assignments.slice(1).map((a) => a.id));
   return d.assignments.flatMap((a) => (a.id === first.id ? [row] : drop.has(a.id) ? [] : [a]));

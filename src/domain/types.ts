@@ -251,6 +251,8 @@ export interface CompanySettings {
   specialistRegistered: boolean;
   /** 회사명 (별지 제3호서식의 연구개발기관명, D41) */
   name?: string;
+  /** 현물 우선 직급: 신규 과제 검토에서 지급구분을 현물로 제안 (D77). 없으면 engine/fundKind.ts의 기본 목록, 빈 목록이면 모두 현금 제안 */
+  inKindPositions?: string[];
 }
 
 /** 연봉 인상 가정 대상 (D44): 가상 과제 시작일 기준 재직자(기본) / 전체 / 고른 사람 */
@@ -299,6 +301,8 @@ export interface CapacityScenario {
   raise?: { rate: number; target: RaiseTarget; personIds?: string[] };
   /** 필요 인력 (신규 과제 검토, D68). 없으면 판정하지 않음 */
   staffing?: ReviewStaffing;
+  /** 사람별로 고른 지급구분 (신규 과제 검토, D77). 고르지 않은 사람은 제안값 */
+  funds?: Record<string, 'cash' | 'inKind'>;
   /** 저장 시각 YYYY-MM-DDTHH:mm */
   savedAt: string;
 }
@@ -340,6 +344,7 @@ export type IssueCode =
   | 'ANNOUNCE_DATE_MISSING'
   | 'NEW_HIRE_OUT_OF_WINDOW'
   | 'SPECIALIST_NOT_REGISTERED'
+  | 'FUND_MIXED_IN_PROJECT'
   | 'UNASSIGNED_RECENT_HIRE'
   | 'LEAVE_PAY_MISSING'
   | 'RATE_OVERLAP_DAY'

@@ -486,8 +486,8 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   const assignments: Assignment[] = [];
   const newId = () => `a${++assignmentSeq}`;
   let assignmentSeq = 0;
-  /** 사람 × 과제 → 첫 행과 입력 방식 */
-  const pairs = new Map<string, { row: number; byYear: boolean }>();
+  /** 사람 × 과제 → 첫 행과 입력 방식, 재원 */
+  const pairs = new Map<string, { row: number; byYear: boolean; fund: unknown }>();
   for (const { row, values: v, blank } of get('배정')) {
     const person = findPerson('배정', row, v.name);
     const project = projectByCode.get(str(v.code));
@@ -508,7 +508,9 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
       errors.push({ sheet: '배정', row, col: '이름', reason: `같은 사람·과제의 행이 이미 있음 (${first.row}행) · 연차별 참여율은 사람·과제마다 한 행` });
       continue;
     }
-    if (!first) pairs.set(pair, { row, byYear: !direct });
+    if (first && first.fund !== undefined && v.fundSource !== undefined && first.fund !== v.fundSource)
+      errors.push({ sheet: '배정', row, col: '재원', reason: `같은 사람·과제의 ${first.row}행과 재원이 다름 · 같은 과제는 모든 기간에서 재원이 하나여야 함` });
+    if (!first) pairs.set(pair, { row, byYear: !direct, fund: v.fundSource });
     if (!direct) {
       const unknown = typedYears.filter((y) => !project.periods.some((x) => x.year === y));
       for (const y of unknown) errors.push({ sheet: '배정', row, col: `${y}차 참여율`, reason: `과제에 없는 연차 (${project.code}: ${project.periods.map((x) => `${x.year}차`).join('·') || '연차 없음'})` });

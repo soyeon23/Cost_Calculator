@@ -26,6 +26,7 @@ import {
   type CostLine,
 } from './cost';
 import { ESTIMATED_FIELD_LABEL } from './estimate';
+import { mixedFundPairs } from './fundKind';
 import { addMonthsToDate, COMPANY_SIZE_LABEL, FUND_SOURCE_LABEL, hiredInWindow, newHireWindow } from './suggest';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
 import { validateAgreements } from './agreement';
@@ -447,6 +448,7 @@ function validateEstimatedInputs(data: Dataset): Issue[] {
  * - ANNOUNCE_DATE_MISSING(info): 중소·중견기업이고 배정이 있는 과제에 공고일·신규채용 인정 시작이 없음 (과제 1건)
  * - NEW_HIRE_OUT_OF_WINDOW(warning): 현금-신규채용 배정인데 대기업이거나 입사일이 인정 기간 밖 (배정 1건, 판정 불가면 보고 안 함)
  * - SPECIALIST_NOT_REGISTERED(warning): 현금-전문연구사업자 배정인데 회사 설정의 신고가 꺼져 있음 (배정 1건)
+ * - FUND_MIXED_IN_PROJECT(warning): 같은 사람·같은 과제의 배정에 재원이 둘 이상 (사람 × 과제 1건, D78). 과제가 다르면 보지 않음
  */
 function validateFundSources(data: Dataset, persons: Map<string, Person>, projects: Map<string, Project>): Issue[] {
   const issues: Issue[] = [];
@@ -497,6 +499,19 @@ function validateFundSources(data: Dataset, persons: Map<string, Person>, projec
         ...base,
       });
     }
+  }
+  for (const rows of mixedFundPairs(data.assignments)) {
+    const person = persons.get(rows[0]!.personId);
+    const project = projects.get(rows[0]!.projectId);
+    if (!person || !project) continue;
+    const list = [...rows].sort((a, b) => (a.start < b.start ? -1 : 1)).map((a) => `${a.start}~${a.end} ${FUND_SOURCE_LABEL[a.fundSource]}`);
+    issues.push({
+      level: 'warning',
+      code: 'FUND_MIXED_IN_PROJECT',
+      message: `${person.name}: [${project.name}] 지급구분(재원)이 섞여 있음: ${list.slice(0, 3).join(', ')}${list.length > 3 ? ` 외 ${list.length - 3}구간` : ''} · 같은 과제는 모든 연차에서 하나여야 함`,
+      personId: person.id,
+      projectId: project.id,
+    });
   }
   return issues;
 }

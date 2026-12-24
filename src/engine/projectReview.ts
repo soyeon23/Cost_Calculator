@@ -9,7 +9,8 @@
  * - 3책5공 = 달마다 센 과제 수의 최댓값. 검증(CONCURRENT_OVER·PI_OVER)·기존 여력과 같은 함수로 세고 판정
  * - 편성 가능 인건비 = 달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할), 사람마다 프리셋 반올림 1회
  * - 재원: 회사가 전문연구사업자로 신고했으면 과제 기간에 재직하는 전원 현금 가능(제65조④제2호, 입사일·공고일이 없어도, D76).
- *   아니면 기본 현물, 공고일 기준 신규채용 요건에 맞는 사람만 현금 가능 (engine/suggest.ts). 이 검토의 판정일 뿐 배정의 재원은 바꾸지 않는다
+ *   아니면 공고일 기준 신규채용 요건에 맞는 사람만 현금 가능 (engine/suggest.ts). 현금 가능이 아니면 현물 고정
+ * - 지급구분 = 검토안에서 고른 값, 없으면 제안값(engine/fundKind.ts, D77). 요약의 현물·현금 합계는 이 값으로 나누고, 과제를 만들 때 배정의 재원이 된다
  * 제외 사유는 하나만, 이 순서: 입사 전·퇴사 후 → 휴직 → 3책5공 → 여유 부족
  */
 import type { Assignment, CapacityScenario, Dataset, Person, Project, ReviewStaffing, Role, YearMonth } from '../domain/types';
@@ -17,6 +18,7 @@ import { daysInMonth, endDateOf, isYmOrDate, monthRange, startDateOf, ymOf } fro
 import { resolvePreset } from '../rules';
 import { excludedLeave, limitReached, scenarioProject, type LimitReached } from './capacity';
 import { annualTotal, applyRounding, FINE_SCALE, leaveAt, rateToBp, salaryForMonth } from './cost';
+import { reviewFundSource, suggestFundKind, type FundKind } from './fundKind';
 import { setPairRate } from './pairRate';
 import { asStart } from './periods';
 import { dayAfter } from './split';
@@ -45,10 +47,16 @@ export interface ReviewPerson {
   limit?: LimitReached;
   /** 과제 기간에 참여율 미정 배정이 있음 (0%로 보고 계산) */
   undecided: boolean;
-  fund: 'cash' | 'inKind';
+  /** 지급구분: 고른 값, 없으면 제안값. 현금 가능이 아니면 늘 현물 */
+  fund: FundKind;
+  /** 현금 가능 (아니면 현물 고정) */
+  canCash: boolean;
   /** 현금 가능의 근거가 전문연구사업자 신고 */
   specialist?: true;
+  /** 현금 가능의 근거 */
   fundReason?: string;
+  /** 지급구분 제안과 이유 (현금 가능한 사람만) */
+  suggested?: { kind: FundKind; why: string };
   /** 편성 가능 인건비(원). 없으면 연봉 미입력 */
   amount?: number;
   /** 제외 사유 */
@@ -62,6 +70,8 @@ export interface ReviewPick {
   role: Role;
   /** 참여율(%) */
   rate: number;
+  /** 지급구분. 없으면 재원 제안값(engine/suggest.ts) */
+  fund?: FundKind;
 }
 
 export interface ReviewResult {
@@ -196,6 +206,8 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const fund = suggestFundSource(p, project, d.company);
   const specialist = d.company.specialistRegistered && mine !== null;
   const reasons = [specialist ? `전문연구사업자 신고 · 고시 ${FUND_SOURCE_BASIS.cashSpecialist}` : '', fund.reason ? (specialist ? `신규채용 요건에도 맞음: ${fund.reason}` : fund.reason) : ''].filter(Boolean);
+  const canCash = specialist || fund.source === 'cashNewHire';
+  const suggested = suggestFundKind(d, p);
   const amount = reviewAmount(d, p, active, from, to, usableBp);
   const partial = mine && (startDateOf(mine.start) !== startDateOf(whole.start) || endDateOf(mine.end) !== endDateOf(whole.end));
   return {
@@ -211,7 +223,9 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     maxPI,
     ...(limit.concurrent !== undefined || limit.pi !== undefined ? { limit } : {}),
     undecided: rows.some((x) => x.rate === null),
-    fund: specialist || fund.source === 'cashNewHire' ? 'cash' : 'inKind',
+    fund: canCash ? (s.funds?.[p.id] ?? suggested.kind) : 'inKind',
+    canCash,
+    ...(canCash ? { suggested } : {}),
     ...(specialist ? { specialist } : {}),
     ...(reasons.length > 0 ? { fundReason: reasons.join('\n') } : {}),
     ...(amount !== undefined ? { amount } : {}),
@@ -275,12 +289,14 @@ function judge(fit: readonly ReviewPerson[], need: ReviewStaffing): Pick<ReviewR
   return { verdict: { ok, short: best.short }, ...(ok ? { proposal: picks } : {}) };
 }
 
-/** [이 구성으로 과제 만들기]: 과제 1개 + 사람마다 총 사업기간 참여율 배정 한 줄(과제 기간 ∩ 재직 기간). 재원은 제안값 */
+/** [이 구성으로 과제 만들기]: 과제 1개 + 사람마다 총 사업기간 참여율 배정 한 줄(과제 기간 ∩ 재직 기간). 재원은 고른 지급구분에 맞는 값 (D77) */
 export function reviewToProject(d: Dataset, s: CapacityScenario, picks: readonly ReviewPick[], opts: { projectId: string; newId: () => string }): { project: Project; assignments: Assignment[] } {
   const project: Project = { ...scenarioProject(s), id: opts.projectId, code: '', name: s.name.trim() };
   let next: Dataset = { ...d, projects: [...d.projects, project] };
   for (const x of picks) {
-    const assignments = setPairRate(next, { personId: x.personId, projectId: project.id, rate: x.rate, newId: opts.newId, attrs: { role: x.role } });
+    const person = d.persons.find((p) => p.id === x.personId);
+    const fund = x.fund && person ? { fundSource: reviewFundSource(person, project, d.company, x.fund) } : {};
+    const assignments = setPairRate(next, { personId: x.personId, projectId: project.id, rate: x.rate, newId: opts.newId, attrs: { role: x.role, ...fund } });
     if (assignments) next = { ...next, assignments };
   }
   return { project, assignments: next.assignments.filter((a) => a.projectId === project.id) };

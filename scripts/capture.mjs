@@ -7,6 +7,7 @@
 //   node scripts/capture.mjs --empty                          빈 화면 (과제 0개)
 //   node scripts/capture.mjs --projects-only data/private/company.json   빈 화면 (과제만, 연구원 0명)
 //   --excel 을 붙이면 검토안을 하나 저장하고 '엑셀 내보내기'로 data/private/exports/ 에 저장 (화면 캡처는 생략)
+//   --specialist 를 붙이면 회사 설정의 '전문연구사업자 신고'를 켜고 캡처
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
@@ -133,6 +134,12 @@ try {
       if (!(await type(label, value))) problems.push(`입력칸 없음: ${label}`);
     return true;
   };
+  if (args.includes('--specialist')) {
+    await click('설정');
+    await sleep(300);
+    await ev(`[...document.querySelectorAll('label')].find((l) => l.textContent.trim() === '전문연구사업자 신고')?.click()`);
+    await sleep(300);
+  }
   if (settlement) {
     await click('설정');
     await sleep(300);

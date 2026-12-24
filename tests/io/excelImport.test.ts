@@ -342,6 +342,12 @@ describe('인력(연봉) · 연차별 참여율 (D57·D61)', () => {
     expect(r.dataset.assignments.map((a) => [a.start, a.end, a.rate, a.autoYear])).toEqual([['2026-01', '2026-06', 30, undefined], ['2026-07', '2026-12', null, undefined]]);
   });
 
+  it('오류: 같은 사람·과제의 행마다 재원이 다름 (D78). 과제나 사람이 다르면 괜찮음', () => {
+    const row = (name: string, fund: string, start: string, end: string) => [name, code, null, null, null, null, null, null, fund, 10, start, end];
+    const r = next([['가상A'], ['가상B']], [row('가상A', '현물', '2026-01', '2026-06'), row('가상B', '현금-중앙행정기관 인정', '2026-01', '2026-06'), row('가상A', '현금-중앙행정기관 인정', '2026-07', '2026-12')]);
+    expect(bad(r)).toEqual([{ sheet: '배정', row: 5, col: '재원', reason: '같은 사람·과제의 3행과 재원이 다름 · 같은 과제는 모든 기간에서 재원이 하나여야 함' }]);
+  });
+
   it('오류: 두 방식을 섞음, 같은 사람·과제가 두 행, 과제에 없는 연차', () => {
     const fund = '현물';
     const people = [['가상A'], ['가상B']];

@@ -8,6 +8,7 @@ import { ExportButton } from '../components/ExportDialog';
 import { SaveStatus } from '../components/SaveStatus';
 import { HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
 import { btn, cx, inputCls } from '../util';
+import { inKindPositions } from '../../engine/fundKind';
 import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../engine/suggest';
 import type { CompanySize } from '../../domain/types';
 import { DEFAULT_PRESET } from '../../rules';
@@ -351,9 +352,40 @@ function CompanySection() {
         />
         전문연구사업자 신고
       </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex flex-1 items-center gap-2">
+          <span className="w-28 text-slate-600">현물 우선 직급</span>
+          <input
+            key={inKindPositions(company).join()}
+            aria-label="현물 우선 직급"
+            className={cx(inputCls, 'min-w-72 flex-1')}
+            placeholder="쉼표로 구분 (비우면 직급이 있는 사람은 모두 현금 제안)"
+            defaultValue={inKindPositions(company).join(', ')}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const list = [...new Set(e.target.value.split(/[,、·\n]/).map((t) => t.trim()).filter(Boolean))];
+              if (list.join() !== inKindPositions(company).join()) setCompany({ ...company, inKindPositions: list });
+              else e.target.value = list.join(', ');
+            }}
+          />
+        </label>
+        {company.inKindPositions && (
+          <button
+            type="button"
+            className={btn.link}
+            onClick={() => {
+              const { inKindPositions: _old, ...rest } = company;
+              setCompany(rest);
+            }}
+          >
+            기본값으로
+          </button>
+        )}
+      </div>
       <ul className="list-disc pl-5 text-xs text-slate-500">
         <li>중소·중견기업: 신규채용 인정 기간 안에 입사한 인원의 배정에 '현금-신규채용' 제안 · 대기업은 제안 안 함</li>
         <li>신고 시 모든 배정에서 '현금-전문연구사업자' 선택 가능 (기본은 현물) · {SPECIALIST_NOTICE}</li>
+        <li>현물 우선 직급: 신규 과제 검토에서 지급구분을 현물로 제안하는 직급 · 관행일 뿐 규정이 아니며 사람마다 바꿀 수 있음</li>
         <li>{NEW_HIRE_NOTICE}</li>
       </ul>
     </section>

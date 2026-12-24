@@ -4,10 +4,11 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
+import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors } from '../capacity/model';
-import { fundNote, fundText, headcount, judgeText, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ExportButton } from '../components/ExportDialog';
 import { HintText } from '../components/HintTag';
@@ -147,7 +148,7 @@ function Review() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
-          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} />
+          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} />
         )}
         <p role="note" className="text-[13px] text-slate-600">
           {REVIEW_NOTICE} · {fundNote(dataset.company)}
@@ -239,7 +240,7 @@ function ReviewForm({ dataset, draft, edit, form, setForm }: { dataset: Dataset;
         )}
       </fieldset>
 
-      <Field label="공고일 (선택)" hint="6개월 전 이후 입사자를 '현금 가능'으로 표시">
+      <Field label="공고일 (선택)" hint={dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "6개월 전 이후 입사자를 '현금 가능'으로 표시"}>
         <DateTextInput
           ariaLabel="공고일"
           placeholder="YYYY-MM-DD"
@@ -303,7 +304,7 @@ function Stat({ label, testId, children }: { label: string; testId: string; chil
   );
 }
 
-function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario; result: ReviewResult; onCreate: () => void }) {
+function Results({ scenario, result: r, onCreate, onFund }: { scenario: CapacityScenario; result: ReviewResult; onCreate: () => void; onFund: (personId: string, fund: FundKind) => void }) {
   const s = r.summary;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const ignored = scenario.maxRates !== undefined || scenario.minRate !== undefined;
@@ -327,7 +328,7 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
           <Stat label="편성 가능 인건비 · 현물" testId="review-inKind">
             {fmtWon(s.inKind)}
           </Stat>
-          <Stat label="편성 가능 인건비 · 현금 가능" testId="review-cash">
+          <Stat label="편성 가능 인건비 · 현금" testId="review-cash">
             {fmtWon(s.cash)}
           </Stat>
         </dl>
@@ -363,7 +364,7 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
               <th className={th}>늘어나는 시점</th>
               <th className={th}>3책5공</th>
               <th className={cx(th, 'text-right')}>편성 가능 인건비</th>
-              <th className={th}>재원</th>
+              <th className={th}>지급구분</th>
               <th className={th}>판정</th>
             </tr>
           </thead>
@@ -387,7 +388,26 @@ function Results({ scenario, result: r, onCreate }: { scenario: CapacityScenario
                 <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
                   {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="personAmount" text={fmtWon(p.amount)} label={`${p.name} 편성 가능 인건비`} />}
                 </td>
-                <td className={cx(td, 'whitespace-nowrap')}>{p.fundReason ? <HintText hint={p.fundReason}>{fundText(p)}</HintText> : fundText(p)}</td>
+                <td className={cx(td, 'min-w-44')}>
+                  {p.canCash && !p.reason ? (
+                    <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, 'h-7 py-0')} value={p.fund} onChange={(e) => onFund(p.personId, e.target.value as FundKind)}>
+                      {(['cash', 'inKind'] as const).map((k) => (
+                        <option key={k} value={k}>
+                          {KIND_LABEL[k]}
+                          {k === p.suggested?.kind ? ' (제안)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    KIND_LABEL[p.fund]
+                  )}
+                  <span className="block text-xs text-slate-500">{fundWhy(p)}</span>
+                  {p.fundReason && (
+                    <HintText hint={p.fundReason} className="text-xs text-slate-500 underline decoration-dotted">
+                      {canCashText(p)}
+                    </HintText>
+                  )}
+                </td>
                 <td className={td}>{judgeText(p, scenario)}</td>
               </tr>
             ))}

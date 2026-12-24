@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { CapacityScenario, Dataset, Role } from '../../domain/types';
+import type { FundKind } from '../../engine/fundKind';
 import { reviewToProject, type ReviewPick, type ReviewResult } from '../../engine/projectReview';
 import { appStore } from '../../store';
 import { ErrorList } from '../components/inputs';
@@ -11,12 +12,13 @@ import { navStore } from '../nav';
 import { RATE_HINT, readRateText, ROLE_LABEL } from '../sheet/model';
 import { btn, cx, inputCls, newId } from '../util';
 import { fmtBp } from './model';
-import { judgeText, sortReview } from './review';
+import { fundWhy, judgeText, KIND_LABEL, sortReview } from './review';
 
 interface Row {
   on: boolean;
   role: Role;
   rate: string;
+  fund: FundKind;
 }
 
 export function ReviewCreateDialog(props: { dataset: Dataset; scenario: CapacityScenario; result: ReviewResult; onClose: () => void; onCreated: (message: string) => void }) {
@@ -29,7 +31,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
       people.map((p) => {
         const x = result.proposal?.find((y) => y.personId === p.personId);
         const role: Role = x?.role ?? (p.canMember ? 'member' : 'PI');
-        return [p.personId, { on: x !== undefined, role, rate: x ? String(x.rate) : minRate(role) }];
+        return [p.personId, { on: x !== undefined, role, rate: x ? String(x.rate) : minRate(role), fund: p.fund }];
       }),
     ),
   );
@@ -48,7 +50,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
       errors.push(`${p.name}: 참여율을 입력하세요 (${RATE_HINT.split(' · ')[0]})`);
       continue;
     }
-    picks.push({ personId: p.personId, role: x.role, rate });
+    picks.push({ personId: p.personId, role: x.role, rate, fund: x.fund });
     if (Math.round(rate * 100) > p.usableBp) warnings.push(`${p.name}: 투입 가능 ${fmtBp(p.usableBp)}를 넘음`);
     if (x.role === 'PI' && p.limit?.pi !== undefined) warnings.push(`${p.name}: 연구책임자로 정하면 책임 과제 ${p.limit.pi + 1}개`);
   }
@@ -66,7 +68,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/20 py-12" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label="과제 만들기" className="w-[46rem] max-w-[95vw] space-y-3 rounded-2xl bg-white p-5 text-sm shadow-xl" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label="과제 만들기" className="w-[52rem] max-w-[95vw] space-y-3 rounded-2xl bg-white p-5 text-sm shadow-xl" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
         <div>
           <h2 className="text-lg font-bold">{scenario.name.trim() || '(과제명 없음)'}</h2>
           <p className="text-[13px] text-slate-600">
@@ -81,6 +83,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                 <th className="px-3 py-1.5 font-medium">이름</th>
                 <th className="px-3 py-1.5 font-medium">역할</th>
                 <th className="px-3 py-1.5 font-medium">참여율</th>
+                <th className="px-3 py-1.5 font-medium">지급구분</th>
                 <th className="px-3 py-1.5 font-medium">투입 가능</th>
                 <th className="px-3 py-1.5 font-medium">판정</th>
               </tr>
@@ -118,6 +121,12 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                     <td className="px-3 py-1 whitespace-nowrap">
                       <input aria-label={`${p.name} 참여율`} inputMode="decimal" className={cx(inputCls, 'w-16 text-right tabular-nums')} disabled={!x.on} value={x.rate} onChange={(e) => patch(p.personId, { rate: e.target.value })} /> %
                     </td>
+                    <td className="px-3 py-1">
+                      <select aria-label={`${p.name} 지급구분`} className={inputCls} value={x.fund} disabled={!x.on || !p.canCash} title={fundWhy(p)} onChange={(e) => patch(p.personId, { fund: e.target.value as FundKind })}>
+                        <option value="cash">{KIND_LABEL.cash}</option>
+                        <option value="inKind">{KIND_LABEL.inKind}</option>
+                      </select>
+                    </td>
                     <td className="px-3 py-1 tabular-nums">{fmtBp(p.usableBp)}</td>
                     <td className="px-3 py-1 text-[13px]">{judgeText(p, scenario)}</td>
                   </tr>
@@ -125,7 +134,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
               })}
               {people.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-3 py-2 text-slate-500">
+                  <td colSpan={6} className="px-3 py-2 text-slate-500">
                     참여할 수 있는 사람 없음 · 과제만 만듦
                   </td>
                 </tr>

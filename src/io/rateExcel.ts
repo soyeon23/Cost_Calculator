@@ -9,7 +9,7 @@ import { computeReview, type ReviewPerson } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { fundNote, fundText, headcount, judgeText, laterText, limitText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, verdictText } from '../ui/capacity/review';
+import { canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, verdictText } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { fundKindText, ROLE_LABEL, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
@@ -159,7 +159,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   formats.push({ r: rows.length - 2, c: 1, z: pctFormat(r.summary.usableBp) });
   for (const [label, value] of [
     ['편성 가능 인건비 · 현물', fundSum('inKind', r.summary.inKind)],
-    ['편성 가능 인건비 · 현금 가능', fundSum('cash', r.summary.cash)],
+    ['편성 가능 인건비 · 현금', fundSum('cash', r.summary.cash)],
   ] as const) {
     formats.push({ r: rows.length, c: 1, z: WON });
     rows.push([label, value]);
@@ -169,7 +169,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   rows.push([]);
   const headerRow = rows.length;
   const position = r.persons.some((p) => p.position.trim() !== '');
-  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['편성 가능 인건비'] : []), '재원', '판정']);
+  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['편성 가능 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정']);
   for (const p of sortReview(r.persons)) {
     if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON });
     rows.push([
@@ -179,13 +179,15 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
       [laterText(p), p.span ? `참여 ${p.span.start}~${p.span.end}` : ''].filter(Boolean).join(' · '),
       limitText(p),
       ...(amount ? [p.amount ?? '연봉 미입력'] : []),
-      fundText(p),
+      KIND_LABEL[p.fund],
+      canCashText(p),
+      fundWhy(p),
       judgeText(p, s) + (p.undecided ? ' · 미정 포함' : ''),
     ]);
   }
   const specialist = r.persons.some((p) => p.specialist);
   rows.push([], [REVIEW_NOTICE], [fundNote(d.company)], ...(specialist ? [[SPECIALIST_CAUTION]] : []));
-  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), specialist ? 26 : 12, 52] };
+  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 10, 26, 44, 52] };
 }
 
 /** 급여 정산 시트가 들어가는지: 기능을 켰고, 사람별 금액을 빼지 않을 때 */

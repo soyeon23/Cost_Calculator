@@ -247,6 +247,7 @@ export const companySchema: z.ZodType<CompanySettings> = z.object({
   size: z.enum(['sme', 'midsize', 'large'], { error: '기업 유형은 중소·중견·대기업 중 하나' }),
   specialistRegistered: z.boolean(),
   name: z.string().optional(),
+  inKindPositions: z.array(z.string()).optional(),
 });
 
 const staffingNeed = z.object({ count: z.number().int('인원 수는 정수여야 합니다').min(1, '인원 수는 1 이상이어야 합니다').max(1000, '인원 수는 1000 이하여야 합니다'), minRate: percent });
@@ -294,6 +295,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
       })
       .optional(),
     staffing: staffingSchema.optional(),
+    funds: z.record(z.string(), z.enum(['cash', 'inKind'], { error: '지급구분은 현금(cash)·현물(inKind) 중 하나' })).optional(),
     savedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '저장 시각 형식이 올바르지 않습니다'),
   })
   .refine((x) => orderedDays(x.start, x.end), { message: '가상 과제 시작일이 종료일보다 늦습니다', path: ['end'] });

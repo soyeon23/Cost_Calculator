@@ -197,12 +197,15 @@ describe('연차별로 다르게: 한 번에 여러 과제 × 연차', () => {
     expect(screen.getByTestId('assign-issues').textContent).toContain('101%');
   });
 
-  it('재원·역할(급여 정산 켬): 과제의 모든 연차에 적용, 배정 전에 골라도 적용, 섞여 있으면 고르기 전까지 그대로', async () => {
+  it('재원·역할(급여 정산 켬): 과제의 모든 연차에 적용, 배정 전에 골라도 적용, 섞여 있으면 하나로 맞추기', async () => {
     await act(() => appStore.getState().setSettlement(true));
     const rows = [1, 2, 3].map((y) => assignment({ id: `r${y}`, personId: 'a', projectId: 'x', start: X[y - 1]!.start, end: X[y - 1]!.end, rate: 10, autoYear: y, fundSource: y === 3 ? 'cashNewHire' : 'inKind' }));
     open(base({ assignments: rows }));
     const fund = input('과제X 재원') as unknown as HTMLSelectElement;
     expect(fund.selectedOptions[0]!.textContent).toBe('연차마다 다름');
+    fireEvent.click(button('과제X 지급구분 하나로 맞추기')); // 두 연차의 현물이 더 김 (D78)
+    expect((input('과제X 재원') as unknown as HTMLSelectElement).value).toBe('inKind');
+    expect(screen.queryByRole('button', { name: '과제X 지급구분 하나로 맞추기' })).toBeNull();
     fireEvent.change(input('과제X 역할'), { target: { value: 'PI' } });
     fireEvent.change(input('과제Y 재원'), { target: { value: 'cashMinistry' } });
     type(input('과제Y 3차 2027년 참여율'), '?');
@@ -210,7 +213,7 @@ describe('연차별로 다르게: 한 번에 여러 과제 × 연차', () => {
     expect(current().assignments.map((a) => [a.projectId, a.role, a.fundSource, a.rate])).toEqual([
       ['x', 'PI', 'inKind', 10],
       ['x', 'PI', 'inKind', 10],
-      ['x', 'PI', 'cashNewHire', 10],
+      ['x', 'PI', 'inKind', 10],
       ['y', 'member', 'cashMinistry', null],
     ]);
   });

@@ -29,7 +29,12 @@ describe('재원별 비교', () => {
   it('현물만 초과', () =>
     expect(issues(agreed(6_000_000, 3_000_000))).toEqual(['warning|CAP_OVER|1|1차년도 현물 인건비 4,000,000원 > 협약 인건비(현물) 3,000,000원']));
   it('둘 다 초과하면 재원마다 1건', () => expect(issues(agreed(0, 0))).toHaveLength(2));
-  it('경고는 완성 여부에 영향 없음', () => expect(computeReport(make(agreed(0, 0)))).toMatchObject({ isComplete: true, warningCount: 2 }));
+  it('경고는 완성 여부에 영향 없음', () => {
+    const r = computeReport(make(agreed(0, 0)));
+    expect(r.isComplete).toBe(true);
+    // 이 데이터는 한 사람이 같은 과제에 현금·현물을 섞어 쓰므로 섞임 경고도 1건 (D78)
+    expect(r.issues.filter((i) => i.level === 'warning').map((i) => i.code).sort()).toEqual(['CAP_OVER', 'CAP_OVER', 'FUND_MIXED_IN_PROJECT']);
+  });
 });
 
 describe('한쪽만 입력', () => {

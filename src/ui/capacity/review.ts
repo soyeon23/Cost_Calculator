@@ -6,8 +6,11 @@ import { fmtBp } from './model';
 export const REVIEW_NOTICE = '투입 가능 참여율은 남은 참여율을 모두 쓴다고 가정한 상한 · 참여율은 실제 업무 비중으로 정하세요(고시 제65조②)';
 export const fundNote = (c: Pick<CompanySettings, 'specialistRegistered'>) =>
   c.specialistRegistered
-    ? '전문연구사업자로 신고한 회사라 사업기간에 재직하는 전원 현금 가능(고시 제65조④제2호)'
+    ? '전문연구사업자로 신고한 회사라 사업기간에 재직하는 전원 현금 가능(고시 제65조④제2호) · 지급구분 제안은 관행 기준이라 바꿀 수 있음(설정 › 현물 우선 직급)'
     : '재원은 기본 현물 · 공고일을 넣으면 6개월 전 이후 입사자만 현금 가능(고시 제65조④)';
+/** 지급구분 제안과 이유: '제안 현물 · 직급 '이사': 현물 우선 직급'. 현금 가능이 아니면 고정 이유 */
+export const fundWhy = (p: Pick<ReviewPerson, 'canCash' | 'suggested'>) => (p.canCash && p.suggested ? `제안 ${KIND_LABEL[p.suggested.kind]} · ${p.suggested.why}` : '현금 근거 없음 · 현물 고정');
+export const KIND_LABEL = { inKind: '현물', cash: '현금' } as const;
 /** 전문연구사업자로 현금 가능 판정을 했을 때, 현금 가능 합계와 함께 */
 export const SPECIALIST_CAUTION = '사업 공고에 따라 전문연구사업자 현금 계상 제한이나 기관부담금 현금·현물 비율 조건이 있을 수 있음 — 공고 확인';
 
@@ -73,7 +76,8 @@ export const headcount = (bp: number) => {
 
 export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}부터 ${fmtBp(x.bp)}`).join(', ');
 export const limitText = (p: ReviewPerson) => `동시수행 ${p.concurrent}/${p.maxConcurrent} · 책임 ${p.pi}/${p.maxPI}`;
-export const fundText = (p: Pick<ReviewPerson, 'fund' | 'specialist'>) => (p.specialist ? '현금 가능(전문연구사업자)' : p.fund === 'cash' ? '현금 가능' : '현물');
+/** 현금 가능 판정 (지급구분으로 고른 값이 아님) */
+export const canCashText = (p: Pick<ReviewPerson, 'canCash' | 'specialist'>) => (p.specialist ? '현금 가능(전문연구사업자)' : p.canCash ? '현금 가능(신규채용)' : '현물만');
 
 const piOver = (p: ReviewPerson) => `책임 과제 ${p.limit!.pi! + 1}개가 됨`;
 

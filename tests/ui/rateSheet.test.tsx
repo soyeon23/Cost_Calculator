@@ -294,6 +294,21 @@ describe('칸 메뉴와 표시', () => {
     expect(document.body.innerHTML).not.toMatch(/재원 확인 필요|현금-/);
   });
 
+  it("연차마다 지급구분이 다른 기존 배정: '지급구분 섞임' 표시, 메뉴의 하나로 맞추기(가장 긴 기간), 되돌리기 (D78)", () => {
+    const rows = [asg('x', 30, { id: 'p', start: '2025-04', end: '2025-12', autoSpan: undefined }), asg('x', 30, { id: 'q', start: '2026-01', end: '2027-12', autoSpan: undefined, fundSource: 'cashMinistry' })];
+    open(base({ assignments: rows }));
+    const el = () => rate('가상A', '과제X');
+    expect(cellOf(el()).textContent).toBe('현금현물');
+    expect(screen.getByText('지급구분 섞임')).toBeTruthy();
+    const m = menu(el());
+    expect(m.getByText('이 과제 전체 지급구분')).toBeTruthy();
+    fireEvent.click(m.getByRole('menuitem', { name: '하나로 맞추기 (현금, 가장 긴 기간 기준)' }));
+    expect(current().assignments.map((a) => [a.id, a.fundSource])).toEqual([['p', 'cashMinistry'], ['q', 'cashMinistry']]);
+    expect(screen.queryByText('지급구분 섞임')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+    expect(current().assignments.map((a) => a.fundSource)).toEqual(['inKind', 'cashMinistry']);
+  });
+
   it('급여 정산 켬: 세부 재원과 제안', async () => {
     await act(() => appStore.getState().setSettlement(true));
     open(base({ assignments: [asg('x', 30)] }));

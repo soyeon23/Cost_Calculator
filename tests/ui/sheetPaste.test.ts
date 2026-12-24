@@ -105,6 +105,15 @@ describe('회사 시트 그대로', () => {
     }
   });
 
+  it('한 과제에 현금과 현물이 섞여 들어오면 오류로 알리고 그 칸은 넣지 않음. 과제가 다르면 달라도 됨 (D78)', () => {
+    const d = base({ assignments: [assignment({ personId: 'b', projectId: 'x', ...ALL, rate: 30, autoSpan: true })] });
+    const p = plan(d, '이름\t과제X 지급구분\t과제X 참여율\t과제X 지급구분\t과제Y 지급구분\t과제Y 참여율\n가상A\t현금\t51\t현물\t현물\t26\n가상B\t현금\t40\t현금\t현금\t10');
+    expect(p.problems).toMatchObject([{ line: 2, column: '과제X 지급구분', text: '현금 · 현물', reason: expect.stringContaining('섞여 있어') }]);
+    const next = p.apply(d);
+    expect(rates(next)).toEqual({ 가상A: ['', '26%'], 가상B: ['40%', '10%'], 가상C: ['', ''] });
+    expect(funds(next)).toEqual({ 가상A: ['', '현물'], 가상B: ['현금', '현금'], 가상C: ['', ''] });
+  });
+
   it('지급구분이 하나뿐이면 모든 과제에 적용. 참여율을 비우면 이미 있는 배정의 지급구분만 바꿈. 못 읽으면 알림', () => {
     const d = base({ assignments: [assignment({ personId: 'b', projectId: 'x', ...ALL, rate: 30, autoSpan: true })] });
     const p = plan(d, '이름\t지급구분\t과제X\t과제Y\n가상A\t현금\t51\t26\n가상B\t현금\t\t\n가상C\t기타\t10\t');

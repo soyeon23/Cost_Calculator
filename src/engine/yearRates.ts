@@ -108,14 +108,7 @@ function editYear(d: Data, ref: YearRef, fn: (row: Assignment) => Assignment | n
 /** 이 해 참여 빼기: 그 연차의 배정만 지움 (빈칸 = 미참여, D61). 다른 연차는 그대로 */
 export const removeYear = (d: Data, ref: YearRef): Assignment[] => editYear(d, ref, () => null);
 
-/** 그 연차만 재원·역할 바꾸기 (표의 칸 메뉴). 이미 같으면 나누지 않음 */
-export function setYearAttrs(d: Data, req: YearRef & { attrs: Attrs }): Assignment[] {
-  const cell = yearCells(d, req.personId, req.projectId).find((c) => c.year === req.year);
-  if (!cell || cell.assignments.every((a) => sameAttrs(a, req.attrs))) return d.assignments;
-  return editYear(d, req, (row) => ({ ...row, ...req.attrs }));
-}
-
-/** 그 사람·과제의 모든 배정의 재원·역할 바꾸기 (배정 창의 과제 행) */
+/** 그 사람·과제의 모든 배정의 재원·역할 바꾸기. 재원은 연차마다 다르게 둘 수 없음 (D78) */
 export function setPairAttrs(d: Pick<Dataset, 'assignments'>, personId: string, projectId: string, attrs: Attrs): Assignment[] {
   if (d.assignments.every((a) => !ofPair(a, personId, projectId) || sameAttrs(a, attrs))) return d.assignments;
   return d.assignments.map((a) => (ofPair(a, personId, projectId) ? { ...a, ...attrs } : a));

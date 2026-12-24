@@ -46,8 +46,10 @@ export function ExcelImport() {
       `현재 데이터를 덮어씁니다.\n\n- 현재: ${hasUserData(cur) ? counts(cur) : '데이터 없음'}\n- 불러올 파일: ${counts(state.dataset)}${snapLine}\n- 되돌릴 수 없습니다. 필요하면 먼저 JSON 백업을 내려받으세요.\n\n계속할까요?`,
     );
     if (!ok) return;
-    // 파일의 '회사' 시트에 행이 있으면 그 값, 없으면(이전 양식·빈 시트) 지금 회사 설정을 유지
-    appStore.getState().replaceDataset(state.companyProvided ? state.dataset : { ...state.dataset, company: cur.company });
+    // 파일의 '회사' 시트에 행이 있으면 그 값, 없으면(이전 양식·빈 시트) 지금 회사 설정을 유지. 현물 우선 직급은 양식에 없어 늘 유지 (D77)
+    const { inKindPositions } = cur.company;
+    const company = state.companyProvided ? { ...state.dataset.company, ...(inKindPositions ? { inKindPositions } : {}) } : cur.company;
+    appStore.getState().replaceDataset({ ...state.dataset, company });
     setState({ kind: 'done', text: `불러옴: ${state.name} (${counts(state.dataset)})` });
   };
 

@@ -110,6 +110,46 @@ describe('검토 결과', () => {
     expect(text('review-specialist')).toContain('기관부담금 현금·현물 비율 조건이 있을 수 있음 — 공고 확인');
   });
 
+  it('지급구분 선택: 제안 이유, 합계는 고른 값 기준, 검토안에 저장, 과제 만들기에 반영. 현금 가능이 아니면 고를 수 없음 (D77)', () => {
+    render(<App />);
+    fill();
+    fillNeed();
+    expect(screen.queryByLabelText('가상B 지급구분')).toBeNull();
+    expect(text('review-B')).toContain('현금 근거 없음 · 현물 고정');
+    act(() => appStore.getState().setCompany({ size: 'sme', specialistRegistered: true }));
+    const pick = () => screen.getByLabelText('가상B 지급구분') as HTMLSelectElement;
+    expect(pick().value).toBe('cash');
+    expect(text('review-B')).toContain("제안 현금 · 직급 '연구원': 현물 우선 직급 아님");
+    fireEvent.change(pick(), { target: { value: 'inKind' } });
+    expect([text('review-inKind'), text('review-cash')]).toEqual(['28,800,000원', '0원']);
+    click('검토안 저장');
+    expect(current().capacityScenarios![0]!.funds).toEqual({ B: 'inKind' });
+    click('+ 새 검토안');
+    click('2027 신규 과제(검토) 열기');
+    expect(pick().value).toBe('inKind');
+    click('이 구성으로 과제 만들기');
+    const dlg = within(screen.getByRole('dialog', { name: '과제 만들기' }));
+    expect((dlg.getByLabelText('가상B 지급구분') as HTMLSelectElement).value).toBe('inKind');
+    fireEvent.change(dlg.getByLabelText('가상C 지급구분'), { target: { value: 'inKind' } });
+    const before = current().assignments.length;
+    fireEvent.click(dlg.getByRole('button', { name: '과제 만들기' }));
+    expect(current().assignments.slice(before).map((a) => [a.personId, a.fundSource])).toEqual([['E', 'cashSpecialist'], ['C', 'inKind'], ['H', 'cashSpecialist'], ['B', 'inKind']]);
+  });
+
+  it("설정 '현물 우선 직급': 바꾸면 제안이 바뀌고, 기본값으로 되돌림 (D77)", () => {
+    navStore.setState({ tab: 'settings' });
+    render(<App />);
+    const field = () => screen.getByLabelText('현물 우선 직급') as HTMLInputElement;
+    expect(field().value).toBe('대표, 사장, 부사장, 전무, 상무, 이사, 연구소장');
+    fireEvent.change(field(), { target: { value: '이사, 연구원,, 이사' } });
+    fireEvent.blur(field());
+    expect(current().company.inKindPositions).toEqual(['이사', '연구원']);
+    expect(field().value).toBe('이사, 연구원');
+    click('기본값으로');
+    expect(current().company.inKindPositions).toBeUndefined();
+    expect(field().value).toContain('연구소장');
+  });
+
   it('급여 정산을 켰을 때만 월별 금액·필요 인상률로 바꿔 볼 수 있음', () => {
     render(<ReviewPage />);
     expect(screen.queryByRole('tab')).toBeNull();

@@ -15,7 +15,7 @@
  *   1보다 큰 숫자가 하나라도 있으면 모두 그대로 읽고 1 이하 값은 '확인 필요'. '51%'처럼 %가 붙은 값은 늘 그대로.
  */
 import type { Dataset, FundSource, Person, Project } from '../../domain/types';
-import { pairRate, setPairRate, type PairRate } from '../../engine/pairRate';
+import { mainFundSource, pairRate, setPairRate, type PairRate } from '../../engine/pairRate';
 import { samePeriod } from '../../engine/periods';
 import { cashSourceFor } from '../../engine/suggest';
 import { autoSpan, refitAuto, setPairAttrs } from '../../engine/yearRates';
@@ -333,13 +333,21 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
 
     // 지급구분: 과제 → 현금/현물
     const funds = new Map<string, 'cash' | 'inKind'>();
+    const clash = new Set<string>(); // 한 과제에 현금과 현물이 함께 들어옴 (D78)
     line.forEach((text, j) => {
       const c = map[j];
       if (c?.kind !== 'fund' || isEmpty(text)) return;
       const v = readFund(text);
       if (!v) return void fail(c.label, text, "'현금' 또는 '현물'로 쓰세요");
-      for (const id of c.projectIds) funds.set(id, v);
+      for (const id of c.projectIds) {
+        if (funds.has(id) && funds.get(id) !== v) clash.add(id);
+        else funds.set(id, v);
+      }
     });
+    for (const id of clash) {
+      funds.delete(id);
+      fail(`${projectName(d.projects.find((p) => p.id === id)!)} 지급구분`, '현금 · 현물', '같은 사람·같은 과제에 현금과 현물이 섞여 있어 이 칸은 넣지 않음 · 하나로 맞춰 쓰세요');
+    }
 
     const pastedFields: { col: Column; text: string }[] = [];
     const touched = new Set<string>();
@@ -357,6 +365,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       if (text === '' || (c.kind === 'rate' && isEmpty(text))) return void kept++;
       if (c.kind !== 'rate') return void pastedFields.push({ col: c.kind, text });
       const { projectId } = c;
+      if (clash.has(projectId)) return; // 위에서 알림
       touched.add(projectId);
       const v = readPastedRate(text, ratio);
       if (v === undefined) return void fail(c.label, text, RATE_HINT);
@@ -381,8 +390,8 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       const fundText = wanted && (wanted === 'cash' ? '현금' : '현물');
       const fundChanges = fundText !== undefined && fundText !== (nowFund || '현물');
       if (now?.kind === 'single' && now.rate === v && !fundChanges && !partial) return;
-      // 재원이 섞인 배정을 하나로 합치면 첫 배정의 재원이 남음
-      const merged = partial && !fundText && nowFund.includes('·') ? fundKindText(now!.assignments.slice(0, 1)) : undefined;
+      // 재원이 섞인 배정을 하나로 합치면 가장 긴 기간의 재원이 남음 (setPairRate)
+      const merged = partial && !fundText && nowFund.includes('·') ? fundKindText([{ fundSource: mainFundSource(now!.assignments) }]) : undefined;
       const n = readNumber(text);
       const checks = [
         ...(mixed && n && !n.percent && n.value <= 1 ? [`${rateLabel(v)}가 맞는지 확인`] : []),
