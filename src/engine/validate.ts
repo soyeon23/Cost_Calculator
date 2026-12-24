@@ -26,7 +26,7 @@ import {
   type CostLine,
 } from './cost';
 import { ESTIMATED_FIELD_LABEL } from './estimate';
-import { mixedFundPairs } from './fundKind';
+import { mixedFundPairs, specialistCandidates } from './fundKind';
 import { addMonthsToDate, COMPANY_SIZE_LABEL, FUND_SOURCE_LABEL, hiredInWindow, newHireWindow } from './suggest';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
 import { validateAgreements } from './agreement';
@@ -448,6 +448,7 @@ function validateEstimatedInputs(data: Dataset): Issue[] {
  * - ANNOUNCE_DATE_MISSING(info): 중소·중견기업이고 배정이 있는 과제에 공고일·신규채용 인정 시작이 없음 (과제 1건)
  * - NEW_HIRE_OUT_OF_WINDOW(warning): 현금-신규채용 배정인데 대기업이거나 입사일이 인정 기간 밖 (배정 1건, 판정 불가면 보고 안 함)
  * - SPECIALIST_NOT_REGISTERED(warning): 현금-전문연구사업자 배정인데 회사 설정의 신고가 꺼져 있음 (배정 1건)
+ * - SPECIALIST_AVAILABLE(info): 신고가 켜져 있는데 현금-중앙행정기관 인정 배정 (사람 × 과제 1건, D79). 자동으로 바꾸지 않음
  * - FUND_MIXED_IN_PROJECT(warning): 같은 사람·같은 과제의 배정에 재원이 둘 이상 (사람 × 과제 1건, D78). 과제가 다르면 보지 않음
  */
 function validateFundSources(data: Dataset, persons: Map<string, Person>, projects: Map<string, Project>): Issue[] {
@@ -499,6 +500,21 @@ function validateFundSources(data: Dataset, persons: Map<string, Person>, projec
         ...base,
       });
     }
+  }
+  const told = new Set<string>();
+  for (const a of specialistCandidates(data)) {
+    const person = persons.get(a.personId);
+    const project = projects.get(a.projectId);
+    const key = JSON.stringify([a.personId, a.projectId]);
+    if (!person || !project || told.has(key)) continue;
+    told.add(key);
+    issues.push({
+      level: 'info',
+      code: 'SPECIALIST_AVAILABLE',
+      message: `${person.name}: [${project.name}] 전문연구사업자 신고 상태 — ${FUND_SOURCE_LABEL.cashSpecialist}로 바꿀 수 있음 (지금 ${FUND_SOURCE_LABEL.cashMinistry})`,
+      personId: person.id,
+      projectId: project.id,
+    });
   }
   for (const rows of mixedFundPairs(data.assignments)) {
     const person = persons.get(rows[0]!.personId);

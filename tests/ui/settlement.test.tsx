@@ -81,6 +81,25 @@ describe('급여 정산 기능 끔 (기본)', () => {
     expect(screen.queryByRole('button', { name: '하나로 맞추기' })).toBeNull();
   });
 
+  it('신고한 회사의 현금-중앙행정기관 인정: 급여 정산을 켰을 때만 참고와 [일괄 변경], 확인해야 바뀜 (D79)', async () => {
+    const d = data();
+    act(() => appStore.getState().replaceDataset({ ...d, company: { size: 'sme', specialistRegistered: true }, assignments: d.assignments.map((a) => (a.id === 'ay' ? a : { ...a, fundSource: 'cashMinistry' as const })) }));
+    navStore.setState({ tab: 'detail', detailView: 'issues' });
+    render(<App />);
+    expect(screen.queryByTestId('specialist-available')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('SPECIALIST_AVAILABLE');
+    await settlement(true);
+    const funds = () => appStore.getState().dataset.assignments.map((a) => a.fundSource);
+    expect(screen.getByTestId('specialist-available').textContent).toContain('전문연구사업자 신고 상태 — 현금-전문연구사업자로 바꿀 수 있음 · 2건');
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: '일괄 변경' }));
+    expect(vi.mocked(window.confirm).mock.lastCall![0]).toContain('가상A · 과제X');
+    expect(funds()).toEqual(['cashMinistry', 'inKind', 'cashMinistry']);
+    fireEvent.click(screen.getByRole('button', { name: '일괄 변경' }));
+    expect(funds()).toEqual(['cashSpecialist', 'inKind', 'cashSpecialist']);
+    expect(screen.queryByTestId('specialist-available')).toBeNull();
+  });
+
   it('검증 항목을 누르면 참여율 현황으로, 배정이 원인이면 배정 창이 열림', () => {
     navStore.setState({ tab: 'detail', detailView: 'issues' });
     render(<App />);

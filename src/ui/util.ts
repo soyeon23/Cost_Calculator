@@ -41,6 +41,7 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   ANNOUNCE_DATE_MISSING: '공고일 미입력',
   NEW_HIRE_OUT_OF_WINDOW: '신규채용 인정 기간 밖',
   SPECIALIST_NOT_REGISTERED: '전문연구사업자 미신고',
+  SPECIALIST_AVAILABLE: '전문연구사업자 재원 가능',
   FUND_MIXED_IN_PROJECT: '같은 과제에 현금·현물 섞임',
   UNASSIGNED_RECENT_HIRE: '입사 후 미배정',
   LEAVE_PAY_MISSING: '출산전후휴가 월 지급액 미입력',

@@ -3,13 +3,13 @@
  */
 import { useEffect, useState } from 'react';
 import type { Issue, IssueCode, IssueLevel } from '../../domain/types';
-import { unifyFund } from '../../engine/fundKind';
+import { specialistCandidates, toSpecialist, unifyFund } from '../../engine/fundKind';
 import { mainFundSource } from '../../engine/pairRate';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import { appStore, useApp, useSettlement } from '../../store';
 import { issueTarget, useNav } from '../nav';
 import { visibleIssues } from '../settlement';
-import { cx, getReport, inputCls, ISSUE_LABEL, LEVEL_BADGE } from '../util';
+import { btn, cx, getReport, inputCls, ISSUE_LABEL, LEVEL_BADGE } from '../util';
 
 const LEVEL_LABEL: Record<IssueLevel, string> = { error: '오류', warning: '경고', info: '참고' };
 const LEVEL_STYLE = LEVEL_BADGE;
@@ -52,6 +52,20 @@ export function IssuesPage() {
     const to = FUND_SOURCE_LABEL[mainFundSource(dataset.assignments.filter((a) => a.personId === person && a.projectId === project))];
     if (!window.confirm(`${personName.get(person)} · ${projectName.get(project)}의 지급구분을 하나로 맞출까요?\n\n- 맞출 값: ${to} (가장 긴 기간 기준)\n- 참여율과 기간은 그대로`)) return;
     appStore.getState().update((d) => ({ ...d, assignments: unifyFund(d, person, project) }));
+  };
+
+  /** 신고한 회사의 '현금-중앙행정기관 인정' 배정을 한꺼번에 (D79) */
+  const specialist = r.issues.filter((i) => i.code === 'SPECIALIST_AVAILABLE');
+  const changeAll = () => {
+    const names = specialist.map((i) => `${personName.get(i.personId!)} · ${projectName.get(i.projectId!)}`);
+    const list = names.slice(0, 8).map((x) => `  ${x}`).join('\n') + (names.length > 8 ? `\n  외 ${names.length - 8}건` : '');
+    if (
+      !window.confirm(
+        `${names.length}건(배정 ${specialistCandidates(dataset).length}줄)을 '${FUND_SOURCE_LABEL.cashSpecialist}'로 바꿀까요?\n\n${list}\n\n- 거르기와 관계없이 모두 바꿈\n- 중앙행정기관의 인정을 실제로 받은 배정이 있으면 취소하고 하나씩 고치세요\n- 참여율·기간·금액은 그대로`,
+      )
+    )
+      return;
+    appStore.getState().update((d) => ({ ...d, assignments: toSpecialist(d) }));
   };
 
   const sorted = [...r.issues].sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level));
@@ -129,6 +143,15 @@ export function IssuesPage() {
           {filtered.length}건 / 전체 {r.issues.length}건
         </span>
       </div>
+
+      {specialist.length > 0 && (
+        <p className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700" data-testid="specialist-available">
+          전문연구사업자 신고 상태 — {FUND_SOURCE_LABEL.cashSpecialist}로 바꿀 수 있음 · {specialist.length}건
+          <button type="button" className={cx(btn.base, btn.secondary)} onClick={changeAll}>
+            일괄 변경
+          </button>
+        </p>
+      )}
 
       {filtered.length === 0 ? (
         <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">

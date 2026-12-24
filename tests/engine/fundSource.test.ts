@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompanySettings } from '../../src/domain/types';
 import { datasetSchema } from '../../src/domain/schema';
+import { toSpecialist } from '../../src/engine/fundKind';
 import { computeReport } from '../../src/engine/report';
 import {
   addMonthsToDate,
@@ -111,6 +112,24 @@ describe('재원 검증 코드', () => {
   it('SPECIALIST_NOT_REGISTERED(warning): 현금-전문연구사업자인데 신고 꺼짐', () => {
     expect(of(base({ fundSource: 'cashSpecialist' }), 'SPECIALIST_NOT_REGISTERED')).toMatchObject([{ level: 'warning', assignmentId: 'a' }]);
     expect(of(base({ fundSource: 'cashSpecialist', company: { size: 'sme', specialistRegistered: true } }), 'SPECIALIST_NOT_REGISTERED')).toEqual([]);
+  });
+
+  it('SPECIALIST_AVAILABLE(info): 신고 켬 + 현금-중앙행정기관 인정. 자동으로 바꾸지 않고, 일괄 변경은 그 재원만 (D79)', () => {
+    const company = { size: 'sme', specialistRegistered: true } as const;
+    const d = base({ fundSource: 'cashMinistry', company });
+    expect(of(d, 'SPECIALIST_AVAILABLE')).toMatchObject([{ level: 'info', personId: d.persons[0]!.id, projectId: d.projects[0]!.id }]);
+    expect(of(d, 'SPECIALIST_AVAILABLE')[0]!.message).toContain('전문연구사업자 신고 상태 — 현금-전문연구사업자로 바꿀 수 있음');
+    expect(of(base({ fundSource: 'cashMinistry' }), 'SPECIALIST_AVAILABLE')).toEqual([]);
+    for (const fundSource of ['inKind', 'cashNewHire', 'cashSpecialist'] as const) {
+      const other = base({ fundSource, company });
+      expect(of(other, 'SPECIALIST_AVAILABLE')).toEqual([]);
+      expect(toSpecialist(other)).toBe(other.assignments);
+    }
+    // 같은 사람·과제의 배정이 여러 줄이어도 1건, 일괄 변경은 모두
+    const [a] = d.assignments;
+    const two = { ...d, assignments: [a!, { ...a!, id: 'a2' }] };
+    expect(of(two, 'SPECIALIST_AVAILABLE')).toHaveLength(1);
+    expect(toSpecialist(two)).toEqual(two.assignments.map((x) => ({ ...x, fundSource: 'cashSpecialist' })));
   });
 
   it('재원 경고·참고는 isComplete에 영향 없음, 금액도 그대로 (현금 재원 3가지 = 같은 현금)', () => {

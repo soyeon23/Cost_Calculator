@@ -191,6 +191,7 @@ interface ExternalParticipation {
 - version 5 → 6 (D41): 선택 항목(사업명·단계·협약 기준·회사명) 추가만이라 버전 번호만 올린다. 이전 앱이 새 백업의 협약 기준을 조용히 버리지 않고 '지원하지 않는 버전'으로 거절하게 하려는 것.
 - version 6 → 7 (D44): 선택 항목(추가 과제 여력의 가상 과제 `capacityScenarios`) 추가만이라 버전 번호만 올린다. 이유는 5 → 6과 같음.
 - version 7 → 8 (D40·D46): 선택 항목(재원별 협약 인건비 `laborCostAgreedByYear`, 확인 필요 연차 `laborCostReviewYears`) 추가만이라 버전 번호만 올린다. 기존 연차 기간과 한도 값은 바꾸지 않는다(한도는 합계로만 유지).
+- '현금'만 고른 배정의 재원(`cashSourceFor`, D79, 칸 메뉴·배정 창·붙여넣기·엑셀): 신규채용 요건에 맞으면 현금-신규채용, 아니면 신고한 회사는 현금-전문연구사업자 · 신고 안 한 회사는 현금-중앙행정기관 인정(엑셀은 신고한 회사만 '현금'을 읽음). 이미 저장된 현금 재원은 유지.
 - 재원 제안(`engine/suggest.ts`, 제안만): 중소·중견 + 입사일이 공고일 6개월 전(또는 직접 넣은 인정 시작일) 이후 → 현금-신규채용(인정 끝은 두지 않음, D49)(근거 표시). 대기업·공고일 미입력 → 현물. 전문연구사업자는 신고했을 때만 선택 가능.
 - 4대보험·퇴직급여충당금은 추정하지 않는다 (D51, `engine/estimate.ts`). 새 이력은 0(빈칸)이고 인력 상세의 '추가 설정'에 접어 둔다.
   - 이전 버전이 넣은 추정값(`estimated`)은 값 그대로 계산에 쓰고, 기본급·수당·상여가 바뀌어도 다시 추정하지 않는다. 펼친 행·인력 상세에 안내. 직접 고치거나 '확인'을 누르면 추정 표시가 빠진다.
@@ -247,6 +248,7 @@ interface ExternalParticipation {
 | ANNOUNCE_DATE_MISSING | 배정이 있는 과제에 공고일·신규채용 인정 시작이 없음 (대기업 제외) | info |
 | NEW_HIRE_OUT_OF_WINDOW | 현금-신규채용 배정인데 입사일이 인정 기간 밖이거나 대기업 (공고일 없으면 판정 안 함) | warning |
 | SPECIALIST_NOT_REGISTERED | 현금-전문연구사업자 배정인데 회사 설정에서 신고 안 함 | warning |
+| SPECIALIST_AVAILABLE | 전문연구사업자로 신고했는데 현금-중앙행정기관 인정 배정이 있음. 자동으로 바꾸지 않고 검증 목록의 [일괄 변경]으로 (급여 정산을 끄면 숨김, D79) | info |
 | FUND_MIXED_IN_PROJECT | 같은 사람·같은 과제의 배정에 재원이 둘 이상(과제가 다르면 보지 않음). [하나로 맞추기] = 일수 합이 가장 긴 재원 (D78) | warning |
 | UNASSIGNED_RECENT_HIRE | 기준일(`asOf`, 화면은 오늘) 3개월 이내 입사, 재직 중, 배정 0건 | info |
 | SALARY_STALE | 계상된 달에 적용된 적용 시작월이 그 달보다 `rules.salaryStaleMonths`개월 이상 앞섬 (사람별·급여 이력별 1건, `month`~`monthEnd` 기간, `salaryFrom` 포함) | info |
@@ -269,7 +271,7 @@ interface ExternalParticipation {
   | ESTIMATED_INPUT | 사람 1건 |
   | ANNOUNCE_DATE_MISSING | 과제 1건 |
   | NEW_HIRE_OUT_OF_WINDOW · SPECIALIST_NOT_REGISTERED | 배정 1건 |
-  | FUND_MIXED_IN_PROJECT | 사람 × 과제 1건 |
+  | FUND_MIXED_IN_PROJECT · SPECIALIST_AVAILABLE | 사람 × 과제 1건 |
   | UNASSIGNED_RECENT_HIRE | 사람 1건 |
   - 계상 제외 달(`excluded`)은 이와 별도로 **배정 × 월** 단위이고, 한 달에 사유는 1개(우선순위 6번)다. 그래서 오류 건수와 제외 개월 수는 다르다 (예: 배정 1건이 퇴사 후 6개월 → AFTER_RESIGN 1건, 제외 6개월).
   - 과제 수(CONCURRENT_OVER·PI_OVER)는 그 달에 배정이 있으면 퇴사 후·휴직 달도 센다(계상 제외와 별개).
@@ -416,6 +418,7 @@ interface ExternalParticipation {
 - 총 사업기간 참여율·참여율 현황(D65·D66): fix-batch-4 부록의 8명 합계·잔여, 가상B 48,000,000 × 60% = 28,800,000, 가상G 동시수행 5/5 · 가상H 책임 3/3, 과제 기간이 바뀌면 다시 맞춤, 비우기 두 경우, 키보드, 되돌리기 (`tests/engine/pairRate.test.ts`, `tests/engine/rateStatus.test.ts`, `tests/ui/rateSheet.test.tsx`)
 - 신규 과제 검토(D68): 부록 검토 1(투입 가능 합 360%, 충족, 가상E 책임 · 가상C·H·B)과 검토 2, 늘어나는 시점, 제외 사유, 확인 전에는 저장 안 함. 전문연구사업자 신고 켬 + 입사일 없음 → 현금 가능, 끔 + 공고일 없음 → 현물(D76) (`tests/engine/projectReview.test.ts`, `tests/ui/reviewPage.test.tsx`)
 - 지급구분(D77·D78): 직급·기존 과제에 따른 제안, 고른 값 기준 합계, 현물 고정, 과제 만들기에 반영. 1차 현물·2차 현금 → 경고, 과제X 현물·과제Y 현금 → 경고 없음, 하나로 맞추기, 붙여넣기·엑셀에서 섞이면 오류 (`tests/engine/fundKind.test.ts`, `tests/ui/sheetPaste.test.ts`, `tests/io/excelImport.test.ts`)
+- '현금' 저장 재원(D79): 신고 켬 + 기존 인력 '현금' 붙여넣기 → 현금-전문연구사업자, 신고 끔 → 기존 동작, 참고와 일괄 변경 (`tests/ui/sheetPaste.test.ts`, `tests/engine/fundSource.test.ts`, `tests/ui/settlement.test.tsx`)
 - 엑셀 기본 시트(D69): 화면과 같은 값, 연봉·사람별 금액 빼기 (`tests/io/rateExcel.test.ts`)
 - 급여 정산 스위치(D70): 탭·보기·과제 패널·검증 항목 숨김, 꺼진 상태에서 저장해도 숨은 값 유지, 이동은 참여율 현황으로 (`tests/ui/settlement.test.tsx`)
 - 붙여넣기(D62): 3명 × 2과제, 이름 매칭, 새 사람, 잘못된 값, [0.51, 0.26] 비율/그대로, [51, 0.5] 확인 필요, '51%'. 일부 기간만 10%인 칸은 그대로 + 목록, 선택을 켜면 전체 기간 10%(D72). 과제 없음 → 경고와 칸 수, [과제 만들기] 후 반영(D73) (`tests/ui/sheetPaste.test.ts`, `tests/ui/rateSheet.test.tsx`)

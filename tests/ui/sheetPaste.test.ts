@@ -105,6 +105,19 @@ describe('회사 시트 그대로', () => {
     }
   });
 
+  it("'현금' 저장 재원: 신고 켬 → 기존 인력은 현금-전문연구사업자, 신규채용 요건에 맞으면 현금-신규채용. 신고 끔 → 기존 동작. 이미 저장된 현금 재원은 유지 (D79)", () => {
+    const text = '이름\t과제X 지급구분\t과제X 참여율\n가상A\t현금\t51\n가상B\t현금\t40\n가상C\t현금\t30';
+    const of = (specialistRegistered: boolean) => {
+      const d = base({ company: { size: 'sme', specialistRegistered }, assignments: [assignment({ personId: 'c', projectId: 'x', ...ALL, rate: 10, autoSpan: true, fundSource: 'cashMinistry' })] });
+      d.projects[0] = { ...d.projects[0]!, announceDate: '2026-01-10' };
+      d.persons[1] = { ...d.persons[1]!, hireDate: '2025-12-01' };
+      const next = plan(d, text).apply(d);
+      return ['a', 'b', 'c'].map((id) => pairOf(next, id, 'x').assignments[0]!.fundSource);
+    };
+    expect(of(true)).toEqual(['cashSpecialist', 'cashNewHire', 'cashMinistry']);
+    expect(of(false)).toEqual(['cashMinistry', 'cashNewHire', 'cashMinistry']);
+  });
+
   it('한 과제에 현금과 현물이 섞여 들어오면 오류로 알리고 그 칸은 넣지 않음. 과제가 다르면 달라도 됨 (D78)', () => {
     const d = base({ assignments: [assignment({ personId: 'b', projectId: 'x', ...ALL, rate: 30, autoSpan: true })] });
     const p = plan(d, '이름\t과제X 지급구분\t과제X 참여율\t과제X 지급구분\t과제Y 지급구분\t과제Y 참여율\n가상A\t현금\t51\t현물\t현물\t26\n가상B\t현금\t40\t현금\t현금\t10');

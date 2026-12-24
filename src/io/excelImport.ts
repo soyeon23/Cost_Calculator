@@ -18,6 +18,7 @@ import type {
 import { readDate, readMonth, type ReadDate } from '../domain/dateInput';
 import { endDateOf, startDateOf } from '../domain/yearMonth';
 import { openSalaryRecord } from '../engine/estimate';
+import { cashSourceFor } from '../engine/suggest';
 import { setYearRate } from '../engine/yearRates';
 import { DEFAULT_PRESET } from '../rules';
 import { parseBackupValue } from './backup';
@@ -202,10 +203,15 @@ function parseCell(X: XLSXModule, col: ColumnSpec, c: Cell): Parsed<unknown> {
       const s = text(cell);
       const values = col.values ?? {};
       const found = Object.entries(values).find(([label, code]) => label === s || (code !== '' && code === s));
+      // 배정의 재원 '현금': 사람·과제·회사 설정을 알아야 정할 수 있어 배정을 만들 때 정함 (D79)
+      if (!found && col.key === 'fundSource' && s === '현금') return { ok: true, value: CASH_ONLY };
       return found ? { ok: true, value: found[1] } : { ok: false, reason: `${Object.keys(values).join(' / ')} 중 하나 ('${s}')` };
     }
   }
 }
+
+/** 재원 칸에 '현금'이라고만 적음 */
+const CASH_ONLY = 'cash';
 
 // ───────── 시트 읽기 ─────────
 
@@ -290,18 +296,21 @@ export function readImportFile(X: XLSXModule, data: ArrayBuffer | Uint8Array): W
   return X.read(data instanceof Uint8Array ? data : new Uint8Array(data), { type: 'array', cellNF: true, cellFormula: false, cellHTML: false });
 }
 
-/** 바이트 → 가져오기 결과. 읽을 수 없는 파일도 예외 없이 오류로 돌려준다 */
-export function importExcel(X: XLSXModule, data: ArrayBuffer | Uint8Array): ImportResult {
+/**
+ * 바이트 → 가져오기 결과. 읽을 수 없는 파일도 예외 없이 오류로 돌려준다.
+ * current: 지금 회사 설정. 파일의 '회사' 시트가 비어 있으면 이 설정이 유지되므로, 재원 '현금'을 정할 때도 이 설정을 본다 (D79)
+ */
+export function importExcel(X: XLSXModule, data: ArrayBuffer | Uint8Array, current?: CompanySettings): ImportResult {
   let wb: WorkBook;
   try {
     wb = readImportFile(X, data);
   } catch {
     return { ok: false, errors: [{ sheet: '(파일)', reason: '엑셀 파일(.xlsx)로 읽을 수 없음. 파일이 손상되었거나 다른 형식' }] };
   }
-  return parseImportWorkbook(X, wb);
+  return parseImportWorkbook(X, wb, current);
 }
 
-export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
+export function parseImportWorkbook(X: XLSXModule, wb: WorkBook, current?: CompanySettings): ImportResult {
   const errors: ImportError[] = [];
   if (!IMPORT_TEMPLATE.sheets.some((s) => wb.Sheets[s.name])) {
     return { ok: false, errors: [{ sheet: '(파일)', reason: `가져오기 양식의 시트(${IMPORT_TEMPLATE.sheets.map((s) => s.name).join(', ')})가 없음. 설정의 '양식 내려받기'로 받은 파일에 입력해 주세요` }] };
@@ -488,9 +497,17 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook): ImportResult {
   let assignmentSeq = 0;
   /** 사람 × 과제 → 첫 행과 입력 방식, 재원 */
   const pairs = new Map<string, { row: number; byYear: boolean; fund: unknown }>();
+  /** 저장될 회사 설정 */
+  const kept = companyRows.length > 0 ? company : (current ?? company);
+  const fundLabels = Object.keys(IMPORT_TEMPLATE.sheets.find((s) => s.name === '배정')!.columns.find((c) => c.key === 'fundSource')!.values!);
   for (const { row, values: v, blank } of get('배정')) {
     const person = findPerson('배정', row, v.name);
     const project = projectByCode.get(str(v.code));
+    if (v.fundSource === CASH_ONLY) {
+      // 신고한 회사만 '현금'을 요건에 맞는 재원으로. 신고하지 않았으면 전처럼 세부 재원을 적어야 함
+      if (!kept.specialistRegistered) errors.push({ sheet: '배정', row, col: '재원', reason: `${fundLabels.join(' / ')} 중 하나 ('현금')` });
+      v.fundSource = kept.specialistRegistered && person && project ? cashSourceFor(person, project, kept) : undefined;
+    }
     if (str(v.code) && !project) errors.push({ sheet: '배정', row, col: '과제번호', reason: `과제 시트에 없는 과제번호 ('${str(v.code)}')` });
     if (!person || !project) continue;
     const typedYears = Object.keys(v).flatMap((k) => {

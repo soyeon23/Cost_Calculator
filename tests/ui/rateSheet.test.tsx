@@ -294,6 +294,15 @@ describe('칸 메뉴와 표시', () => {
     expect(document.body.innerHTML).not.toMatch(/재원 확인 필요|현금-/);
   });
 
+  it("전문연구사업자 신고 켬: 칸 메뉴의 '현금'은 현금-전문연구사업자로 저장, 급여 정산을 끈 화면에는 '현금'으로만 (D79)", () => {
+    open(base({ company: { size: 'sme', specialistRegistered: true }, assignments: [asg('x', 30)] }));
+    const el = () => rate('가상A', '과제X');
+    fireEvent.click(menu(el()).getByRole('menuitemradio', { name: '현금' }));
+    expect(current().assignments[0]!.fundSource).toBe('cashSpecialist');
+    expect(cellOf(el()).textContent).toBe('현금');
+    expect(document.body.innerHTML).not.toMatch(/현금-|전문연구사업자/);
+  });
+
   it("연차마다 지급구분이 다른 기존 배정: '지급구분 섞임' 표시, 메뉴의 하나로 맞추기(가장 긴 기간), 되돌리기 (D78)", () => {
     const rows = [asg('x', 30, { id: 'p', start: '2025-04', end: '2025-12', autoSpan: undefined }), asg('x', 30, { id: 'q', start: '2026-01', end: '2027-12', autoSpan: undefined, fundSource: 'cashMinistry' })];
     open(base({ assignments: rows }));

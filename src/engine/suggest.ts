@@ -82,9 +82,13 @@ export function suggestFundSource(person: Person, project: Project, company: Com
   return { source: 'inKind', notes: [] };
 }
 
-/** 지급구분 '현금'만 아는 배정의 재원 (개편 4차): 신규채용 요건에 맞으면 현금-신규채용, 아니면 현금-중앙행정기관 인정 (v4 → v5 변환과 같은 방식) */
+/**
+ * 지급구분 '현금'만 아는 배정의 재원 (D79): 신규채용 요건에 맞으면 현금-신규채용, 아니면 전문연구사업자로 신고한 회사는 현금-전문연구사업자,
+ * 신고하지 않은 회사는 현금-중앙행정기관 인정 (v4 → v5 변환과 같은 방식)
+ */
 export function cashSourceFor(person: Person, project: Project, company: CompanySettings): FundSource {
-  return suggestFundSource(person, project, company).source === 'cashNewHire' ? 'cashNewHire' : 'cashMinistry';
+  if (suggestFundSource(person, project, company).source === 'cashNewHire') return 'cashNewHire';
+  return company.specialistRegistered ? 'cashSpecialist' : 'cashMinistry';
 }
 
 /** 고를 수 있는 재원. 전문연구사업자는 신고했을 때만 (이미 저장된 값은 유지할 수 있게 current 포함) */

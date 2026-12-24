@@ -342,6 +342,18 @@ describe('인력(연봉) · 연차별 참여율 (D57·D61)', () => {
     expect(r.dataset.assignments.map((a) => [a.start, a.end, a.rate, a.autoYear])).toEqual([['2026-01', '2026-06', 30, undefined], ['2026-07', '2026-12', null, undefined]]);
   });
 
+  it("재원 '현금': 신고한 회사(지금 설정 또는 파일의 회사 시트)면 현금-전문연구사업자, 신고 안 했으면 전처럼 오류 (D79)", () => {
+    const rows: Rows = { 인력: [['가상A']], 과제: [[code, '가상 과제', 'R&D', 'Y', 1, '2026-01', '2026-12']], 배정: [['가상A', code, 10, '2026-01', '2026-12', null, '현금']] };
+    const at = (specialistRegistered: boolean, extra: Rows = {}) => importExcel(XLSX, fill({ ...rows, ...extra }), { size: 'sme', specialistRegistered });
+    expect(ok(at(true)).dataset.assignments.map((a) => a.fundSource)).toEqual(['cashSpecialist']);
+    const error = [{ sheet: '배정', row: 3, col: '재원', reason: "현물 / 현금-신규채용 / 현금-전문연구사업자 / 현금-중앙행정기관 인정 중 하나 ('현금')" }];
+    expect(bad(at(false))).toEqual(error);
+    expect(bad(run(rows))).toEqual(error);
+    // 파일의 회사 시트가 있으면 그 설정이 저장되므로 그 값으로 판단
+    expect(ok(at(false, { 회사: [['가상 회사', '중소기업', 'Y']] })).dataset.assignments[0]!.fundSource).toBe('cashSpecialist');
+    expect(bad(at(true, { 회사: [['가상 회사', '중소기업', 'N']] }))).toEqual(error);
+  });
+
   it('오류: 같은 사람·과제의 행마다 재원이 다름 (D78). 과제나 사람이 다르면 괜찮음', () => {
     const row = (name: string, fund: string, start: string, end: string) => [name, code, null, null, null, null, null, null, fund, 10, start, end];
     const r = next([['가상A'], ['가상B']], [row('가상A', '현물', '2026-01', '2026-06'), row('가상B', '현금-중앙행정기관 인정', '2026-01', '2026-06'), row('가상A', '현금-중앙행정기관 인정', '2026-07', '2026-12')]);

@@ -1,5 +1,5 @@
 /** 백업·엑셀 내려받기 (브라우저 안에서 파일을 만들어 바로 저장, 서버 전송 없음) */
-import type { Dataset } from '../domain/types';
+import type { CompanySettings, Dataset } from '../domain/types';
 import { serializeBackup } from '../io/backup';
 import { downloadBlob, JSON_TYPE, XLSX_TYPE } from '../io/download';
 import { writeXlsx } from '../io/excel';
@@ -25,10 +25,10 @@ export async function downloadExcel(d: Dataset, options: ExportOptions): Promise
 export const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
 
 /** 엑셀 가져오기: 파일을 브라우저 메모리에서만 읽는다 (전송 없음) */
-export async function readExcelImport(file: File): Promise<ImportResult> {
+export async function readExcelImport(file: File, current: CompanySettings): Promise<ImportResult> {
   if (file.size > IMPORT_MAX_BYTES) return { ok: false, errors: [{ sheet: '(파일)', reason: `파일이 너무 큼 (최대 ${IMPORT_MAX_BYTES / 1024 / 1024}MB)` }] };
   const [XLSX, buf] = await Promise.all([import('xlsx'), file.arrayBuffer()]);
-  return importExcel(XLSX, buf);
+  return importExcel(XLSX, buf, current);
 }
 
 /** 양식 파일 주소 (같은 출처의 정적 파일) */

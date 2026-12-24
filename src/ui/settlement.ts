@@ -21,6 +21,7 @@ const SETTLEMENT_CODES: ReadonlySet<string> = new Set([
   'ANNOUNCE_DATE_MISSING',
   'NEW_HIRE_OUT_OF_WINDOW',
   'SPECIALIST_NOT_REGISTERED',
+  'SPECIALIST_AVAILABLE',
 ]);
 
 export const visibleIssues = <T extends Pick<Issue, 'code'>>(issues: readonly T[], settlement: boolean): T[] => issues.filter((i) => settlement || !SETTLEMENT_CODES.has(i.code));

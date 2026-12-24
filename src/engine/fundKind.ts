@@ -5,7 +5,7 @@
  */
 import type { Assignment, CompanySettings, Dataset, FundSource, Person, Project } from '../domain/types';
 import { mainFundSource } from './pairRate';
-import { suggestFundSource } from './suggest';
+import { cashSourceFor } from './suggest';
 
 export type FundKind = 'cash' | 'inKind';
 
@@ -38,8 +38,17 @@ export function suggestFundKind(d: Pick<Dataset, 'company' | 'assignments'>, p: 
 /** 신규 과제 검토에서 고른 지급구분 → 저장할 재원. 현금은 신규채용 요건에 맞으면 현금-신규채용, 아니면 현금-전문연구사업자(신고한 회사만). 근거가 없으면 현물 */
 export function reviewFundSource(person: Person, project: Project, company: CompanySettings, kind: FundKind): FundSource {
   if (kind === 'inKind') return 'inKind';
-  if (suggestFundSource(person, project, company).source === 'cashNewHire') return 'cashNewHire';
-  return company.specialistRegistered ? 'cashSpecialist' : 'inKind';
+  const cash = cashSourceFor(person, project, company);
+  return cash === 'cashMinistry' ? 'inKind' : cash;
+}
+
+/** 전문연구사업자로 신고했는데 '현금-중앙행정기관 인정'으로 저장된 배정 (검증 참고 SPECIALIST_AVAILABLE, D79). 신고하지 않았으면 없음 */
+export const specialistCandidates = (d: Pick<Dataset, 'company' | 'assignments'>): Assignment[] => (d.company.specialistRegistered ? d.assignments.filter((a) => a.fundSource === 'cashMinistry') : []);
+
+/** [일괄 변경]: 위 배정을 모두 현금-전문연구사업자로. 바꿀 것이 없으면 목록 그대로 */
+export function toSpecialist(d: Pick<Dataset, 'company' | 'assignments'>): Assignment[] {
+  const ids = new Set(specialistCandidates(d).map((a) => a.id));
+  return ids.size === 0 ? d.assignments : d.assignments.map((a) => (ids.has(a.id) ? { ...a, fundSource: 'cashSpecialist' as const } : a));
 }
 
 /** 재원이 둘 이상인 사람 × 과제의 배정 묶음 (과제·사람이 처음 나온 순서) */

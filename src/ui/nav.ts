@@ -146,6 +146,7 @@ export function issueTarget(i: Issue, personOfAssignment: (id: string) => string
         };
       }
       return cellTarget(i, personOfAssignment);
+    case 'SPECIALIST_AVAILABLE':
     case 'FUND_MIXED_IN_PROJECT':
     case 'OUT_OF_PERIOD':
     case 'BEFORE_HIRE':

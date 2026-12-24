@@ -27,7 +27,7 @@ export function ExcelImport() {
   const read = async (file: File) => {
     setState({ kind: 'reading', name: file.name });
     try {
-      const r = await readExcelImport(file);
+      const r = await readExcelImport(file, appStore.getState().dataset.company);
       setState(r.ok ? { kind: 'preview', name: file.name, dataset: r.dataset, companyProvided: r.companyProvided, preview: r.preview } : { kind: 'errors', name: file.name, errors: r.errors });
     } catch {
       setState({ kind: 'errors', name: file.name, errors: [{ sheet: '(파일)', reason: '파일을 읽지 못함' }] });
@@ -81,6 +81,7 @@ export function ExcelImport() {
       <ul className="list-disc pl-5 text-xs text-slate-500">
         <li>양식: 인력 · 급여 · 과제 · 배정 · 휴직 · 외부참여 시트, 이름과 과제번호로 연결 (머리글에 마우스를 올리면 형식)</li>
         <li>배정의 연차별 참여율: 빈칸 = 미참여 · 미정(또는 ?) = 참여율 모름 · 0 = 불참 (참여율 현황 표와 같음)</li>
+        <li>배정의 재원: 전문연구사업자로 신고했으면 '현금'만 적어도 됨 (신규채용 요건에 맞으면 현금-신규채용, 아니면 현금-전문연구사업자)</li>
         <li>급여 시트는 비워도 됨: 연봉 미입력 인원은 금액 없이 참여율만 점검</li>
       </ul>
 
