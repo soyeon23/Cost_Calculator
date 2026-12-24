@@ -24,12 +24,13 @@ export function canSplitAt<T extends { start: string; end: string }>(a: T, at: s
   return startDateOf(a.start) < cut && cut <= endDateOf(a.end);
 }
 
-export function splitAt<T extends { id: string; start: string; end: string; autoYear?: number }>(a: T, at: string, newId: string): [T, T] | null {
+export function splitAt<T extends { id: string; start: string; end: string; autoYear?: number; autoSpan?: true }>(a: T, at: string, newId: string): [T, T] | null {
   if (!canSplitAt(a, at)) return null;
   const firstEnd = DATE_RE.test(at) ? dayBefore(at) : indexToYm(ymToIndex(at) - 1);
-  // 나눈 기간은 직접 정한 기간이다: 연차 칸의 자동 기간 표시(autoYear)를 뺀다 (D50)
+  // 나눈 기간은 직접 정한 기간이다: 연차 칸의 자동 기간 표시(autoYear·autoSpan)를 뺀다 (D50·D65)
   const base = { ...a };
   delete base.autoYear;
+  delete base.autoSpan;
   return [
     { ...base, end: firstEnd },
     { ...base, id: newId, start: at },

@@ -10,8 +10,8 @@ import { asEnd, asStart, samePeriod } from './periods';
 import { dayAfter, dayBefore } from './split';
 import { suggestFundSource } from './suggest';
 
-type Span = { start: string; end: string };
-type Data = Pick<Dataset, 'persons' | 'projects' | 'assignments' | 'company'>;
+export type Span = { start: string; end: string };
+type Data= Pick<Dataset, 'persons' | 'projects' | 'assignments' | 'company'>;
 
 const readable = (x: Span) => isYmOrDate(x.start) && isYmOrDate(x.end);
 const periodsOf = (p: Project): ProjectPeriod[] => p.periods.filter(readable).sort((a, b) => a.year - b.year);
@@ -22,11 +22,19 @@ const ofPair = (a: Assignment, personId: string, projectId: string) => a.personI
 export function autoPeriod(project: Project, person: Pick<Person, 'hireDate' | 'resignDate'>, year: number): Span | null {
   const period = periodsOf(project).find((x) => x.year === year);
   if (!period) return null;
-  const from = startDateOf(period.start);
-  const to = endDateOf(period.end);
+  return employedPart(startDateOf(period.start), endDateOf(period.end), person);
+}
+
+function employedPart(from: string, to: string, person: Pick<Person, 'hireDate' | 'resignDate'>): Span | null {
   const start = person.hireDate && person.hireDate > from ? person.hireDate : from;
   const end = person.resignDate && person.resignDate < to ? person.resignDate : to;
   return start > end ? null : { start: asStart(start), end: asEnd(end) };
+}
+
+/** 총기간 참여율(autoSpan, D65)의 자동 참여 기간 = 과제 전체 기간 ∩ 재직 기간. 과제 기간이 없거나 겹치지 않으면 null */
+export function autoSpan(project: Project, person: Pick<Person, 'hireDate' | 'resignDate'>): Span | null {
+  const whole = wholeSpan(project);
+  return whole ? employedPart(whole.from, whole.to, person) : null;
 }
 
 export type YearCell = { year: number; period: ProjectPeriod; assignments: Assignment[] } & (
@@ -151,7 +159,7 @@ export function setYearLines(d: Data, req: YearRef & { lines: readonly YearLine[
   const rest = removeYear(d, req);
   const used = new Set(rest.map((a) => a.id));
   const rows = lines.map((l): Assignment => {
-    const { autoYear: _, ...source } = cell.assignments.find((a) => a.id === l.id) ?? like;
+    const { autoYear: _, autoSpan: _s, ...source } = cell.assignments.find((a) => a.id === l.id) ?? like;
     const id = l.id !== undefined && !used.has(l.id) ? l.id : newId();
     used.add(id);
     const single = lines.length === 1 && auto !== null && samePeriod(auto, l);
@@ -217,6 +225,7 @@ function cutYear(a: Assignment, period: ProjectPeriod, auto: Span | null, newId:
   if (!before && !after) return [{ row: a, inYear: true }];
   const base = { ...a };
   delete base.autoYear;
+  delete base.autoSpan;
   const mid: Span = { start: before ? period.start : a.start, end: after ? period.end : a.end };
   const pieces: { row: Assignment; inYear: boolean }[] = [
     ...(before ? [{ row: { ...base, end: asEnd(dayBefore(from)) }, inYear: false }] : []),
@@ -226,7 +235,7 @@ function cutYear(a: Assignment, period: ProjectPeriod, auto: Span | null, newId:
   return pieces.map((p, i) => (i === 0 ? p : { ...p, row: { ...p.row, id: newId() } }));
 }
 
-function newRow(d: Data, project: Project, person: Person, year: number, span: Span, id: string): Assignment {
+export function newRow(d: Data, project: Project, person: Person, year: number, span: Span, id: string): Assignment {
   return {
     id,
     personId: person.id,
@@ -240,24 +249,29 @@ function newRow(d: Data, project: Project, person: Person, year: number, span: S
 }
 
 /**
- * 자동 기간 배정(autoYear)을 지금 과제 연차·재직 기간에 다시 맞춘다. 직접 정한 기간은 그대로.
+ * 자동 기간 배정(autoSpan = 과제 전체 기간, autoYear = 한 연차)을 지금 과제 기간·재직 기간에 다시 맞춘다. 직접 정한 기간은 그대로.
+ * - 총기간 참여율(autoSpan)은 과제 기간이 늘면 함께 늘어난다 (D65)
  * - 없어진 연차의 자동 배정은 지운다 (화면이 먼저 yearRatesLost로 알림)
  * - 재직 기간과 겹치지 않게 된 연차: 미정·불참이면 지우고, 참여율이 있으면 연차 전체로 남겨 입사 전·퇴사 후 오류로 알린다
  * - 새로 생긴 연차는 빈칸(미참여)으로 둔다 (D61)
  */
 export function refitAuto(d: Data): Assignment[] {
-  if (!d.assignments.some((a) => a.autoYear !== undefined)) return d.assignments;
+  if (!d.assignments.some((a) => a.autoYear !== undefined || a.autoSpan)) return d.assignments;
   let changed = false;
   const out: Assignment[] = [];
   for (const a of d.assignments) {
     const project = d.projects.find((p) => p.id === a.projectId);
     const person = d.persons.find((p) => p.id === a.personId);
-    if (a.autoYear === undefined || !project || !person) {
+    if ((a.autoYear === undefined && !a.autoSpan) || !project || !person) {
       out.push(a);
       continue;
     }
-    const period = periodsOf(project).find((x) => x.year === a.autoYear);
-    const span = autoPeriod(project, person, a.autoYear) ?? (period && a.rate ? { start: period.start, end: period.end } : null);
+    let span: Span | null;
+    if (a.autoSpan) span = autoSpan(project, person) ?? (a.rate ? autoSpan(project, {}) : null);
+    else {
+      const period = periodsOf(project).find((x) => x.year === a.autoYear);
+      span = autoPeriod(project, person, a.autoYear!) ?? (period && a.rate ? { start: period.start, end: period.end } : null);
+    }
     if (!span) {
       changed = true;
     } else if (span.start !== a.start || span.end !== a.end) {

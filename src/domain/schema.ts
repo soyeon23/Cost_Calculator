@@ -204,6 +204,7 @@ export const assignmentSchema: z.ZodType<Assignment> = z
     rate: percent.nullable(),
     fundSource: z.enum(FUND_SOURCES, { error: '재원은 현물·현금-신규채용·현금-전문연구사업자·현금-중앙행정기관 인정 중 하나' }),
     autoYear: yearNo.optional(),
+    autoSpan: z.literal(true).optional(),
   })
   .refine((a) => orderedDays(a.start, a.end), { message: '배정 시작이 종료보다 늦습니다', path: ['end'] });
 
