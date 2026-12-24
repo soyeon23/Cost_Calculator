@@ -13,12 +13,14 @@ import { navStore } from '../nav';
 import { RATE_HINT, readRateText, ROLE_LABEL } from '../sheet/model';
 import { btn, cx, inputCls, newId } from '../util';
 import { fmtBp } from './model';
-import { fundWhy, judgeText, KIND_LABEL, sortReview } from './review';
+import { fundWhy, judgeText, KIND_LABEL, sortReview, verdictText } from './review';
 
 interface Row {
   on: boolean;
   role: Role;
   rate: string;
+  /** 연차별 목표로 연차마다 다른 제안이면 연차 칸 (빈칸 = 그 연차 미참여, D81) */
+  years?: Record<number, string>;
   fund: FundKind;
 }
 
@@ -36,7 +38,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
       people.map((p) => {
         const x = initial?.find((y) => y.personId === p.personId);
         const role: Role = x?.role ?? (p.canMember ? 'member' : 'PI');
-        return [p.personId, { on: x !== undefined, role, rate: x ? String(x.rate) : minRate(role), fund: p.canCash ? (x?.fund ?? p.fund) : p.fund }];
+        return [p.personId, { on: x !== undefined, role, rate: x ? String(x.rate) : minRate(role), ...(x?.years ? { years: Object.fromEntries(p.byYear.map((y) => [y.year, String(x.years![y.year] ?? '')])) } : {}), fund: p.canCash ? (x?.fund ?? p.fund) : p.fund }];
       }),
     ),
   );
@@ -50,13 +52,21 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
   for (const p of people) {
     const x = rows[p.personId]!;
     if (!x.on) continue;
-    const rate = readRateText(x.rate);
-    if (typeof rate !== 'number') {
+    const over = (rate: number, max: { usableBp: number; assignBp: number }, label: string) => {
+      const bp = Math.round(rate * 100);
+      if (bp > max.usableBp) warnings.push(`${label}: 투입 가능 ${fmtBp(max.usableBp)}를 넘음`);
+      else if (bp > max.assignBp) warnings.push(`${label}: 이번 배정 최대 ${fmtBp(max.assignBp)}를 넘음`);
+    };
+    const texts = x.years ? p.byYear.map((y) => ({ y, text: x.years![y.year] ?? '' })).filter((t) => t.text.trim() !== '') : [];
+    const read = (x.years ? texts.map((t) => t.text) : [x.rate]).map(readRateText);
+    const rates = read.filter((r) => typeof r === 'number');
+    if (rates.length === 0 || rates.length < read.length) {
       errors.push(`${p.name}: 참여율을 입력하세요 (${RATE_HINT.split(' · ')[0]})`);
       continue;
     }
-    picks.push({ personId: p.personId, role: x.role, rate, fund: x.fund });
-    if (Math.round(rate * 100) > p.usableBp) warnings.push(`${p.name}: 투입 가능 ${fmtBp(p.usableBp)}를 넘음`);
+    picks.push({ personId: p.personId, role: x.role, rate: Math.max(...rates), ...(x.years ? { years: Object.fromEntries(texts.map((t, i) => [t.y.year, rates[i]!])) } : {}), fund: x.fund });
+    if (x.years) texts.forEach((t, i) => over(rates[i]!, t.y, `${p.name} ${t.y.year}차`));
+    else over(rates[0]!, p, p.name);
     if (x.role === 'PI' && p.limit?.pi !== undefined) warnings.push(`${p.name}: 연구책임자로 정하면 책임 과제 ${p.limit.pi + 1}개`);
   }
   const chosen = Object.values(rows).filter((x) => x.on).length;
@@ -91,7 +101,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
           </p>
           {assume && <p className="mt-1 text-[13px] text-slate-600">선정됐다고 가정하고 다른 검토안과 참여율 현황의 '가정 포함 보기'에 더함 · 아래 값으로 고정 · 실제 과제는 만들지 않음</p>}
         </div>
-        {!result.proposal && <p className="text-[13px] text-orange-700">{result.verdict ? '필요 인력을 다 채울 수 없어 제안이 없음 · 배정할 사람을 직접 고르세요' : '배정할 사람을 고르세요'}</p>}
+        {!result.proposal && <p className="text-[13px] text-orange-700">{result.verdict ? `${verdictText(result.verdict)} · 제안이 없어 배정할 사람을 직접 고르세요` : '배정할 사람을 고르세요'}</p>}
         <div className="max-h-[50vh] overflow-auto rounded-lg border border-sage-200">
           <table className="w-full" aria-label="배정할 사람">
             <thead className="sticky top-0 bg-sage-50 text-left text-[13px] text-slate-600">
@@ -135,7 +145,27 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                       </select>
                     </td>
                     <td className="px-3 py-1 whitespace-nowrap">
-                      <input aria-label={`${p.name} 참여율`} inputMode="decimal" className={cx(inputCls, 'w-16 text-right tabular-nums')} disabled={!x.on} value={x.rate} onChange={(e) => patch(p.personId, { rate: e.target.value })} /> %
+                      {x.years ? (
+                        p.byYear.map((y) => (
+                          <label key={y.year} className="flex items-center gap-1 text-[13px]">
+                            {y.year}차
+                            <input
+                              aria-label={`${p.name} ${y.year}차 참여율`}
+                              inputMode="decimal"
+                              placeholder="·"
+                              className={cx(inputCls, 'h-7 w-16 py-0 text-right tabular-nums')}
+                              disabled={!x.on}
+                              value={x.years![y.year] ?? ''}
+                              onChange={(e) => patch(p.personId, { years: { ...x.years, [y.year]: e.target.value } })}
+                            />
+                            %
+                          </label>
+                        ))
+                      ) : (
+                        <>
+                          <input aria-label={`${p.name} 참여율`} inputMode="decimal" className={cx(inputCls, 'w-16 text-right tabular-nums')} disabled={!x.on} value={x.rate} onChange={(e) => patch(p.personId, { rate: e.target.value })} /> %
+                        </>
+                      )}
                     </td>
                     <td className="px-3 py-1">
                       <select aria-label={`${p.name} 지급구분`} className={inputCls} value={x.fund} disabled={!x.on || !p.canCash} title={fundWhy(p)} onChange={(e) => patch(p.personId, { fund: e.target.value as FundKind })}>
@@ -143,7 +173,10 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                         <option value="inKind">{KIND_LABEL.inKind}</option>
                       </select>
                     </td>
-                    <td className="px-3 py-1 tabular-nums">{fmtBp(p.usableBp)}</td>
+                    <td className="px-3 py-1 whitespace-nowrap tabular-nums">
+                      {fmtBp(p.usableBp)}
+                      {p.assignBp < p.usableBp && <span className="block text-xs text-slate-500">이번 최대 {fmtBp(p.assignBp)}</span>}
+                    </td>
                     <td className="px-3 py-1 text-[13px]">{judgeText(p, scenario)}</td>
                   </tr>
                 );

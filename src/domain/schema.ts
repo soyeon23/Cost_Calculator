@@ -90,6 +90,7 @@ export const personSchema: z.ZodType<Person> = z
     hireDate: date.optional(),
     resignDate: date.optional(),
     hireDateEstimated: z.boolean().optional(),
+    piCapable: z.literal(true).optional(),
     salaryHistory: z.array(salaryRecordSchema),
     leaves: z.array(leaveSchema),
   })
@@ -256,6 +257,7 @@ const staffingSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('total'), rate: z.number({ error: '숫자여야 합니다' }).positive('총 필요 참여율은 0보다 커야 합니다').max(100_000, '총 필요 참여율이 너무 큽니다') }),
 ]);
 
+const yearKey = z.string().regex(/^[1-9]\d*$/, '연차 키는 1 이상의 정수여야 합니다');
 const fundKind = z.enum(['cash', 'inKind'], { error: '지급구분은 현금(cash)·현물(inKind) 중 하나' });
 
 /** 추가 과제 여력의 가상 과제 (D44). 사람 id는 참조 검사하지 않음 (계산할 때 없는 id는 무시) */
@@ -282,6 +284,22 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
     minRate: percent.optional(),
     targetCash: won.optional(),
     targetInKind: won.optional(),
+    targetByYear: z.record(yearKey, z.object({ cash: won.optional(), inKind: won.optional() })).optional(),
+    plan: z
+      .object({
+        method: z.enum(['min', 'target', 'max'], { error: '배정 방식은 최소 참여율·목표 맞추기·여유 최대 중 하나' }),
+        order: z.literal('salary').optional(),
+        raisePI: z.literal(true).optional(),
+        piRate: percent.optional(),
+      })
+      .optional(),
+    margin: z
+      .object({
+        personCap: percent.optional(),
+        reserve: z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(100_000, '회사 예비 여유가 너무 큽니다').optional(),
+        limitLast: z.literal(true).optional(),
+      })
+      .optional(),
     newHire: z
       .object({
         monthlyPay: won,
@@ -298,7 +316,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
       .optional(),
     staffing: staffingSchema.optional(),
     funds: z.record(z.string(), fundKind).optional(),
-    assumed: z.array(z.object({ personId: id, role: z.enum(['PI', 'member']), rate: percent, fund: fundKind.optional() })).optional(),
+    assumed: z.array(z.object({ personId: id, role: z.enum(['PI', 'member']), rate: percent, fund: fundKind.optional(), years: z.record(yearKey, percent).optional() })).optional(),
     savedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '저장 시각 형식이 올바르지 않습니다'),
   })
   .refine((x) => orderedDays(x.start, x.end), { message: '가상 과제 시작일이 종료일보다 늦습니다', path: ['end'] });

@@ -8,14 +8,14 @@ import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScen
 import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
-import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors } from '../capacity/model';
-import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, picksText, problemText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, tidyTargets } from '../capacity/model';
+import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
+import { AfterCell, LeadPicker, MarginFields, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
 import { HintText } from '../components/HintTag';
-import { DateTextInput, ErrorList, Field, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
-import { ROLE_LABEL } from '../sheet/model';
 import { btn, cx, fmtWon, inputCls, newId } from '../util';
 import { CapacityPage } from './CapacityPage';
 
@@ -97,7 +97,7 @@ function Review() {
     const errs = [...scenarioErrors(scenario).map(nameErrorText), ...need.errors];
     setErrors(errs);
     if (errs.length > 0) return;
-    const s = { ...scenario, name: scenario.name.trim(), savedAt: savedAtOf() };
+    const s = { ...tidyTargets(scenario), name: scenario.name.trim(), savedAt: savedAtOf() };
     appStore.getState().upsertScenario(s);
     setDraft(s);
     setMsg(`저장함: ${s.name} · 실제 과제·배정은 그대로`);
@@ -108,8 +108,17 @@ function Review() {
     if (draft.id === s.id) open(newScenario(newId('cs')));
   };
 
+  /** 사람별 최대 참여율 (월별 금액 보기와 같은 값). 비우면 뺌 */
+  const setMax = (id: string, v: number | undefined) =>
+    edit((s) => {
+      const { maxRates, ...rest } = s;
+      const next = Object.fromEntries(Object.entries(maxRates ?? {}).filter(([k]) => k !== id));
+      if (v !== undefined) next[id] = v;
+      return Object.keys(next).length > 0 ? { ...rest, maxRates: next } : rest;
+    });
+
   return (
-    <div className="mx-auto grid max-w-[1240px] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="mx-auto grid max-w-[1520px] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
       <section aria-label="검토 입력" className="space-y-3">
         <div className="rounded-xl border border-sage-200 bg-white p-3">
           <div className="flex items-center justify-between">
@@ -156,7 +165,7 @@ function Review() {
             </ul>
           )}
         </div>
-        <ReviewForm dataset={dataset} draft={draft} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); }} />
+        <ReviewForm dataset={dataset} draft={draft} result={result} staffing={need.staffing} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); }} />
         <ErrorList errors={errors.length > 0 ? errors : need.errors} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={cx(btn.base, btn.primary)} onClick={save}>
@@ -180,8 +189,11 @@ function Review() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
-          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} />
+          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} onMax={setMax} />
         )}
+        <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
+          {PLAN_NOTICE}
+        </p>
         <p role="note" className="text-[13px] text-slate-600">
           {REVIEW_NOTICE} · {fundNote(dataset.company)}
         </p>
@@ -230,7 +242,19 @@ function AssumeSwitch({ scenario: s, block, problems, picks, onChange }: { scena
   );
 }
 
-function ReviewForm({ dataset, draft, edit, form, setForm }: { dataset: Dataset; draft: CapacityScenario; edit: (fn: (s: CapacityScenario) => CapacityScenario) => void; form: StaffingForm; setForm: (f: StaffingForm) => void }) {
+interface ReviewFormProps {
+  dataset: Dataset;
+  draft: CapacityScenario;
+  /** 책임자 후보에 씀. 사업기간이 없으면 undefined */
+  result: ReviewResult | undefined;
+  staffing: CapacityScenario['staffing'];
+  edit: (fn: (s: CapacityScenario) => CapacityScenario) => void;
+  form: StaffingForm;
+  setForm: (f: StaffingForm) => void;
+}
+
+function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: ReviewFormProps) {
+  const lead = form.kind === 'roles' && form.pi;
   const persons = dataset.persons;
   const chosen = new Set(draft.personIds ?? persons.map((p) => p.id));
   const count = persons.filter((p) => chosen.has(p.id)).length;
@@ -240,7 +264,7 @@ function ReviewForm({ dataset, draft, edit, form, setForm }: { dataset: Dataset;
       delete next.personIds;
       return ids ? { ...next, personIds: ids } : next;
     });
-  const num = (key: Exclude<keyof StaffingForm, 'kind'>, label: string, unit: string, wide?: boolean) => (
+  const num = (key: Exclude<keyof StaffingForm, 'kind' | 'pi'>, label: string, unit: string, wide?: boolean) => (
     <span className="inline-flex items-center gap-1">
       <input
         aria-label={label}
@@ -287,18 +311,32 @@ function ReviewForm({ dataset, draft, edit, form, setForm }: { dataset: Dataset;
           ))}
         </div>
         {form.kind === 'roles' ? (
-          <div className="grid grid-cols-[auto_auto_auto] items-center justify-start gap-x-2 gap-y-1">
-            <span>연구책임자</span>
-            {num('piCount', '연구책임자 인원', '명 ×')}
-            {num('piRate', '연구책임자 최소 참여율', '% 이상')}
-            <span>참여연구원</span>
-            {num('memberCount', '참여연구원 인원', '명 ×')}
-            {num('memberRate', '참여연구원 최소 참여율', '% 이상')}
-          </div>
+          <>
+            <div className="grid grid-cols-[auto_auto_auto] items-center justify-start gap-x-2 gap-y-1">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" aria-label="연구책임자 필요" checked={form.pi} onChange={(e) => setForm({ ...form, pi: e.target.checked })} />
+                연구책임자
+              </label>
+              <span>1명 ×</span>
+              {form.pi ? num('piRate', '연구책임자 최소 참여율', '% 이상') : <span className="text-slate-500">필요하면 체크</span>}
+              <span>참여연구원</span>
+              {num('memberCount', '참여연구원 인원', '명 ×')}
+              {num('memberRate', '참여연구원 최소 참여율', '% 이상')}
+            </div>
+            {lead &&
+              (result ? (
+                <LeadPicker draft={draft} edit={edit} persons={result.persons} minRate={staffing?.kind === 'roles' ? (staffing.pi?.minRate ?? 0) : 0} />
+              ) : (
+                <p className="text-[13px] text-slate-500">사업기간을 넣으면 연구책임자를 고를 수 있음</p>
+              ))}
+          </>
         ) : (
-          <div>{num('total', '총 필요 참여율(%)','% (300% = 3명분)', true)}</div>
+          <div>{num('total', '총 필요 참여율(%)', '% (300% = 3명분)', true)}</div>
         )}
       </fieldset>
+
+      <PlanFields draft={draft} edit={edit} withLead={lead} />
+      <MarginFields draft={draft} edit={edit} />
 
       <Field label="공고일 (선택)" hint={dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "6개월 전 이후 입사자를 '현금 가능'으로 표시"}>
         <DateTextInput
@@ -364,10 +402,18 @@ function Stat({ label, testId, children }: { label: string; testId: string; chil
   );
 }
 
-function Results({ scenario, result: r, onCreate, onFund }: { scenario: CapacityScenario; result: ReviewResult; onCreate: () => void; onFund: (personId: string, fund: FundKind) => void }) {
+interface ResultsProps {
+  scenario: CapacityScenario;
+  result: ReviewResult;
+  onCreate: () => void;
+  onFund: (personId: string, fund: FundKind) => void;
+  onMax: (personId: string, rate: number | undefined) => void;
+}
+
+function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps) {
   const s = r.summary;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
-  const ignored = scenario.maxRates !== undefined || scenario.minRate !== undefined;
+  const pickOf = (id: string) => r.proposal?.find((x) => x.personId === id);
   const th = 'px-2 py-1.5 font-medium whitespace-nowrap';
   const td = 'px-2 py-1.5 align-top';
   return (
@@ -402,11 +448,11 @@ function Results({ scenario, result: r, onCreate, onFund }: { scenario: Capacity
             {[s.noSalary > 0 ? `연봉 미입력 ${s.noSalary}명은 인건비에서 빠짐` : '', s.undecided > 0 ? `참여율 미정 ${s.undecided}명은 미정을 0%로 보고 계산` : ''].filter(Boolean).join(' · ')}
           </p>
         )}
-        {ignored && <p className="mt-2 text-[13px] text-orange-700">'월별 금액·필요 인상률'에서 정한 사람별 최대 참여율·최소 참여율은 여기에 반영하지 않음</p>}
+        {scenario.minRate !== undefined && <p className="mt-2 text-[13px] text-orange-700">'월별 금액·필요 인상률'에서 정한 최소 참여율은 여기에 반영하지 않음</p>}
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-sage-100 pt-3 text-sm">
           {r.proposal && (
             <p data-testid="review-proposal">
-              <span className="font-semibold">배정 제안</span> {r.proposal.map((x) => `${nameOf(x.personId)}(${scenario.staffing?.kind === 'roles' ? `${ROLE_LABEL[x.role]} ` : ''}${x.rate}%)`).join(', ')}
+              <span className="font-semibold">배정 제안</span> {proposalText(r.proposal, scenario, nameOf)}
             </p>
           )}
           <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} onClick={onCreate}>
@@ -414,6 +460,8 @@ function Results({ scenario, result: r, onCreate, onFund }: { scenario: Capacity
           </button>
         </div>
       </div>
+
+      {r.plan && <PlanResult scenario={scenario} plan={r.plan} nameOf={nameOf} />}
 
       <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white">
         <table className="w-full text-sm" aria-label="사람별 검토 결과">
@@ -426,6 +474,13 @@ function Results({ scenario, result: r, onCreate, onFund }: { scenario: Capacity
               <th className={cx(th, 'text-right')}>편성 가능 인건비</th>
               <th className={th}>지급구분</th>
               <th className={th}>판정</th>
+              <th className="px-2 py-1.5 font-medium">
+                최대 참여율
+                <br />
+                (선택)
+              </th>
+              <th className={cx(th, 'text-right')}>이번 배정</th>
+              <th className={cx(th, 'text-right')}>배정 후 합계</th>
             </tr>
           </thead>
           <tbody>
@@ -468,12 +523,27 @@ function Results({ scenario, result: r, onCreate, onFund }: { scenario: Capacity
                     </HintText>
                   )}
                 </td>
-                <td className={td}>{judgeText(p, scenario)}</td>
+                <td className={cx(td, 'min-w-28')}>{judgeText(p, scenario)}</td>
+                <td className={cx(td, 'whitespace-nowrap')}>
+                  <PercentInput ariaLabel={`${p.name} 최대 참여율`} className="h-7 w-16 py-0" placeholder="-" value={scenario.maxRates?.[p.personId]} onChange={(v) => onMax(p.personId, v)} /> %
+                </td>
+                <td className={cx(td, 'w-28 min-w-28 text-right tabular-nums')}>
+                  {pickOf(p.personId) ? <span className="font-semibold text-brand-800">{pickRate(pickOf(p.personId)!)}</span> : <span className="text-slate-400">-</span>}
+                  {r.plan?.people[p.personId]?.amount !== undefined && (
+                    <span className="block text-[13px]">
+                      <Secret kind="personAmount" text={fmtWon(r.plan.people[p.personId]!.amount!)} label={`${p.name} 이번 배정 금액`} />
+                    </span>
+                  )}
+                  <span className="block text-[13px] text-slate-500">최대 {pickOf(p.personId)?.years ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}</span>
+                </td>
+                <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
+                  <AfterCell plan={r.plan} person={p} />
+                </td>
               </tr>
             ))}
             {r.persons.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-2 py-3 text-slate-500">
+                <td colSpan={10} className="px-2 py-3 text-slate-500">
                   대상 인원 없음
                 </td>
               </tr>

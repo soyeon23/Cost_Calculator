@@ -1,7 +1,9 @@
 /** '신규 과제 검토' 화면용 순수 함수 (개편 4차 G3, D68). 계산은 engine/projectReview.ts가 하고, 여기서는 입력 읽기와 문구만. 엑셀 시트도 같은 문구를 쓴다 */
 import type { CapacityScenario, CompanySettings, ReviewPick, ReviewStaffing } from '../../domain/types';
 import type { AssumptionProblem } from '../../engine/assumptions';
-import type { ReviewPerson, ReviewResult } from '../../engine/projectReview';
+import { leadProblem, type LeadProblem, type ReviewPerson, type ReviewPlan, type ReviewResult, type ReviewTargetResult } from '../../engine/projectReview';
+import { ROLE_LABEL } from '../sheet/model';
+import { fmtNum } from '../util';
 import { fmtBp } from './model';
 
 export const REVIEW_NOTICE = '투입 가능 참여율은 남은 참여율을 모두 쓴다고 가정한 상한 · 참여율은 실제 업무 비중으로 정하세요(고시 제65조②)';
@@ -18,7 +20,8 @@ export const SPECIALIST_CAUTION = '사업 공고에 따라 전문연구사업자
 /** 필요 인력 입력칸의 글자 그대로 (쓰는 중인 값도 담음) */
 export interface StaffingForm {
   kind: ReviewStaffing['kind'];
-  piCount: string;
+  /** 연구책임자 1명 필요 (한 명 고정, D81) */
+  pi: boolean;
   piRate: string;
   memberCount: string;
   memberRate: string;
@@ -30,7 +33,7 @@ export function staffingForm(s: ReviewStaffing | undefined): StaffingForm {
   const roles = s?.kind === 'roles' ? s : undefined;
   return {
     kind: s?.kind ?? 'roles',
-    piCount: str(roles?.pi?.count),
+    pi: roles?.pi !== undefined,
     piRate: str(roles?.pi?.minRate),
     memberCount: str(roles?.member?.count),
     memberRate: str(roles?.member?.minRate),
@@ -56,7 +59,7 @@ export function readStaffing(f: StaffingForm): { staffing?: ReviewStaffing; erro
     if (r !== '' && (!RATE_RE.test(r) || Number(r) > 100)) errors.push(`${label}: 최소 참여율은 0~100, 소수 둘째 자리까지`);
     return Number(c) === 0 ? undefined : { count: Number(c), minRate: Number(r || 0) };
   };
-  const pi = read('연구책임자', f.piCount, f.piRate);
+  const pi = f.pi ? read('연구책임자', '1', f.piRate) : undefined;
   const member = read('참여연구원', f.memberCount, f.memberRate);
   if (errors.length > 0 || (!pi && !member)) return { errors };
   return { staffing: { kind: 'roles', ...(pi ? { pi } : {}), ...(member ? { member } : {}) }, errors };
@@ -66,7 +69,7 @@ export function staffingText(s: ReviewStaffing | undefined): string {
   if (!s) return '입력 안 함';
   if (s.kind === 'total') return `총 필요 참여율 ${fmtBp(s.rate * 100)} (${headcount(s.rate * 100)})`;
   const one = (label: string, x: { count: number; minRate: number } | undefined) => (x ? [`${label} ${x.count}명 × ${x.minRate}% 이상`] : []);
-  return [...one('연구책임자', s.pi), ...one('참여연구원', s.member)].join(' + ') || '입력 안 함';
+  return [...one('연구책임자', s.pi && { ...s.pi, count: 1 }), ...one('참여연구원', s.member)].join(' + ') || '입력 안 함';
 }
 
 /** 인원 환산: 36000bp → '약 3.6명분' (소수 첫째 자리 반올림). 반올림하면 0이 되는 값은 '0.1명분 미만' */
@@ -99,14 +102,77 @@ export function judgeText(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>
       const min = mins.length > 0 ? Math.min(...mins) : 0;
       return min > 0 ? `제외: 여유 부족 (${min}% 미만)` : '제외: 여유 없음';
     }
+    case 'cap':
+      return `제외: 사람별 상한 (이번 배정 최대 ${fmtBp(p.assignBp)})`;
   }
   if (!p.canPI && (!need || need.pi)) return `참여연구원만 가능 (연구책임자: ${p.limit?.pi !== undefined ? piOver(p) : `${need!.pi!.minRate}% 미만`})`;
   if (!p.canMember && need?.member) return `연구책임자만 가능 (참여연구원: ${need.member.minRate}% 미만)`;
   return '가능';
 }
 
+// ───────── 연구책임자 (D81) ─────────
+const LEAD_PROBLEM: Record<Exclude<LeadProblem, 'unset'>, string> = {
+  missing: '대상 인원이 아님',
+  absent: '사업기간에 재직하지 않거나 휴직',
+  limit: '3책5공 상한',
+  low: '여유가 최소 참여율보다 적음',
+  cap: '사람별 상한 때문에 최소 참여율에 못 미침',
+  rateLow: '책임자 참여율이 최소 참여율보다 작음',
+  rateHigh: '책임자 참여율이 이번 배정 최대를 넘음',
+};
+/** 후보 목록의 이유: 숫자까지 */
+export function leadWhy(x: LeadProblem, p: ReviewPerson | undefined): string {
+  if (x === 'unset') return '';
+  if (x === 'limit' && p?.limit) return p.limit.concurrent !== undefined ? `동시수행 ${p.limit.concurrent + 1}개가 됨` : piOver(p);
+  if ((x === 'cap' || x === 'rateHigh') && p) return `${LEAD_PROBLEM[x]} (${fmtBp(p.assignBp)})`;
+  return LEAD_PROBLEM[x];
+}
+/** 책임자 후보: '연구책임자 가능'으로 체크한 사람 → 고를 수 있는 사람 → 투입 가능 참여율이 큰 순 */
+export function leadCandidates(persons: readonly ReviewPerson[], minRate: number): { person: ReviewPerson; problem?: LeadProblem; text: string }[] {
+  return persons
+    .map((person) => {
+      const problem = leadProblem(person, Math.round(minRate * 100));
+      const text = [`${person.piCapable ? '★ ' : ''}${person.name}`, person.position, `책임 ${person.pi}/${person.maxPI}`, `투입 가능 ${fmtBp(person.usableBp)}`].filter(Boolean).join(' · ') + (problem ? ` — ${leadWhy(problem, person)}` : '');
+      return { person, ...(problem ? { problem } : {}), text };
+    })
+    .sort((a, b) => Number(!!b.person.piCapable) - Number(!!a.person.piCapable) || Number(!!a.problem) - Number(!!b.problem) || b.person.usableBp - a.person.usableBp);
+}
+
+// ───────── 배정 방식과 결과 (D81) ─────────
+export const METHOD_LABEL = { min: '최소 참여율', target: '목표 인건비 맞추기', max: '여유 최대' } as const;
+export const ORDER_LABEL = { room: '여유 큰 순', salary: '연봉 높은 순(적은 인원)' } as const;
+export const PLAN_NOTICE = '참여율은 실제 업무 비중으로 정해야 함(고시 제65조②) — 목표 맞추기 결과는 계획 검토용';
+
+/** 한 사람의 이번 참여율: '30%' · 연차마다 다르면 '1차 20% · 2차 30%' */
+export const pickRate = (x: Pick<ReviewPick, 'rate' | 'years'>) => (x.years ? Object.entries(x.years).map(([y, r]) => `${y}차 ${r}%`).join(' · ') : `${x.rate}%`);
+/** 배정 제안 한 줄 */
+export const proposalText = (picks: readonly ReviewPick[], s: Pick<CapacityScenario, 'staffing'>, nameOf: (id: string) => string) =>
+  picks.map((x) => `${nameOf(x.personId)}(${s.staffing?.kind === 'roles' ? `${ROLE_LABEL[x.role]} ` : ''}${pickRate(x)})`).join(', ');
+
+const targetName = (t: ReviewTargetResult) => `${t.year ? `${t.year}차년도 ` : ''}${KIND_LABEL[t.kind]} 목표`;
+/** 목표 결과: 부족이면 원인을 나눠서, 채웠으면 잔액 */
+export function targetTexts(t: ReviewTargetResult): { text: string; why?: string; state: 'short' | 'over' | 'ok' } {
+  const got = `목표 ${fmtNum(t.target)}원 · 배정 ${fmtNum(t.got)}원`;
+  if (t.over) return { state: 'over', text: `${targetName(t)}보다 ${fmtNum(t.got - t.target)}원 많음 (${got})`, why: '필요 인력을 최소 참여율로만 넣어도 목표를 넘음' };
+  if (!t.short) return { state: 'ok', text: `${targetName(t)} 채움 · ${t.got === t.target ? '잔액 없음' : `잔액 ${fmtNum(t.target - t.got)}원`} (${got})` };
+  const { reserve, cap, people } = t.short;
+  return {
+    state: 'short',
+    text: `${targetName(t)} 대비 ${fmtNum(t.short.amount)}원 부족 (${got})`,
+    why: [reserve > 0 ? `예비 여유 때문에 ${fmtNum(reserve)}원 덜 채움` : '', cap > 0 ? `사람별 상한 때문에 ${fmtNum(cap)}원 덜 채움` : '', people > 0 ? `인력 부족 ${fmtNum(people)}원` : ''].filter(Boolean).join(' · '),
+  };
+}
+
+/** 배정 후 회사 전체 잔여: '311% (약 3.1명분) (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 40%)' */
+export const afterLeftText = (a: ReviewPlan['after']) => `${fmtBp(a.leftBp)} (${headcount(a.leftBp)})${a.blockedBp > 0 ? ` (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 ${fmtBp(a.blockedBp)})` : ''}`;
+export const reserveText = (a: ReviewPlan['after']) =>
+  a.reserveBp === 0 ? '' : a.reserveShortBp > 0 ? `예비 여유 ${fmtBp(a.reserveBp)}보다 ${fmtBp(a.reserveShortBp)} 부족 (쓸 수 있는 잔여 ${fmtBp(a.leftBp - a.blockedBp)})` : `예비 여유 ${fmtBp(a.reserveBp)} 지킴 (쓸 수 있는 잔여 ${fmtBp(a.leftBp - a.blockedBp)})`;
+export const tallyText = (x: { people: number; added: number }) => `${x.people}명${x.added > 0 ? ` (이번 배정으로 ${x.added}명)` : ''}`;
+
 export function verdictText(v: NonNullable<ReviewResult['verdict']>): string {
   if (v.ok) return '충족';
+  if (v.lead === 'unset') return '책임자 미지정';
+  if (v.lead) return `책임자 다시 확인: ${LEAD_PROBLEM[v.lead]}`;
   const parts = [v.short.pi > 0 ? `연구책임자 ${v.short.pi}명` : '', v.short.member > 0 ? `참여연구원 ${v.short.member}명` : '', v.short.rateBp > 0 ? `참여율 ${fmtBp(v.short.rateBp)} (${headcount(v.short.rateBp)})` : ''];
   return `부족: ${parts.filter(Boolean).join(' · ')}`;
 }
@@ -120,7 +186,7 @@ export function periodText(s: Pick<CapacityScenario, 'start' | 'end'>): string {
 export const assumedText = (list: readonly Pick<CapacityScenario, 'name' | 'start' | 'end'>[]) => list.map((s) => `${s.name}(${periodText(s)})`).join(', ');
 /** 고정한 배정: '가상E 책임 30% · 현물, …' */
 export const picksText = (picks: readonly ReviewPick[], nameOf: (id: string) => string) =>
-  picks.map((x) => `${nameOf(x.personId)} ${x.role === 'PI' ? '책임 ' : ''}${x.rate}%${x.fund ? ` ${KIND_LABEL[x.fund]}` : ''}`).join(', ');
+  picks.map((x) => `${nameOf(x.personId)} ${x.role === 'PI' ? '책임 ' : ''}${pickRate(x)}${x.fund ? ` ${KIND_LABEL[x.fund]}` : ''}`).join(', ');
 
 /** 가정으로 포함할 수 없는 이유. 제안이 있으면(필요 인력 충족) 없음 */
 export const assumeBlock = (r: Pick<ReviewResult, 'verdict' | 'proposal'>): string | undefined =>

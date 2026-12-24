@@ -6,13 +6,14 @@
 import type { CapacityScenario, Dataset } from '../domain/types';
 import { assumedScenarios, withAssumptions } from '../engine/assumptions';
 import { pairRate } from '../engine/pairRate';
-import { computeReview, type ReviewPerson } from '../engine/projectReview';
+import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, picksText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, verdictText } from '../ui/capacity/review';
+import { afterLeftText, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
-import { assumedColumns, fundKindText, ROLE_LABEL, visibleColumns, type RateColumn } from '../ui/sheet/model';
+import { assumedColumns, fundKindText, visibleColumns, type RateColumn } from '../ui/sheet/model';
+import { fmtWon } from '../ui/util';
 import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
 import { fileStamp } from './fileName';
 
@@ -163,7 +164,8 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     ...(s.assumed ? [['가정으로 포함한 값', picksText(s.assumed, nameOf)]] : []),
     [],
     ...(r.verdict ? [['판정', verdictText(r.verdict)]] : []),
-    ...(r.proposal ? [['배정 제안', r.proposal.map((x) => `${nameOf(x.personId)}(${s.staffing?.kind === 'roles' ? `${ROLE_LABEL[x.role]} ` : ''}${x.rate}%)`).join(', ')]] : []),
+    ...(r.proposal ? [['배정 제안', proposalText(r.proposal, s, nameOf)]] : []),
+    ...planRows(s, r, nameOf, o.salary),
     ['투입 가능 참여율 합(%)', pct(r.summary.usableBp), headcount(r.summary.usableBp)],
     ['참여할 수 있는 인원', r.summary.people],
   ];
@@ -180,9 +182,11 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   rows.push([]);
   const headerRow = rows.length;
   const position = r.persons.some((p) => p.position.trim() !== '');
-  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['편성 가능 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정']);
+  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['편성 가능 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '최대 참여율(%)', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액'] : [])]);
   for (const p of sortReview(r.persons)) {
-    if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON });
+    if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON }, { r: rows.length, c: position ? 15 : 14, z: WON });
+    const pick = r.proposal?.find((x) => x.personId === p.personId);
+    const after = r.plan?.people[p.personId];
     rows.push([
       p.name,
       ...(position ? [p.position] : []),
@@ -194,11 +198,41 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
       canCashText(p),
       fundWhy(p),
       judgeText(p, s) + (p.undecided ? ' · 미정 포함' : ''),
+      s.maxRates?.[p.personId] ?? null,
+      pct(p.assignBp),
+      pick ? (pick.years ? pickRate(pick) : pick.rate) : null,
+      after ? pct(after.totalBp) : null,
+      after ? pct(after.leftBp) : null,
+      ...(amount ? [after?.amount ?? (pick ? '연봉 미입력' : null)] : []),
     ]);
   }
   const specialist = r.persons.some((p) => p.specialist);
-  rows.push([], [REVIEW_NOTICE], [fundNote(d.company)], ...(specialist ? [[SPECIALIST_CAUTION]] : []));
-  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 10, 26, 44, 52] };
+  rows.push([], [PLAN_NOTICE], [REVIEW_NOTICE], [fundNote(d.company)], ...(specialist ? [[SPECIALIST_CAUTION]] : []));
+  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 10, 26, 44, 52, 15, 18, 22, 16, 16, ...(amount ? [18] : [])] };
+}
+
+/** 배정 방식·목표 결과·배정 후 상태 (D81). 사람별 금액을 뺄 때는 한 사람의 금액이 드러나는 줄도 뺌 */
+function planRows(s: CapacityScenario, r: ReviewResult, nameOf: (id: string) => string, choice: SalaryChoice): CellValue[][] {
+  const method = s.plan?.method ?? 'min';
+  const head: CellValue[][] = [['배정 방식', METHOD_LABEL[method] + (method === 'target' ? ` · ${ORDER_LABEL[s.plan?.order ?? 'room']}` : '') + (s.plan?.raisePI && method !== 'min' ? ' · 책임자도 올리기' : '')]];
+  if (s.margin) head.push(['여유 남기기', [`사람별 상한 ${s.margin.personCap ?? 100}%`, `회사 예비 여유 ${s.margin.reserve ?? 0}%`, ...(s.margin.limitLast ? ['동시수행 상한이 되는 사람은 후순위'] : [])].join(' · ')]);
+  const plan = r.plan;
+  if (!plan) return head;
+  const payers = (kind: ReviewPerson['fund']) => r.persons.filter((p) => p.fund === kind && plan.people[p.personId]?.amount !== undefined).length;
+  const shown = (kind: ReviewPerson['fund']) => choice !== 'noAmounts' || payers(kind) !== 1;
+  const cash = plan.toCash;
+  return [
+    ...head,
+    ...plan.targets.map((t): CellValue[] => {
+      const x = targetTexts(t);
+      return ['목표 결과', shown(t.kind) ? [x.text, x.why].filter(Boolean).join(' — ') : `${KIND_LABEL[t.kind]} 목표: 한 사람의 금액이라 제외`];
+    }),
+    ...(cash && choice !== 'noAmounts' ? [['현물 → 현금 참고', `${cash.personIds.map(nameOf).join(', ')}을(를) 현금으로 바꾸면 현금 ${fmtWon(cash.gain)} 더 채움${cash.short > 0 ? ` · 그래도 ${fmtWon(cash.short)} 부족` : ''}`]] : []),
+    ['배정 금액', (['cash', 'inKind'] as const).map((k) => `${KIND_LABEL[k]} ${shown(k) ? fmtWon(plan[k]) : '제외'}`).join(' · ') + (plan.noSalary > 0 ? ` · 연봉 미입력 ${plan.noSalary}명 제외` : '')],
+    ['배정 후 회사 전체 잔여', [afterLeftText(plan.after), reserveText(plan.after)].filter(Boolean).join(' · ')],
+    ['배정 후 95% 이상', tallyText(plan.after.busy)],
+    ['배정 후 동시수행 상한', tallyText(plan.after.full)],
+  ];
 }
 
 /** 급여 정산 시트가 들어가는지: 기능을 켰고, 사람별 금액을 빼지 않을 때 */

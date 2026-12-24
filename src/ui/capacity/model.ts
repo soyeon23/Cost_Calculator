@@ -10,9 +10,39 @@ import { RAISE_TARGET_LABEL } from '../../engine/capacityOptions';
 import { projectTags, type Tag } from '../calculator/tags';
 import { fmtNum, fmtPct } from '../util';
 
-/** 새 가상 과제 (빈 입력). 월 중 계산·반올림은 비워 두면 새 과제 기본값(일할, 천 원 · 구간 행별) */
+/** 새 검토안의 사람별 상한(배정 후 총 참여율, %). 관리 기준이며 규정 수치가 아님 (D81). 이전에 저장한 검토안은 100% 그대로 */
+export const DEFAULT_PERSON_CAP = 90;
+
+/** 새 가상 과제 (빈 입력). 월 중 계산·반올림은 비워 두면 새 과제 기본값(일할, 천 원 · 구간 행별). 배정 방식은 목표 맞추기 (D81) */
 export function newScenario(id: string): CapacityScenario {
-  return { id, name: '', start: '', end: '', countsTowardLimit: true, rulePresetId: 'default', savedAt: '' };
+  return {
+    id,
+    name: '',
+    start: '',
+    end: '',
+    countsTowardLimit: true,
+    rulePresetId: 'default',
+    plan: { method: 'target' },
+    margin: { personCap: DEFAULT_PERSON_CAP, limitLast: true },
+    savedAt: '',
+  };
+}
+
+/** 연차별 목표를 바꾼 검토안: 위 합계(월별 금액 보기에서도 씀)를 함께 맞춤. undefined = 기간 전체로 (합계는 남음) */
+export function withYearTargets(s: CapacityScenario, byYear: CapacityScenario['targetByYear']): CapacityScenario {
+  const { targetByYear: _old, ...base } = s;
+  if (!byYear) return base;
+  const { targetCash: _c, targetInKind: _k, ...rest } = base;
+  const kept = Object.fromEntries(Object.entries(byYear).filter(([, x]) => x.cash || x.inKind));
+  const sum = (kind: 'cash' | 'inKind') => Object.values(kept).reduce((n, x) => n + (x[kind] ?? 0), 0);
+  return { ...rest, ...(sum('cash') ? { targetCash: sum('cash') } : {}), ...(sum('inKind') ? { targetInKind: sum('inKind') } : {}), targetByYear: kept };
+}
+
+/** 저장할 때: 사업기간이 줄어 없어진 연차의 목표는 뺌 */
+export function tidyTargets(s: CapacityScenario): CapacityScenario {
+  if (!s.targetByYear) return s;
+  const years = new Set(scenarioProject(s).periods.map((x) => String(x.year)));
+  return withYearTargets(s, Object.fromEntries(Object.entries(s.targetByYear).filter(([y]) => years.has(y))));
 }
 
 /** 계산할 수 있는 기간인지 */

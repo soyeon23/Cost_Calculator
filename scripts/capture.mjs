@@ -79,6 +79,8 @@ try {
     await sleep(500);
     const params = { format: 'png', captureBeyondViewport: full };
     if (full) {
+      await ev('window.scrollTo(0, 0)'); // 고정된 상단이 가운데에 찍히지 않게
+      await sleep(100);
       const h = await ev('document.documentElement.scrollHeight');
       params.clip = { x: 0, y: 0, width: 1536, height: h, scale: 1 };
     }
@@ -117,21 +119,31 @@ try {
     ev(`(() => { const el = document.querySelector('[aria-label=${JSON.stringify(label)}]'); if (!el) return false; el.focus();
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
       el.dispatchEvent(new Event('input', { bubbles: true })); el.blur(); return true; })()`);
+  /** 라디오·체크박스를 이름으로 누름 */
+  const tick = (label) => ev(`(() => { const el = [...document.querySelectorAll('label')].find((l) => l.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input'); if (!el) return false; el.click(); return true; })()`);
+  /** 연구책임자 후보 중 고를 수 있는 첫 사람 (D81) */
+  const pickLead = () =>
+    ev(`(() => { const el = document.querySelector('[aria-label="연구책임자 선택"]'); const o = [...(el?.options ?? [])].find((x) => x.value && !x.disabled); if (!o) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, o.value); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   /** 신규 과제 검토에 가상 과제를 넣음 (사람이 있을 때만) */
   const fillReview = async () => {
     if (!(await click('신규 과제 검토'))) return false;
     await sleep(300);
+    if (!(await tick('연구책임자'))) problems.push('연구책임자 체크 칸 없음');
+    await sleep(100);
     for (const [label, value] of [
       ['과제명', '2027 신규 가상 과제(검토)'],
       ['사업기간 시작', '2027-04-01'],
       ['사업기간 종료', '2028-12-31'],
-      ['연구책임자 인원', '1'],
-      ['연구책임자 최소 참여율', '20'],
+      ['연구책임자 최소 참여율', '10'],
       ['참여연구원 인원', '1'],
-      ['참여연구원 최소 참여율', '30'],
+      ['참여연구원 최소 참여율', '10'],
       ['공고일', '2027-01-15'],
     ])
       if (!(await type(label, value))) problems.push(`입력칸 없음: ${label}`);
+    await sleep(200);
+    if (!(await pickLead())) problems.push('고를 수 있는 연구책임자가 없음');
+    await sleep(200);
     return true;
   };
   if (args.includes('--specialist')) {
@@ -185,7 +197,25 @@ try {
     } else problems.push('배정 창을 열지 못함');
     // 신규 과제 검토 (D68)와 과제 만들기 확인 창
     if (await fillReview()) {
+      // 배정 방식 (D81): 최소 참여율 → 목표 맞추기(채움) → 모자란 목표와 예비 여유 → 연차별
+      await tick('최소 참여율');
+      await shot('review-min', true);
+      await tick('목표 인건비 맞추기');
+      await sleep(200);
+      await type('현금 목표 금액', '40000000');
       await shot('review', true);
+      await type('현금 목표 금액', '80000000');
+      await type('회사 예비 여유', '70');
+      await shot('review-short', true);
+      await type('회사 예비 여유', '');
+      await tick('연차별');
+      await sleep(200);
+      await type('1차 현금 목표', '15000000');
+      await type('2차 현금 목표', '45000000');
+      await shot('review-years', true);
+      await tick('기간 전체');
+      await sleep(200);
+      await type('현금 목표 금액', '40000000');
       if (await click('이 구성으로 과제 만들기')) {
         await shot('review-create');
         await click('취소');

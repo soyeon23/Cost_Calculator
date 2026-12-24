@@ -11,7 +11,7 @@ import { appendixData } from './rateFixture';
 
 const ROLES = { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } } as const;
 const scenario = (over: Partial<CapacityScenario> = {}): CapacityScenario => ({
-  id: 's', name: '2027 신규 과제(검토)', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', staffing: ROLES, savedAt: '2026-12-23T09:00', ...over,
+  id: 's', name: '2027 신규 과제(검토)', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', staffing: ROLES, piPersonId: 'E', savedAt: '2026-12-23T09:00', ...over,
 });
 const review = (d: Dataset = appendixData(), over: Partial<CapacityScenario> = {}) => {
   const r = computeReview(d, scenario(over));
@@ -64,7 +64,7 @@ describe('부록 검토 2: 2027-09-01~2028-08-31', () => {
 describe('필요 인력', () => {
   it('부족한 역할과 인원, 제안 없음', () => {
     const r = review(undefined, { staffing: { kind: 'roles', pi: { count: 4, minRate: 50 }, member: { count: 9, minRate: 20 } } });
-    expect(r.verdict).toEqual({ ok: false, short: { pi: 1, member: 6, rateBp: 0 } }); // 책임 B·C·E, 참여 H·F·D
+    expect(r.verdict).toEqual({ ok: false, short: { pi: 0, member: 4, rateBp: 0 } }); // 책임은 고른 E 한 명(D81), 참여 B·C·H·F·D
     expect(r.proposal).toBeUndefined();
   });
   it('총 필요 참여율: 큰 순서로 채우고 마지막 사람은 나머지만. 모자라면 부족한 참여율', () => {
@@ -74,9 +74,10 @@ describe('필요 인력', () => {
     expect(short.of('A').reason).toBeUndefined(); // 최소 참여율이 없으면 1%도 가능
     expect(short.verdict).toEqual({ ok: false, short: { pi: 0, member: 0, rateBp: 3900 } });
   });
-  it('책임자만 할 수 있는 사람이 있으면 참여연구원이 모자라지 않게 고름', () => {
-    // 참여 최소 80%, 책임 최소 50%: 큰 순이면 E가 책임이 되어 참여가 C 1명뿐. B(60%)를 책임으로 하면 충족
-    const r = review(undefined, { staffing: { kind: 'roles', pi: { count: 1, minRate: 50 }, member: { count: 2, minRate: 80 } } });
+  it('책임자는 고른 사람으로만 판정: E를 고르면 참여가 C 1명뿐, B(60%)를 고르면 충족', () => {
+    const staffing = { kind: 'roles', pi: { count: 1, minRate: 50 }, member: { count: 2, minRate: 80 } } as const;
+    expect(review(undefined, { staffing }).verdict).toEqual({ ok: false, short: { pi: 0, member: 1, rateBp: 0 } });
+    const r = review(undefined, { staffing, piPersonId: 'B' });
     expect(r.proposal!.map((x) => [x.personId, x.role])).toEqual([['B', 'PI'], ['E', 'member'], ['C', 'member']]);
   });
   it('책임자만 필요하면 책임 상한에 닿은 사람은 3책5공으로 제외', () => {

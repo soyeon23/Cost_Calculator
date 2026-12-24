@@ -11,7 +11,7 @@ import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import { appStore, useApp } from '../../store';
 import { TagList } from '../components/Tag';
 import { navStore } from '../nav';
-import { DateTextInput, ErrorList, Field, OptionalMoneyInput, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, Field, OptionalMoneyInput, PercentInput, YmInput } from '../components/inputs';
 import { btn, cx, fmtNum, fmtWon, inputCls, newId } from '../util';
 import { NeededRaiseCard } from '../capacity/NeededRaiseCard';
 import { DECIDED_ONLY_LABEL, diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags, UNDECIDED_NOTE, UNDECIDED_TAG } from '../capacity/model';
@@ -36,30 +36,6 @@ const ROUNDING_CHOICES: { unit: 1 | 1000; position: RoundingPosition; label: str
   { unit: 1, position: 'cell', label: '원 · 사람·연차 셀별' },
   { unit: 1, position: 'month', label: '원 · 월별' },
 ];
-
-/** 소수 둘째 자리까지의 % 입력 (빈칸 = 없음) */
-function PercentInput(props: { value: number | undefined; onChange: (v: number | undefined) => void; ariaLabel: string; placeholder?: string }) {
-  const [text, setText] = useState(props.value === undefined ? '' : String(props.value));
-  // 입력 중인 글자(예: '20.')는 값과 맞으면 그대로, 다른 가상 과제를 열어 값이 바뀌면 그 값으로
-  const inSync = text === '' ? props.value === undefined : Number(text) === props.value;
-  const shown = inSync ? text : props.value === undefined ? '' : String(props.value);
-  return (
-    <input
-      inputMode="decimal"
-      aria-label={props.ariaLabel}
-      placeholder={props.placeholder}
-      className={cx(inputCls, 'w-20 text-right tabular-nums')}
-      value={shown}
-      onChange={(e) => {
-        const t = e.target.value.replace(/[^\d.]/g, '');
-        setText(t);
-        if (t === '') return props.onChange(undefined);
-        const n = Math.floor(Number(t) * 100) / 100;
-        if (Number.isFinite(n)) props.onChange(Math.min(100, Math.max(0, n)));
-      }}
-    />
-  );
-}
 
 export function CapacityPage() {
   const dataset = useApp((s) => s.dataset);
@@ -194,10 +170,10 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
       </label>
       <div className="flex flex-wrap gap-3">
         <Field label="목표 인건비: 현금">
-          <OptionalMoneyInput ariaLabel="목표 현금" value={draft.targetCash} onChange={(v) => set({ targetCash: v })} />
+          <OptionalMoneyInput ariaLabel="목표 현금" value={draft.targetCash} onChange={(v) => set({ targetCash: v, targetByYear: undefined })} />
         </Field>
         <Field label="목표 인건비: 현물">
-          <OptionalMoneyInput ariaLabel="목표 현물" value={draft.targetInKind} onChange={(v) => set({ targetInKind: v })} />
+          <OptionalMoneyInput ariaLabel="목표 현물" value={draft.targetInKind} onChange={(v) => set({ targetInKind: v, targetByYear: undefined })} />
         </Field>
       </div>
 

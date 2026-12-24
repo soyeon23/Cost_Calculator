@@ -254,6 +254,17 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           <Field label="퇴사일 (선택)" hint="퇴사월까지 계상 · YYYY-MM이면 말일">
             <DateTextInput ariaLabel="퇴사일" placeholder="재직 중" value={p.resignDate ?? ''} onChange={(v) => setP({ ...p, resignDate: v || undefined })} />
           </Field>
+          <label className="col-span-2 flex items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              checked={p.piCapable === true}
+              onChange={(e) => {
+                const { piCapable: _old, ...rest } = p;
+                setP(e.target.checked ? { ...rest, piCapable: true } : rest);
+              }}
+            />
+            연구책임자 가능 <span className="text-[13px] text-slate-500">(선택 · 신규 과제 검토의 책임자 후보 맨 위에 보임)</span>
+          </label>
           <p className="col-span-2 text-[13px] text-slate-500">재원(현물·현금)은 과제 배정마다 정함</p>
         </div>
       </Section>

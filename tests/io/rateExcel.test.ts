@@ -15,7 +15,7 @@ import { appendixData, TODAY } from '../engine/rateFixture';
 const NOW = new Date(2026, 11, 23, 9, 5);
 const SCENARIO: CapacityScenario = {
   id: 's', name: '2027 신규/과제', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-23T09:00',
-  staffing: { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } },
+  staffing: { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } }, piPersonId: 'E',
 };
 const data = (): Dataset => ({ ...appendixData(), capacityScenarios: [SCENARIO] });
 
@@ -134,13 +134,27 @@ describe('신규 과제 검토 시트', () => {
     expect(value('필요 인력')).toBe('연구책임자 1명 × 30% 이상 + 참여연구원 3명 × 20% 이상');
     expect([value('판정'), value('투입 가능 참여율 합(%)'), value('참여할 수 있는 인원'), value('편성 가능 인건비 · 현물')]).toEqual(['충족', 360, 6, 28_800_000]);
     const h = t.findIndex((r) => r[0] === '이름');
-    expect(t[h]!.filter(Boolean)).toEqual(['이름', '직급', '투입 가능(%)', '늘어나는 시점', '3책5공', '편성 가능 인건비', '지급구분', '현금 가능 여부', '지급구분 제안', '판정']);
+    expect(t[h]!.filter(Boolean)).toEqual(['이름', '직급', '투입 가능(%)', '늘어나는 시점', '3책5공', '편성 가능 인건비', '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '최대 참여율(%)', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', '이번 배정 금액']);
     expect(t.slice(h + 1, h + 9).map((r) => [r[0], r[2]])).toEqual([['가상E', 100], ['가상C', 82], ['가상H', 70], ['가상B', 60], ['가상F', 25], ['가상D', 23], ['가상A', 1], ['가상G', 40]]);
-    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09부터 70%', '동시수행 2/5 · 책임 0/3', 28_800_000, '현물', '현물만', '현금 근거 없음 · 현물 고정', '가능']);
+    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09부터 70%', '동시수행 2/5 · 책임 0/3', 28_800_000, '현물', '현물만', '현금 근거 없음 · 현물 고정', '가능', null, 60, 20, 60, 40, 9_600_000]);
+    expect([value('배정 방식'), value('배정 후 회사 전체 잔여')]).toEqual(['최소 참여율', '311% (약 3.1명분) (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 40%)']);
     const cash = read({ ...data(), company: { size: 'sme', specialistRegistered: true } }).rows('신규 과제 검토_2027 신규_과제');
     expect(cash.find((r) => r[0] === '가상B')!.slice(6, 9)).toEqual(['현금', '현금 가능(전문연구사업자)', "제안 현금 · 직급 '연구원': 현물 우선 직급 아님"]);
     expect(cash.find((r) => r[0] === '편성 가능 인건비 · 현금')![1]).toBe(28_800_000);
     expect(wb.Sheets['신규 과제 검토_2027 신규_과제']![XLSX.utils.encode_cell({ r: h + 4, c: 5 })].z).toBe('#,##0');
+  });
+});
+
+describe('배정 방식 (D81)', () => {
+  it('목표 결과와 부족 원인, 여유 남기기. 사람별 금액을 빼면 한 사람의 금액이 드러나는 목표 결과도 뺌', () => {
+    const target: CapacityScenario = { ...SCENARIO, plan: { method: 'target', raisePI: true }, targetInKind: 40_000_000, margin: { personCap: 90, limitLast: true } };
+    const d = { ...data(), capacityScenarios: [target] };
+    const row = (over: Partial<ExportOptions>, key: string) => read(d, over).rows('신규 과제 검토_2027 신규_과제').find((r) => r[0] === key)?.[1];
+    expect(row({}, '배정 방식')).toBe('목표 인건비 맞추기 · 여유 큰 순 · 책임자도 올리기');
+    expect(row({}, '여유 남기기')).toBe('사람별 상한 90% · 회사 예비 여유 0% · 동시수행 상한이 되는 사람은 후순위');
+    expect(row({}, '목표 결과')).toBe('현물 목표 대비 16,000,000원 부족 (목표 40,000,000원 · 배정 24,000,000원) — 사람별 상한 때문에 4,800,000원 덜 채움 · 인력 부족 11,200,000원');
+    expect(row({ salary: 'noAmounts' }, '목표 결과')).toBe('현물 목표: 한 사람의 금액이라 제외');
+    expect(read(d, { salary: 'noAmounts' }).text).not.toMatch(/24,000,000|24000000/);
   });
 });
 

@@ -54,6 +54,30 @@ export function OptionalMoneyInput(props: {
   );
 }
 
+/** 참여율(%) 입력: 빈칸 = undefined, 소수 둘째 자리까지, max(기본 100)에서 자름 */
+export function PercentInput(props: { value: number | undefined; onChange: (v: number | undefined) => void; ariaLabel: string; placeholder?: string; max?: number; className?: string }) {
+  const [text, setText] = useState(props.value === undefined ? '' : String(props.value));
+  // 입력 중인 글자(예: '20.')는 값과 맞으면 그대로, 다른 가상 과제를 열어 값이 바뀌면 그 값으로
+  const inSync = text === '' ? props.value === undefined : Number(text) === props.value;
+  const shown = inSync ? text : props.value === undefined ? '' : String(props.value);
+  return (
+    <input
+      inputMode="decimal"
+      aria-label={props.ariaLabel}
+      placeholder={props.placeholder}
+      className={cx(inputCls, props.className ?? 'w-20', 'text-right tabular-nums')}
+      value={shown}
+      onChange={(e) => {
+        const t = e.target.value.replace(/[^\d.]/g, '');
+        setText(t);
+        if (t === '') return props.onChange(undefined);
+        const n = Math.floor(Math.round(Number(t) * 1e6) / 1e4) / 100;
+        if (Number.isFinite(n)) props.onChange(Math.min(props.max ?? 100, Math.max(0, n)));
+      }}
+    />
+  );
+}
+
 interface DateFieldProps {
   value: string;
   onChange: (v: string) => void;

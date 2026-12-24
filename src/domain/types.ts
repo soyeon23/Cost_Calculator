@@ -73,6 +73,8 @@ export interface Person {
   resignDate?: string;
   /** 입사일이 기본값으로 들어감 (직접 입력 전까지 ESTIMATED_INPUT 대상) */
   hireDateEstimated?: boolean;
+  /** 연구책임자 가능 (신규 과제 검토의 책임자 후보 맨 위에 보임, D81) */
+  piCapable?: true;
   /** 급여 이력. 각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 이력 적용 */
   salaryHistory: SalaryRecord[];
   leaves: Leave[];
@@ -271,6 +273,30 @@ export interface ReviewPick {
   rate: number;
   /** 지급구분. 없으면 재원 제안값(engine/suggest.ts) */
   fund?: 'cash' | 'inKind';
+  /** 연차마다 다를 때만(키 = 연차, 없는 연차 = 미참여). rate는 그중 가장 큰 값 (D81) */
+  years?: Record<number, number>;
+}
+
+/** 신규 과제 검토의 배정 방식 (D81) */
+export interface ReviewPlanInput {
+  /** 최소 참여율 / 목표 인건비 맞추기 / 여유 최대 */
+  method: 'min' | 'target' | 'max';
+  /** 목표를 채우는 순서. 없으면 여유 큰 순, salary = 연봉 높은 순 */
+  order?: 'salary';
+  /** 책임자도 올리기 (기본 꺼짐) */
+  raisePI?: true;
+  /** 책임자 참여율(%). 없으면 최소 참여율 */
+  piRate?: number;
+}
+
+/** 여유 남기기 (D81). 관리 기준이며 규정 수치가 아님 */
+export interface ReviewMargin {
+  /** 배정 후 한 사람의 총 참여율 상한(%). 없으면 100 */
+  personCap?: number;
+  /** 배정 후 남길 회사 전체 잔여(%, 300 = 3명분). 없으면 0 */
+  reserve?: number;
+  /** 배정 후 동시수행 상한에 닿는 사람은 후순위 */
+  limitLast?: true;
 }
 
 /**
@@ -305,6 +331,12 @@ export interface CapacityScenario {
   /** 목표 인건비(원) */
   targetCash?: number;
   targetInKind?: number;
+  /** 연차별 목표 인건비(원, 키 = 연차). 있으면 신규 과제 검토는 이 값을 쓰고, 위 두 값은 그 합 (D81) */
+  targetByYear?: Record<number, { cash?: number; inKind?: number }>;
+  /** 신규 과제 검토의 배정 방식 (D81). 없으면 최소 참여율 */
+  plan?: ReviewPlanInput;
+  /** 여유 남기기 (D81). 없으면 상한 100% · 예비 0 (D81 이전에 저장한 검토안) */
+  margin?: ReviewMargin;
   /** 가정: 신규 채용 (월급여 원, 입사일 YYYY-MM-DD 또는 YYYY-MM, 인원 수) */
   newHire?: { monthlyPay: number; hireDate: string; count: number };
   /** 가정: 연봉 인상 (율 %, 대상) */

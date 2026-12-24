@@ -5,7 +5,7 @@
  * - 검토안을 볼 때는 그 검토안 자신을 뺀다.
  */
 import type { CapacityScenario, Dataset } from '../domain/types';
-import { computeReview, reviewToProject, type ReviewPick } from './projectReview';
+import { computeReview, reviewToProject, type ReviewPerson, type ReviewPick } from './projectReview';
 
 export type AssumedScenario = CapacityScenario & { assumed: ReviewPick[] };
 
@@ -31,7 +31,8 @@ export type AssumptionProblem = { personId: string; kind: 'missing' | 'absent' |
 
 /** 켠 뒤에 데이터나 다른 가정이 바뀌어 더는 맞지 않는 사람. 자동으로 끄지 않고 '다시 확인 필요'로 알린다 */
 export function assumptionProblems(d: Dataset, s: AssumedScenario): AssumptionProblem[] {
-  const { personIds: _all, staffing: _need, ...rest } = s; // 정해 둔 사람만 보므로 대상 인원과 필요 인력 조건은 뺌
+  const { personIds: _all, staffing: _need, plan: _plan, ...rest } = s; // 정해 둔 사람만 보므로 대상 인원·필요 인력·배정 방식은 뺌
+  const over = (x: ReviewPick, p: ReviewPerson) => (x.years ? p.byYear.some((y) => Math.round((x.years![y.year] ?? 0) * 100) > y.usableBp) : Math.round(x.rate * 100) > p.usableBp);
   const review = new Map(computeReview(withAssumptions(d, s.id), rest).persons.map((p) => [p.personId, p]));
   return s.assumed.flatMap((x): AssumptionProblem[] => {
     const p = review.get(x.personId);
@@ -41,7 +42,7 @@ export function assumptionProblems(d: Dataset, s: AssumedScenario): AssumptionPr
         ? 'absent'
         : p.limit?.concurrent !== undefined || (x.role === 'PI' && p.limit?.pi !== undefined)
           ? 'limit'
-          : Math.round(x.rate * 100) > p.usableBp
+          : over(x, p)
             ? 'over'
             : x.fund === 'cash' && !p.canCash
               ? 'fund'
