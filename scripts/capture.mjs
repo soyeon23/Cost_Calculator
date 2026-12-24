@@ -6,7 +6,8 @@
 //   node scripts/capture.mjs --data data/private/company.json 앱 형식(Dataset) JSON
 //   node scripts/capture.mjs --empty                          빈 화면 (과제 0개)
 //   node scripts/capture.mjs --projects-only data/private/company.json   빈 화면 (과제만, 연구원 0명)
-//   --excel 을 붙이면 상세 결과 › 계상표의 '엑셀 내려받기'를 눌러 data/private/exports/ 에 저장 (화면 캡처는 생략)
+//   --excel 을 붙이면 검토안을 하나 저장하고 '엑셀 내보내기'로 data/private/exports/ 에 저장 (화면 캡처는 생략)
+//   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
@@ -22,6 +23,7 @@ const opt = (name, def) => {
 const sample = args.includes('--sample');
 const empty = args.includes('--empty');
 const excel = args.includes('--excel');
+const settlement = args.includes('--settlement');
 const projectsOnly = opt('projects-only');
 const dataFile = opt('data') ?? projectsOnly;
 if (!sample && !empty && !dataFile) {
@@ -109,14 +111,45 @@ try {
   await sleep(800);
   const err = await ev(`document.querySelector('[role=alert]')?.innerText ?? ''`);
   if (err) console.log('불러오기 오류:', err);
+  /** 입력칸에 쓰고 벗어남 (React 상태까지 바뀌게) */
+  const type = (label, value) =>
+    ev(`(() => { const el = document.querySelector('[aria-label=${JSON.stringify(label)}]'); if (!el) return false; el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.blur(); return true; })()`);
+  /** 신규 과제 검토에 가상 과제를 넣음 (사람이 있을 때만) */
+  const fillReview = async () => {
+    if (!(await click('신규 과제 검토'))) return false;
+    await sleep(300);
+    for (const [label, value] of [
+      ['과제명', '2027 신규 가상 과제(검토)'],
+      ['사업기간 시작', '2027-04-01'],
+      ['사업기간 종료', '2028-12-31'],
+      ['연구책임자 인원', '1'],
+      ['연구책임자 최소 참여율', '20'],
+      ['참여연구원 인원', '1'],
+      ['참여연구원 최소 참여율', '30'],
+      ['공고일', '2027-01-15'],
+    ])
+      if (!(await type(label, value))) problems.push(`입력칸 없음: ${label}`);
+    return true;
+  };
+  if (settlement) {
+    await click('설정');
+    await sleep(300);
+    await ev(`[...document.querySelectorAll('label')].find((l) => l.textContent.trim() === '급여 정산 기능 사용')?.click()`);
+    await sleep(300);
+  }
   if (excel) {
     const dir = resolve('data/private/exports');
     mkdirSync(dir, { recursive: true });
     await send('Log.enable');
     await send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: dir, eventsEnabled: true });
-    await click('상세 결과');
-    await click('계상표');
+    await fillReview();
+    await click('검토안 저장');
     await sleep(300);
+    await click('참여율 현황');
+    await sleep(300);
+    await type('기준 시점', '2027-02-01');
     await click('엑셀 내보내기');
     await sleep(300);
     await click('내려받기');
@@ -130,19 +163,41 @@ try {
     console.log(problems.length ? '콘솔 오류: ' + problems.join(' / ') : '콘솔 오류 없음 (CSP 포함)');
     ws.close();
   } else {
-  await click('계산기');
-  await shot('1-calc');
+  // 참여율 현황 (D66): 예시 과제 3개가 모두 진행 중인 날을 기준 시점으로
+  await click('참여율 현황');
+  await sleep(300);
+  if (sample) await type('기준 시점', '2027-02-01');
+  await shot('rate-status');
   if (!empty && !projectsOnly) {
+    // 첫 번째 사람의 배정 창 (D65)
+    await ev(`document.querySelector('[data-cell="0-0"] input, [data-cell="0-0"] button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 260 }))`);
+    await sleep(300);
+    if (await click('모든 과제 배정')) {
+      await shot('assign');
+      await click('취소');
+    } else problems.push('배정 창을 열지 못함');
+    // 신규 과제 검토 (D68)와 과제 만들기 확인 창
+    if (await fillReview()) {
+      await shot('review', true);
+      if (await click('이 구성으로 과제 만들기')) {
+        await shot('review-create');
+        await click('취소');
+      }
+    }
+    await click('상세 결과');
+    await click('월별 히트맵');
+    await shot('heatmap');
+    await click('설정');
+    await shot('settings');
+  }
+  if (settlement && (await click('계산기'))) {
+    await shot('1-calc');
     // 정상 인원까지 모두 펼친 전체 길이
     await ev(`[...document.querySelectorAll('button')].find(b=>/^정상 \\d+명 더 보기$/.test(b.textContent.trim()))?.click()`);
     await shot('2-calc-all', true);
     await click('상세 결과');
     await click('계상표');
     await shot('3-detail-table');
-    await click('참여율 현황');
-    await shot('4-detail-heatmap');
-    await click('설정');
-    await shot('5-settings');
     // 협약 비교(별지 제3호서식 A4 인쇄용 보기) → 과제 패널 → 목표 금액 맞추기 창 (D42·D43)
     await click('상세 결과');
     if (await click('협약 비교')) {
@@ -152,15 +207,12 @@ try {
         if (await ev(`(() => { const b = document.querySelector('button[aria-label="1차년도 목표 금액 맞추기"]'); b?.click(); return !!b; })()`)) await shot('7-goal-seek');
       }
     }
-    // 추가 과제 여력 (fix-batch-2, D44): 창을 닫으려고 새로고침(데이터는 그대로) → 가상 과제 입력 → 결과 전체
+    // 월별 금액·필요 인상률 (fix-batch-2, D44): 창을 닫으려고 새로고침(데이터는 그대로) → 가상 과제 입력 → 결과 전체
     await send('Page.reload');
     await sleep(1500);
     await ev('window.confirm = () => true');
-    if (await click('추가 과제 여력')) {
-      const type = (label, value) =>
-        ev(`(() => { const el = document.querySelector('[aria-label=${JSON.stringify(label)}]'); if (!el) return false;
-          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, ${JSON.stringify(value)});
-          el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await click('신규 과제 검토');
+    if (await click('월별 금액·필요 인상률')) {
       await type('가상 과제명', '2027 신규 가상 과제(검토)');
       await type('과제 기간 시작', '2027-01-01');
       await type('과제 기간 종료', '2027-12-31');
@@ -168,17 +220,24 @@ try {
       await type('목표 현물', '150000000');
       await shot('8-capacity', true);
     }
-    // 인원·참여율 표 (D61): 기준 연도는 마지막 해가 아닌 2027년(예시 과제 3개가 모두 있는 해)
-    if (await click('인원·참여율')) {
-      await ev(`(() => { const s = document.querySelector('[aria-label="기준 연도"]'); if (![...s.options].some((o) => o.value === '2027')) return;
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '2027'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      await shot('9-rate-sheet');
-    }
   }
+  console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
   ws.close();
   }
 } finally {
+  const closed = new Promise((r) => chrome.once('exit', r));
   chrome.kill();
-  await sleep(500);
-  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  await Promise.race([closed, sleep(3000)]);
+  // Chrome의 자식 프로세스가 임시 프로필을 잠깐 더 잡고 있을 수 있음
+  for (let i = 0; existsSync(profile); i++) {
+    await sleep(500);
+    try {
+      rmSync(profile, { recursive: true, force: true });
+    } catch (e) {
+      if (i >= 10) {
+        console.log('임시 프로필을 지우지 못함:', profile, e.code);
+        break;
+      }
+    }
+  }
 }

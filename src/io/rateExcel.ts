@@ -110,7 +110,7 @@ export function rateStatusSheet(d: Dataset, o: ExportOptions): SheetData {
     rows,
     amountCols: [],
     formats,
-    colWidths: [12, ...(position ? [12] : []), ...cols.flatMap(() => [10, 12]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' ? 24 : t.includes('인건비') ? 20 : t === '연봉' ? 15 : 11))],
+    colWidths: [12, ...(position ? [12] : []), ...cols.flatMap(() => [16, 16]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' ? 24 : t.includes('인건비') ? 20 : t === '연봉' ? 15 : 11))],
     merges: [
       ...cols.flatMap((_, i) => [3, 4].map((r) => merge(r, lead.length + i * 2, r, lead.length + i * 2 + 1))),
       ...[...lead.keys(), ...tail.map((_, i) => lead.length + cols.length * 2 + i)].map((c) => merge(4, c, 5, c)),
@@ -180,7 +180,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     ]);
   }
   rows.push([], [REVIEW_NOTICE], [FUND_NOTE]);
-  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 28, 26, ...(amount ? [18] : []), 12, 52] };
+  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 12, 52] };
 }
 
 /** 급여 정산 시트가 들어가는지: 기능을 켰고, 사람별 금액을 빼지 않을 때 */
