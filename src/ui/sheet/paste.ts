@@ -52,7 +52,15 @@ export interface PasteHeld {
   to: string;
   reason: string;
 }
+/** 머리글의 과제명과 같은 과제가 없음 */
+export interface PasteMissing {
+  name: string;
+  /** 넣지 못한 참여율 칸 수 */
+  cells: number;
+  similar: { id: string; name: string }[];
+}
 export interface PastePlan {
+  missing: PasteMissing[];
   changes: PasteChange[];
   held: PasteHeld[];
   newPeople: string[];
@@ -104,16 +112,19 @@ const plain = (t: string) => t.replace(/\(.*?\)|\*/g, '').trim();
 const FIELD_BY_LABEL = new Map(COLUMNS.map((c) => [COLUMN_LABEL[c], c]));
 
 /** 붙여넣은 열이 뜻하는 것. fund의 projectIds = 지급구분이 붙는 과제 */
-type Target = { kind: Column } | { kind: 'rate'; projectId: string; label: string } | { kind: 'fund'; projectIds: string[]; label: string } | { kind: 'skip' };
+type Target = { kind: Column } | { kind: 'rate'; projectId: string; label: string } | { kind: 'fund'; projectIds: string[]; label: string } | { kind: 'missing'; name: string } | { kind: 'skip' };
 
 const FUND_HEAD = /^(지급|재원|현금\/?현물)구분$|^지급방식$/;
 const RATE_HEAD = /^참여율(\(%\))?$/;
 /** 이 앱의 표·엑셀에 있는 계산된 열: 알리지 않고 넘어감 */
-const COMPUTED = /^(합계|잔여|잔여참여율|3책5공|상태|(연간)?추가가능인건비|no\.?|번호|순번)$/;
+const COMPUTED = /^(합계|소계|총계|참여율합계|총참여율|외부과제|잔여|잔여참여율|3책5공|상태|(연간)?추가가능인건비|no\.?|번호|순번)$/;
 
-function projectOf(d: Dataset, text: string): Project | 'many' | undefined {
+/** 이름 비교: 띄어쓰기·대소문자 무시. aliases = 사용자가 '이 과제'라고 고른 머리글 (norm한 이름 → 과제 id) */
+function projectOf(d: Dataset, text: string, aliases: PasteInput['aliases']): Project | 'many' | undefined {
   const t = norm(text);
   if (t === '') return undefined;
+  const picked = d.projects.find((p) => p.id === aliases?.[t]);
+  if (picked) return picked;
   const found = d.projects.filter((p) => norm(p.name) === t || norm(p.code) === t);
   return found.length > 1 ? 'many' : found[0];
 }
@@ -125,7 +136,43 @@ interface Head {
   unknown: { text: string; reason: string }[];
 }
 
-function readHead(d: Dataset, cells: string[][]): Head {
+/** aliases에 쓰는 열쇠 */
+export const aliasKey = norm;
+
+/** 글자를 두 자씩 끊어 겹치는 정도 (0~1) */
+function likeness(a: string, b: string): number {
+  const pairs = (t: string) => Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2));
+  const [x, y] = [pairs(a), pairs(b)];
+  const rest = [...y];
+  let same = 0;
+  for (const p of x) {
+    const i = rest.indexOf(p);
+    if (i >= 0) {
+      rest.splice(i, 1);
+      same++;
+    }
+  }
+  return x.length + y.length === 0 ? 0 : (2 * same) / (x.length + y.length);
+}
+
+/** 이름이 비슷한 과제 (한쪽이 다른 쪽을 품거나 글자가 많이 겹침). 이미 다른 열에 맞춘 과제는 뺌 */
+function similarProjects(d: Dataset, name: string, used: ReadonlySet<string>): { id: string; name: string }[] {
+  const letters = (t: string) => norm(t).replace(/[^\p{L}\p{N}]/gu, '');
+  const t = letters(name);
+  return d.projects
+    .filter((p) => !used.has(p.id))
+    .map((p) => {
+      const n = letters(p.name);
+      const inside = Math.min(n.length, t.length) >= 2 && (n.includes(t) || t.includes(n));
+      return { id: p.id, name: projectName(p), score: inside ? 1 : likeness(n, t) };
+    })
+    .filter((x) => x.score >= 0.6)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map(({ id, name: label }) => ({ id, name: label }));
+}
+
+function readHead(d: Dataset, cells: string[][], aliases: PasteInput['aliases']): Head {
   const [first = [], second = []] = cells;
   const none: Head = { targets: [], lines: 0, unknown: [] };
   if (first.some((t) => readNumber(t.replace(/,/g, '')))) return none;
@@ -134,18 +181,27 @@ function readHead(d: Dataset, cells: string[][]): Head {
   const unknown: Head['unknown'] = [];
   type Raw = Target | { kind: 'fund'; projectIds?: undefined } | undefined;
   let group: Project | undefined; // 병합된 과제명
+  let lost: string | undefined; // 병합된 과제명인데 그런 과제가 없음
+  /** 그 열이 참여율로 보이는지: 채워진 칸의 절반 이상이 참여율로 읽힘 */
+  const hasRates = (i: number) => {
+    const filled = cells.slice(double ? 2 : 1).flatMap((r) => (isEmpty(r[i] ?? '') ? [] : [r[i]!]));
+    return filled.length > 0 && filled.filter((t) => readPastedRate(t, false) !== undefined).length * 2 >= filled.length;
+  };
   const raw = Array.from({ length: Math.max(first.length, double ? second.length : 0) }, (_, i): Raw => {
     const top = first[i] ?? '';
     const sub = double ? (second[i] ?? '') : '';
     const field = FIELD_BY_LABEL.get(plain(top)) ?? FIELD_BY_LABEL.get(plain(sub));
     if (field) {
       group = undefined;
+      lost = undefined;
       return { kind: field };
     }
     if (top === '' && sub === '') return undefined;
+    if (top !== '') lost = undefined;
+    else if (lost !== undefined) return FUND_HEAD.test(norm(plain(sub))) ? { kind: 'skip' } : { kind: 'missing', name: lost };
     // '과제X 참여율' · '과제X 지급구분'처럼 한 칸에 함께 쓴 머리글
     const suffix = /^(.+?)\s*(참여율(?:\(%\))?|지급\s*구분)$/.exec(top);
-    const pj = projectOf(d, top) ?? (suffix ? projectOf(d, suffix[1]!) : undefined);
+    const pj = projectOf(d, top, aliases) ?? (suffix ? projectOf(d, suffix[1]!, aliases) : undefined);
     if (pj === 'many') {
       group = undefined;
       unknown.push({ text: top, reason: '같은 이름의 과제가 둘 이상 · 과제번호로 쓰세요' });
@@ -154,10 +210,21 @@ function readHead(d: Dataset, cells: string[][]): Head {
     if (pj) group = pj;
     else if (top !== '' && !isSub(top)) {
       group = undefined;
-      if (!COMPUTED.test(norm(plain(top)))) unknown.push({ text: top, reason: '표에 없는 열이라 쓰지 않음 (과제명 또는 과제번호로 쓰세요)' });
+      if (COMPUTED.test(norm(plain(top)))) return { kind: 'skip' };
+      const part = sub || (suffix?.[2] ?? '');
+      const name = (sub === '' && suffix ? suffix[1]! : top).trim();
+      if (part !== '' && FUND_HEAD.test(norm(plain(part)))) {
+        if (sub !== '') lost = name;
+        return { kind: 'skip' }; // 없는 과제의 지급구분. 과제가 없다는 안내는 참여율 열에서
+      }
+      if (hasRates(i)) {
+        if (sub !== '') lost = name;
+        return { kind: 'missing', name };
+      }
+      unknown.push({ text: top, reason: '표에 없는 열이라 쓰지 않음 (과제명 또는 과제번호로 쓰세요)' });
       return { kind: 'skip' };
     }
-    const what = sub || (pj ? (suffix && projectOf(d, top) === undefined ? suffix[2]! : '') : top);
+    const what = sub || (pj ? (suffix && projectOf(d, top, aliases) === undefined ? suffix[2]! : '') : top);
     const fund = FUND_HEAD.test(norm(plain(what)));
     const bound = pj || (double && top === '' ? group : undefined);
     if (bound) return fund ? { kind: 'fund', projectIds: [bound.id], label: `${projectName(bound)} 지급구분` } : { kind: 'rate', projectId: bound.id, label: projectName(bound) };
@@ -165,15 +232,16 @@ function readHead(d: Dataset, cells: string[][]): Head {
     unknown.push({ text: top || sub, reason: '어느 과제의 참여율인지 알 수 없음 · 머리글에 과제명을 넣으세요' });
     return undefined;
   });
-  if (!raw.some((t) => t && t.kind !== 'skip')) return none;
+  if (!raw.some((t) => t && t.kind !== 'skip' && t.kind !== 'missing')) return none;
 
-  const rates = raw.flatMap((t, i) => (t?.kind === 'rate' ? [{ i, id: t.projectId, label: t.label }] : []));
+  // 없는 과제의 열도 자리를 차지해야 그 옆의 지급구분이 다른 과제에 붙지 않는다
+  const rates = raw.flatMap((t, i): { i: number; id: string | undefined; label: string }[] => (t?.kind === 'rate' ? [{ i, id: t.projectId, label: t.label }] : t?.kind === 'missing' ? [{ i, id: undefined, label: t.name }] : []));
   const loose = raw.flatMap((t, i) => (t?.kind === 'fund' && !t.projectIds ? [i] : []));
   const before = loose.length > 0 && rates.length > 0 && loose[0]! < rates[0]!.i;
   const targets = raw.map((t, i): Target | undefined => {
     if (t?.kind !== 'fund' || t.projectIds) return t as Target | undefined;
     const to = loose.length === 1 && rates.length > 1 ? rates : [before ? rates.find((r) => r.i > i) : rates.filter((r) => r.i < i).at(-1)].filter((r) => r !== undefined);
-    return { kind: 'fund', projectIds: to.map((r) => r.id), label: to.length === 1 ? `${to[0]!.label} 지급구분` : OPTIONAL_LABEL.fund };
+    return { kind: 'fund', projectIds: to.flatMap((r) => r.id ?? []), label: to.length === 1 ? `${to[0]!.label} 지급구분` : OPTIONAL_LABEL.fund };
   });
   return { targets, lines: double ? 2 : 1, unknown };
 }
@@ -184,7 +252,7 @@ function spansText(p: PairRate): string {
   return `연차별 ${list.slice(0, 3).join(', ')}${list.length > 3 ? ` 외 ${list.length - 3}구간` : ''}`;
 }
 
-const looksLikeName =(t: string) => t !== '' && !UNDECIDED.test(t) && !readNumber(t.replace(/,/g, '')) && !/^\d[\d.\-/ ]*$/.test(t) && readWon(t) === null;
+const looksLikeName = (t: string) => t !== '' && !UNDECIDED.test(t) && !readNumber(t.replace(/,/g, '')) && !/^\d[\d.\-/ ]*$/.test(t) && readWon(t) === null;
 
 export interface PasteInput {
   cells: string[][];
@@ -195,6 +263,8 @@ export interface PasteInput {
   mode?: RatioMode;
   /** '바꾸지 않는 칸'도 전체 기간 값 하나로 바꿈 */
   overwrite?: boolean;
+  /** '혹시 이 과제인가요?'에서 고른 과제: aliasKey(머리글) → 과제 id */
+  aliases?: Readonly<Record<string, string>>;
   /** 급여 정산 기능을 켰는지: '현금'의 세부 재원 확인을 알림 */
   settlement?: boolean;
   ym: string;
@@ -205,7 +275,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const { cells, cols, ym, newId } = input;
   const at = input.at ?? { row: 0, col: 0 };
   const problems: PasteProblem[] = [];
-  const head = readHead(d, cells);
+  const head = readHead(d, cells, input.aliases);
 
   // 열 맞추기: map[붙여넣은 열] = 뜻
   let map: (Target | undefined)[];
@@ -224,7 +294,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const nameAt = map.findIndex((c) => c?.kind === 'name');
   const body = cells.slice(head.lines).map((line, i) => ({ line, no: i + head.lines + 1 }));
 
-  const rateTexts = body.flatMap(({ line }) => line.filter((_, i) => map[i]?.kind === 'rate'));
+  const rateTexts = body.flatMap(({ line }) => line.filter((_, i) => map[i]?.kind === 'rate' || map[i]?.kind === 'missing'));
   const ratioChoice = looksLikeRatio(rateTexts);
   const ratio = ratioChoice && input.mode !== 'asis';
   const mixed = rateTexts.some((t) => (readNumber(t)?.value ?? 0) > 1);
@@ -233,6 +303,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const created: { id: string; row: PeopleRow }[] = [];
   const updated = new Map<string, Person>();
   const held: PasteHeld[] = [];
+  const lostCells = new Map<string, number>(map.flatMap((t) => (t?.kind === 'missing' ? [[t.name, 0]] : [])));
   const edits: { personId: string; projectId: string; rate?: number | null; fund?: 'cash' | 'inKind'; whole?: boolean }[] = [];
   const used = new Map<string, number>();
   let kept = 0;
@@ -282,6 +353,10 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
         return;
       }
       if (c.kind === 'fund' || c.kind === 'skip') return;
+      if (c.kind === 'missing') {
+        if (!isEmpty(text) && readPastedRate(text, ratio) !== undefined) lostCells.set(c.name, lostCells.get(c.name)! + 1);
+        return;
+      }
       if (text === '' || (c.kind === 'rate' && isEmpty(text))) return void kept++;
       if (c.kind !== 'rate') return void pastedFields.push({ col: c.kind, text });
       const { projectId } = c;
@@ -361,7 +436,9 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
     else if (row !== before) updated.set(person.id, toPersons([row], [person], ym)[0]!);
   });
 
+  const matched = new Set(map.flatMap((t) => (t?.kind === 'rate' ? [t.projectId] : [])));
   return {
+    missing: [...lostCells].map(([name, count]) => ({ name, cells: count, similar: similarProjects(d, name, matched) })),
     changes,
     held,
     newPeople: created.map((x) => x.row.name),

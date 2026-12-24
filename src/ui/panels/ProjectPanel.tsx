@@ -16,7 +16,7 @@ import { Secret } from '../components/Secret';
 import { TagList } from '../components/Tag';
 import { appStore, useApp, useSettlement } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
-import { isDefaultAssignment, normalizeDateInput, projectSpan } from '../calculator/model';
+import { createProject, isDefaultAssignment, normalizeDateInput, projectSpan } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
 import { zodMessages } from '../zodMessages';
@@ -70,21 +70,6 @@ const ADD_YEAR_NOTE = {
   last: '마지막 연차의 종료월을 먼저 확인하세요',
 } as const;
 
-function newProject(presetId: string): Project {
-  return {
-    id: newId('project'),
-    code: '',
-    name: '',
-    agency: '',
-    periods: [], // 협약 기간을 넣으면 연차를 자동으로 나눔 (C11). 시작월은 빈칸으로 시작
-    rulePresetId: presetId,
-    projectType: 'rnd',
-    countsTowardLimit: true,
-    partialMonth: 'daily', // 새 과제 기본값 (D37). 이전 데이터는 값이 없어 한 달
-    roundingOverride: { unit: 1000, position: 'row' }, // 새 과제 기본값 (D38). 이전 데이터는 값이 없어 프리셋 · 셀별
-  };
-}
-
 /** 스키마 외 연차 구성 검사: 연차 1부터 연속, 기간이 앞 연차 뒤에 오도록 */
 function periodErrors(rows: PeriodRow[]): string[] {
   const errs: string[] = [];
@@ -104,7 +89,7 @@ export function ProjectPanel({ projectId }: { projectId: string }) {
   const close = () => navStore.getState().openPanel(undefined);
   const existing = projects.find((p) => p.id === projectId);
   if (!existing && projectId !== NEW_PROJECT) return null;
-  const initial = existing ?? newProject(presets[0]?.id ?? 'default');
+  const initial = existing ?? createProject(newId('project'), presets[0]?.id ?? 'default');
   return <ProjectForm key={projectId} initial={initial} isNew={!existing} onClose={close} />;
 }
 

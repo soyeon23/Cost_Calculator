@@ -1,13 +1,15 @@
 /** 붙여넣기 미리보기 (수정 묶음 3, D62): 바뀌는 칸·새로 만들 사람·못 읽은 값을 보고 [반영]을 눌러야 저장된다 */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Dataset } from '../../domain/types';
+import type { Dataset, Project } from '../../domain/types';
 import { useSettlement } from '../../store';
 import { thisMonth } from '../calculator/model';
 import { MASK, Secret } from '../components/Secret';
 import { parseClipboard } from '../people/model';
 import { btn, cx, newId } from '../util';
-import type { SheetCol } from './model';
-import { planPaste, type PastePlan, type RatioMode } from './paste';
+import { fullRange } from '../calculator/tags';
+import { MissingProjects } from './MissingProjects';
+import { rateColumn, type SheetCol } from './model';
+import { aliasKey, planPaste, type PastePlan, type RatioMode } from './paste';
 
 export function PasteDialog(props: {
   dataset: Dataset;
@@ -22,20 +24,27 @@ export function PasteDialog(props: {
   const [text, setText] = useState(props.text);
   const [mode, setMode] = useState<RatioMode>('ratio');
   const [overwrite, setOverwrite] = useState(false);
+  /** 여기서 만든 과제. [반영]을 눌러야 함께 저장된다 */
+  const [drafts, setDrafts] = useState<Project[]>([]);
+  const [aliases, setAliases] = useState<Record<string, string>>({});
   const ref = useRef<HTMLDivElement>(null);
   const settlement = useSettlement();
   const plans = useMemo(() => {
     if (text === undefined) return undefined;
-    const make = (all: boolean) => planPaste(dataset, { cells: parseClipboard(text), cols, at, mode, overwrite: all, settlement, ym: thisMonth(), newId: () => newId('id') });
+    const withDrafts = (d: Dataset): Dataset => (drafts.length > 0 ? { ...d, projects: [...d.projects, ...drafts] } : d);
+    const make = (all: boolean): PastePlan => {
+      const p = planPaste(withDrafts(dataset), { cells: parseClipboard(text), cols, at, mode, overwrite: all, aliases, settlement, ym: thisMonth(), newId: () => newId('id') });
+      return { ...p, apply: (now) => p.apply(withDrafts(now)) };
+    };
     const base = make(false);
     // 목록은 선택을 켜도 그대로 보여 준다 (무엇이 바뀌는지 알 수 있게)
     return { held: base.held, plan: overwrite && base.held.length > 0 ? make(true) : base };
-  }, [dataset, cols, text, at, mode, overwrite, settlement]);
+  }, [dataset, cols, text, at, mode, overwrite, settlement, drafts, aliases]);
   const plan = plans?.plan;
   const held = plans?.held ?? [];
   useEffect(() => ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(), [text]);
   const checks = plan?.changes.filter((c) => c.check).length ?? 0;
-  const empty = !plan || (plan.changes.length === 0 && plan.newPeople.length === 0);
+  const empty = !plan || (plan.changes.length === 0 && plan.newPeople.length === 0 && drafts.length === 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/20 py-12" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -64,6 +73,26 @@ export function PasteDialog(props: {
           </>
         ) : (
           <>
+            {plan.missing.length > 0 && (
+              <MissingProjects
+                missing={plan.missing}
+                presetId={dataset.presets[0]?.id ?? 'default'}
+                onCreate={(p) => setDrafts((x) => [...x, p])}
+                onPick={(name, id) => setAliases((x) => ({ ...x, [aliasKey(name)]: id }))}
+              />
+            )}
+            {drafts.length > 0 && (
+              <ul data-testid="paste-drafts" className="space-y-1 rounded-lg border border-sage-200 bg-sage-50 px-3 py-2 text-[13px]">
+                {drafts.map((p) => (
+                  <li key={p.id}>
+                    새 과제: <span className="font-medium">{p.name}</span> · {fullRange(rateColumn(p, '').span!)} · {p.countsTowardLimit ? '3책5공 산입' : '3책5공 미산입'} · [반영]을 누르면 함께 저장{' '}
+                    <button type="button" className={btn.link} aria-label={`${p.name} 만들기 취소`} onClick={() => setDrafts((x) => x.filter((y) => y.id !== p.id))}>
+                      만들기 취소
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <p data-testid="paste-summary" className="font-medium">
               바뀌는 칸 {plan.changes.length} · 새로 만들 사람 {plan.newPeople.length}명 · 못 읽은 값 {plan.problems.length}
               {plan.held.length > 0 && <span className="text-orange-700"> · 바꾸지 않는 칸 {plan.held.length}</span>}

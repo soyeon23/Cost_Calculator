@@ -362,6 +362,35 @@ describe('붙여넣기', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('과제가 없으면 경고와 칸 수, [과제 만들기] 후 다시 계산해 참여율 반영. [반영] 전에는 저장하지 않고 한 번에 되돌림', () => {
+    open(base({ projects: [] }));
+    const before = current();
+    fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));
+    fireEvent.paste(dialog().getByLabelText('엑셀에서 복사한 내용'), { clipboardData: { getData: () => '이름\t과제X\t과제Y\n가상A\t51%\t26%\n가상B\t30%\t' } });
+    expect(dialog().getByTestId('paste-missing').textContent).toContain("과제 '과제X', '과제Y'를 찾을 수 없어 참여율 3칸을 넣지 않습니다");
+    expect((dialog().getByRole('button', { name: '반영' }) as HTMLButtonElement).disabled).toBe(true);
+    const make = (name: string, start: string, end: string) => {
+      fireEvent.change(dialog().getByLabelText(`${name} 사업기간 시작`), { target: { value: start } });
+      fireEvent.change(dialog().getByLabelText(`${name} 사업기간 종료`), { target: { value: end } });
+      fireEvent.click(within(dialog().getByRole('group', { name })).getByRole('button', { name: '과제 만들기' }));
+    };
+    make('과제X', '2027-12-31', '2025-04-01');
+    expect(dialog().getByTestId('paste-missing').textContent).toContain('시작일과 종료일을 확인하세요');
+    make('과제X', '20250401', '2027-12-31');
+    expect(dialog().getByTestId('paste-missing').textContent).toContain("과제 '과제Y'를 찾을 수 없어 참여율 1칸을 넣지 않습니다");
+    expect(dialog().getByTestId('paste-summary').textContent).toContain('바뀌는 칸 2');
+    fireEvent.click(dialog().getByLabelText('과제Y 3책5공 산입'));
+    make('과제Y', '2025-09', '2027-08');
+    expect(dialog().queryByTestId('paste-missing')).toBeNull();
+    expect(current()).toBe(before);
+    fireEvent.click(dialog().getByRole('button', { name: '반영' }));
+    expect(current().projects.map((p) => [p.name, p.countsTowardLimit, p.periods.length, p.periods[0]!.start, p.periods.at(-1)!.end])).toEqual([['과제X', true, 3, '2025-04', '2027-12'], ['과제Y', false, 3, '2025-09', '2027-08']]);
+    const [x, y] = current().projects.map((p) => p.id);
+    expect(saved()).toEqual([['a', x, '2025-04', '2027-12', 51], ['a', y, '2025-09', '2027-08', 26], ['b', x, '2025-04', '2027-12', 30]]);
+    ctrlZ();
+    expect(current()).toBe(before);
+  });
+
   it("일부 기간만 넣은 칸: '바꾸지 않는 칸' 목록, [전체 기간 값으로 바꾸기]를 켜야 바뀜", () => {
     open(base({ assignments: [asg('x', 10, { end: '2025-12', autoSpan: undefined as never })] }));
     fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));

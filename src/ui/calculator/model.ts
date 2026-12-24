@@ -38,7 +38,23 @@ export const hireYmOf = (p: Pick<Person, 'hireDate'>): YearMonth | undefined => 
   return ym && isYearMonth(ym) ? ym : undefined;
 };
 
-/** 사람 추가 창·인원·참여율 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
+/** 새 과제의 기본값. 사업기간은 비워 둠 */
+export function createProject(id: string, rulePresetId: string): Project {
+  return {
+    id,
+    code: '',
+    name: '',
+    agency: '',
+    periods: [], // 협약 기간을 넣으면 연차를 자동으로 나눔 (C11). 시작월은 빈칸으로 시작
+    rulePresetId,
+    projectType: 'rnd',
+    countsTowardLimit: true,
+    partialMonth: 'daily', // 새 과제 기본값 (D37). 이전 데이터는 값이 없어 한 달
+    roundingOverride: { unit: 1000, position: 'row' }, // 새 과제 기본값 (D38). 이전 데이터는 값이 없어 프리셋 · 셀별
+  };
+}
+
+/** 사람 추가 창·참여율 현황 표: 이름만 필수. 연봉은 기본급으로 넣고 4대보험·퇴직급여충당금은 비워 둠 (D51) */
 export function createQuickPerson(
   id: string,
   input: { name: string; position?: string; annual?: number; hireDate?: string; resignDate?: string },

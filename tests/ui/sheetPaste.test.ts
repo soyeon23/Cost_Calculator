@@ -6,7 +6,7 @@ import { pairRate } from '../../src/engine/pairRate';
 import { computeRateStatus } from '../../src/engine/rateStatus';
 import { parseClipboard } from '../../src/ui/people/model';
 import { fundKindText, pairText, visibleColumns, type OptionalColumn } from '../../src/ui/sheet/model';
-import { looksLikeRatio, planPaste, readPastedRate, type PasteInput } from '../../src/ui/sheet/paste';
+import { aliasKey, looksLikeRatio, planPaste, readPastedRate, type PasteInput } from '../../src/ui/sheet/paste';
 import { assignment, dataset, person, project, salary } from '../engine/fixtures';
 import { appendixData, TODAY } from '../engine/rateFixture';
 
@@ -180,6 +180,46 @@ describe('바꾸지 않고 이유를 적는 값', () => {
     const p = plan(d, '이름\t과제X\n가상A\t10');
     expect(p.changes).toEqual([]);
     expect(p.problems[0]!.reason).toContain('사업기간이 없는 과제');
+  });
+});
+
+describe('과제가 없는 머리글 (D73)', () => {
+  const none = () => base({ projects: [] });
+  const head = (text: string, d = none(), opts: Partial<PasteInput> = {}) => {
+    const p = plan(d, text, opts);
+    return { p, missing: p.missing.map((m) => [m.name, m.cells]) };
+  };
+
+  it('과제명과 넣지 못한 칸 수. 합계 줄·빈칸은 세지 않고, 참여율이 없는 열(비고)은 과제로 보지 않음', () => {
+    const { p, missing } = head('이름\t과제X\t과제Y\t비고\t합계\n가상A\t51%\t26%\t메모\t77\n가상B\t30\t-\t\t30\n합계\t81\t26\t\t107');
+    expect(missing).toEqual([['과제X', 2], ['과제Y', 1]]);
+    expect(p.changes).toEqual([]);
+    expect(p.problems.map((x) => x.text)).toEqual(['비고', '합계']);
+  });
+
+  it('두 줄 머리글, 한 칸에 쓴 머리글도 같은 과제명. 지급구분은 다른 과제에 붙지 않음', () => {
+    for (const s of ['이름\t과제X\t\t과제Q\t\n\t지급구분\t참여율\t지급구분\t참여율\n가상A\t현물\t51\t현금\t26', '이름\t과제X 지급구분\t과제X 참여율\t과제Q 지급구분\t과제Q 참여율\n가상A\t현물\t51\t현금\t26', '이름\t과제X\t지급구분\t과제Q\t지급구분\n가상A\t51\t현물\t26\t현금', '이름\t지급구분\t과제Q\t지급구분\t과제X\n가상A\t현금\t26\t현물\t51']) {
+      const d = base();
+      const { p, missing } = head(s, d);
+      expect(missing).toEqual([['과제Q', 1]]);
+      const next = p.apply(d);
+      expect(next.assignments).toMatchObject([{ projectId: 'x', rate: 51, fundSource: 'inKind' }]);
+      expect(p.problems).toEqual([]);
+    }
+  });
+
+  it('띄어쓰기·대소문자는 무시. 비슷한 과제를 제안하고, 고르면 그 과제로 반영', () => {
+    const d = base({ projects: [project({ id: 'x', name: '품질예측 AI 플랫폼', periods: YEARS }), project({ id: 'y', name: '저전력 센서', periods: YEARS })] });
+    expect(head('이름\t 품질예측 ai 플랫폼 \n가상A\t10', d).missing).toEqual([]);
+    const text = '이름\t품질예측 AI 플랫홈\n가상A\t10';
+    const { p } = head(text, d);
+    expect(p.missing).toEqual([{ name: '품질예측 AI 플랫홈', cells: 1, similar: [{ id: 'x', name: '품질예측 AI 플랫폼' }] }]);
+    const picked = plan(d, text, { aliases: { [aliasKey('품질예측 AI 플랫홈')]: 'x' } });
+    expect(picked.missing).toEqual([]);
+    expect(picked.apply(d).assignments).toMatchObject([{ projectId: 'x', rate: 10 }]);
+    // 글자 하나만 다른 짧은 이름, 이미 다른 열에 맞춘 과제는 제안하지 않음
+    expect(head('이름\t과제X\t과제Z\n가상A\t10\t20', base()).p.missing).toEqual([{ name: '과제Z', cells: 1, similar: [] }]);
+    expect(head('이름\t저전력 센서\t저전력 센서(2단계)\n가상A\t10\t20', d).p.missing[0]!.similar).toEqual([]);
   });
 });
 
