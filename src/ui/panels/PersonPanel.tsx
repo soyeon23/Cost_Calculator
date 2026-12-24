@@ -13,7 +13,7 @@ import { externalParticipationSchema, personSchema } from '../../domain/schema';
 import { isYearMonth } from '../../domain/yearMonth';
 import { annualTotal } from '../../engine/cost';
 import { ESTIMATED_FIELD_LABEL, estimateNotice, openSalaryRecord } from '../../engine/estimate';
-import { useApp } from '../../store';
+import { useApp, useSettlement } from '../../store';
 import { DateTextInput, ErrorList, EstimateBadge, Field, SalaryInput, unreadableDates, YmInput } from '../components/inputs';
 import { RevealAllButton, Secret } from '../components/Secret';
 import { addMonths, hireYmOf, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
@@ -77,6 +77,7 @@ export function PersonPanel({ personId, section }: { personId: string; section?:
 }
 
 function PersonForm(props: { person: Person; externals: ExternalParticipation[]; onClose: () => void }) {
+  const settlement = useSettlement();
   const assignments = useApp((s) => s.dataset.assignments);
   const upsertPerson = useApp((s) => s.upsertPerson);
   const deletePerson = useApp((s) => s.deletePerson);
@@ -279,7 +280,9 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           </p>
         )}
         {p.salaryHistory.length === 0 &&
-          (assignments.some((a) => a.personId === p.id) ? (
+          (!settlement ? (
+            <p className="text-sm text-slate-500">연봉 미입력(참고) · 추가 가능 인건비는 연봉을 넣으면 계산</p>
+          ) : assignments.some((a) => a.personId === p.id) ? (
             <p className="text-sm text-red-700">연봉 미입력 · 금액은 계산하지 않고 참여율만 점검</p>
           ) : (
             <p className="text-sm text-slate-500">연봉 미입력(참고) · 과제 배정이 없어 계산할 금액이 없음</p>

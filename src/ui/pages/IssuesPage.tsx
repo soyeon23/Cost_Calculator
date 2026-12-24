@@ -3,8 +3,9 @@
  */
 import { useEffect, useState } from 'react';
 import type { Issue, IssueCode, IssueLevel } from '../../domain/types';
-import { useApp } from '../../store';
+import { useApp, useSettlement } from '../../store';
 import { issueTarget, useNav } from '../nav';
+import { visibleIssues } from '../settlement';
 import { cx, getReport, inputCls, ISSUE_LABEL, LEVEL_BADGE } from '../util';
 
 const LEVEL_LABEL: Record<IssueLevel, string> = { error: '오류', warning: '경고', info: '참고' };
@@ -13,6 +14,7 @@ const LEVEL_ORDER: IssueLevel[] = ['error', 'warning', 'info'];
 
 export function IssuesPage() {
   const dataset = useApp((s) => s.dataset);
+  const settlement = useSettlement();
   const presetLevel = useNav((s) => s.issueLevel);
   const result = getReport(dataset);
   const [level, setLevel] = useState<IssueLevel | ''>(presetLevel ?? '');
@@ -26,7 +28,7 @@ export function IssuesPage() {
   }, [presetLevel]);
 
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
-  const r = result.report;
+  const r = { ...result.report, issues: visibleIssues(result.report.issues, settlement) };
 
   const personName = new Map(dataset.persons.map((p) => [p.id, p.name]));
   const projectName = new Map(dataset.projects.map((p) => [p.id, p.name]));
@@ -62,7 +64,7 @@ export function IssuesPage() {
   return (
     <div className="space-y-2">
       <div>
-        <p className="mt-1 text-xs text-slate-500">항목을 누르면 계산기에서 고칠 칸·행·패널로 이동</p>
+        <p className="mt-1 text-xs text-slate-500">{settlement ? '항목을 누르면 계산기에서 고칠 칸·행·패널로 이동' : '항목을 누르면 고칠 곳으로 이동 · 급여 정산 항목은 설정에서 기능을 켜면 보임'}</p>
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 bg-white p-2 text-sm">

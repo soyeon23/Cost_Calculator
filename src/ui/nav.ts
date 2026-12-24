@@ -2,6 +2,7 @@
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { Issue, IssueLevel } from '../domain/types';
+import { appStore } from '../store';
 import type { OptionalColumn } from './sheet/model';
 
 export type TabId = 'sheet' | 'calc' | 'detail' | 'capacity' | 'settings';
@@ -75,7 +76,7 @@ interface NavState {
   setTab(tab: TabId): void;
   showDetail(view: DetailView, opts?: { issueLevel?: IssueLevel }): void;
   openPanel(panel: Panel | undefined): void;
-  /** 계산기 탭으로 이동해 대상을 강조 (패널도 함께 열 수 있음) */
+  /** 계산기 탭(급여 정산 기능을 끄면 참여율 현황)으로 이동해 대상을 강조 (패널도 함께 열 수 있음) */
   focus(target: Highlight | undefined, panel?: Panel): void;
 }
 
@@ -97,8 +98,12 @@ export const navStore = createStore<NavState>()((set) => ({
   setTab: (tab) => set({ tab }),
   showDetail: (detailView, opts) => set({ tab: 'detail', detailView, issueLevel: opts?.issueLevel }),
   openPanel: (panel) => set({ panel }),
-  focus: (target, panel) =>
-    set({ tab: 'calc', highlight: target ? { ...target, seq: ++seq } : undefined, ...(panel ? { panel } : {}) }),
+  focus: (target, panel) => {
+    if (appStore.getState().settings.settlement === true) return set({ tab: 'calc', highlight: target ? { ...target, seq: ++seq } : undefined, ...(panel ? { panel } : {}) });
+    // 급여 정산 기능을 끄면 계산기가 없으므로 참여율 현황의 그 사람 줄로. 배정이 원인이면 배정 창을 엶 (D70)
+    set({ tab: 'sheet', ...(panel ? { panel } : {}), ...(target?.kind === 'cell' ? { assign: { personId: target.personId, projectId: target.projectId } } : {}) });
+    if (target && target.kind !== 'project') scrollToElement(`sheet-${target.personId}`);
+  },
 }));
 
 export function useNav<T>(selector: (s: NavState) => T): T {

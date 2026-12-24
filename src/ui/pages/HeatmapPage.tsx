@@ -1,5 +1,5 @@
 /**
- * 참여율 현황 히트맵: 행 = 인력, 열 = 월.
+ * 월별 히트맵: 행 = 인력, 열 = 월.
  * 칸 값은 엔진의 personMonths(외부 과제 포함 참여율 합계, RATE_OVER 판정과 같은 값)를 그대로 쓴다.
  */
 import { useState } from 'react';
@@ -7,7 +7,7 @@ import type { Dataset, Issue, Person, YearMonth } from '../../domain/types';
 import { compareYm, monthRange } from '../../domain/yearMonth';
 import { isAfterResign, isBeforeHire, leaveAt, type ExcludedMonth } from '../../engine/cost';
 import type { PersonMonthRate } from '../../engine/validate';
-import { useApp } from '../../store';
+import { useApp, useSettlement } from '../../store';
 import { cx, EXCLUDE_LABEL, getReport } from '../util';
 
 const PERSON_MONTH_CODES = new Set<Issue['code']>(['RATE_OVER', 'CONCURRENT_OVER', 'PI_OVER']);
@@ -45,6 +45,7 @@ export function HeatmapPage() {
   const dataset = useApp((s) => s.dataset);
   const result = getReport(dataset);
   const [hover, setHover] = useState<Hover | null>(null);
+  const settlement = useSettlement();
 
   if (!result.ok) return <p className="text-red-700">계산 오류: {result.message}</p>;
   const r = result.report;
@@ -59,6 +60,8 @@ export function HeatmapPage() {
   }
   const exMap = new Map<string, ExcludedMonth[]>();
   for (const e of r.excluded) {
+    // 연봉이 없어 금액만 빠진 달은 급여 정산 기능을 켰을 때만 알림 (D70)
+    if (!settlement && (e.reason === 'NO_SALARY' || e.reason === 'LEAVE_PAY_MISSING')) continue;
     const k = `${e.personId}|${e.month}`;
     exMap.set(k, [...(exMap.get(k) ?? []), e]);
   }

@@ -12,6 +12,7 @@ import { assignment, dataset, person, project, salary } from '../engine/fixtures
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   navStore.setState({ highlight: undefined, panel: undefined, addPersonOpen: false, tab: 'calc', showSecrets: false });
+  void appStore.getState().setSettlement(true); // 급여 정산 기능을 켰을 때의 화면 (D70)
   appStore.getState().replaceDataset(
     dataset({
       persons: [person({ id: 'p', name: '가상휴가', salaryByYear: { 2026: salary(36_000_000) }, leaves: [{ start: '2026-04', end: '2026-06', type: '병가' }] })],

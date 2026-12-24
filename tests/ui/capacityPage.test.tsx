@@ -30,6 +30,7 @@ function fillAppendix() {
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   act(() => appStore.getState().replaceDataset(appendixData()));
+  void appStore.getState().setSettlement(true); // 급여 정산 기능을 켰을 때의 화면 (D70)
 });
 afterEach(() => {
   cleanup();

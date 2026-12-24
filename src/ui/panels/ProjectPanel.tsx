@@ -14,7 +14,7 @@ import { compareLaborCost } from '../../engine/laborCost';
 import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../cards/projectTable';
 import { Secret } from '../components/Secret';
 import { TagList } from '../components/Tag';
-import { appStore, useApp } from '../../store';
+import { appStore, useApp, useSettlement } from '../../store';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
 import { isDefaultAssignment, normalizeDateInput, projectSpan } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
@@ -109,6 +109,8 @@ export function ProjectPanel({ projectId }: { projectId: string }) {
 }
 
 function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => void }) {
+  /** 끄면 금액 항목(협약 인건비·협약 기준·월 중 계산·반올림 등)을 보이지 않음. 저장된 값은 그대로 둠 (D70) */
+  const settlement = useSettlement();
   const presets = useApp((s) => s.dataset.presets);
   const assignments = useApp((s) => s.dataset.assignments);
   const allPersons = useApp((s) => s.dataset.persons);
@@ -269,6 +271,8 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
     props.onClose();
   };
 
+  const advanced = advancedTags(p, allPersons, cashRatioText, settlement);
+
   const remove = () => {
     const n = assignments.filter((a) => a.projectId === p.id).length;
     const extra = n > 0 ? `\n이 과제의 참여 배정 ${n}건도 함께 삭제됩니다.` : '';
@@ -302,7 +306,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </div>
       }
     >
-      {projectTags(p, allPersons).length > 0 && (
+      {settlement && projectTags(p, allPersons).length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-500" data-testid="project-tags">
           기본값과 다른 계산 방식 <TagList tags={projectTags(p, allPersons)} />
         </div>
@@ -330,7 +334,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       </Section>
 
       <Section
-        title="연차 기간 · 협약 인건비"
+        title={settlement ? '연차 기간 · 협약 인건비' : '연차 기간'}
         action={
           <div className="flex flex-wrap items-center justify-end gap-1">
             {addNote && (
@@ -358,19 +362,25 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         )}
         <table className={cx('w-full text-sm', rows.length === 0 && 'hidden')} data-testid="year-rows">
           <thead className="text-left text-xs text-slate-500">
-            <tr>
-              <th colSpan={3} />
-              <th colSpan={3} className="pb-0.5 font-normal">
-                협약 인건비 (원, 선택)
-              </th>
-            </tr>
+            {settlement && (
+              <tr>
+                <th colSpan={3} />
+                <th colSpan={3} className="pb-0.5 font-normal">
+                  협약 인건비 (원, 선택)
+                </th>
+              </tr>
+            )}
             <tr>
               <th className="pr-1 font-normal whitespace-nowrap">연차</th>
               <th className="pr-1 font-normal">시작월</th>
               <th className="pr-1 font-normal">종료월</th>
-              <th className="pr-1 font-normal">현금</th>
-              <th className="pr-1 font-normal">현물</th>
-              <th className="text-right font-normal">합계</th>
+              {settlement && (
+                <>
+                  <th className="pr-1 font-normal">현금</th>
+                  <th className="pr-1 font-normal">현물</th>
+                  <th className="text-right font-normal">합계</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -387,17 +397,21 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
                     <td className="py-0.5 pr-1">
                       <YmInput allowDate className="w-24" ariaLabel={`${r.year}차년도 종료월`} value={r.end} onChange={(v) => setRow(i, { end: v })} />
                     </td>
-                    <td className="py-0.5 pr-1">
-                      <OptionalMoneyInput className="w-28" ariaLabel={`${r.year}차년도 협약 인건비 현금`} value={r.cash} onChange={(v) => setRow(i, { cash: v, review: false })} />
-                    </td>
-                    <td className="py-0.5 pr-1">
-                      <OptionalMoneyInput className="w-28" ariaLabel={`${r.year}차년도 협약 인건비 현물`} value={r.inKind} onChange={(v) => setRow(i, { inKind: v, review: false })} />
-                    </td>
-                    <td className="py-1.5 text-right whitespace-nowrap tabular-nums" data-testid={`agreed-total-${r.year}`}>
-                      {c.total !== undefined ? fmtNum(c.total) : '-'}
-                    </td>
+                    {settlement && (
+                      <>
+                        <td className="py-0.5 pr-1">
+                          <OptionalMoneyInput className="w-28" ariaLabel={`${r.year}차년도 협약 인건비 현금`} value={r.cash} onChange={(v) => setRow(i, { cash: v, review: false })} />
+                        </td>
+                        <td className="py-0.5 pr-1">
+                          <OptionalMoneyInput className="w-28" ariaLabel={`${r.year}차년도 협약 인건비 현물`} value={r.inKind} onChange={(v) => setRow(i, { inKind: v, review: false })} />
+                        </td>
+                        <td className="py-1.5 text-right whitespace-nowrap tabular-nums" data-testid={`agreed-total-${r.year}`}>
+                          {c.total !== undefined ? fmtNum(c.total) : '-'}
+                        </td>
+                      </>
+                    )}
                   </tr>
-                  {((r.cap !== undefined && (!c.replaced || legacyDiffers)) || (r.review && hasCost(r))) && (
+                  {settlement && ((r.cap !== undefined && (!c.replaced || legacyDiffers)) || (r.review && hasCost(r))) && (
                     <tr>
                       <td colSpan={6} className="pb-1 text-right text-xs text-slate-600">
                         {r.cap !== undefined && (!c.replaced || legacyDiffers) && (
@@ -424,9 +438,9 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
             })}
           </tbody>
         </table>
-        <p className="text-[13px] text-slate-600">사업계획서(협약서) 사업비 표의 해당 연차 인건비 금액</p>
+        {settlement && <p className="text-[13px] text-slate-600">사업계획서(협약서) 사업비 표의 해당 연차 인건비 금액</p>}
         <ul className="list-disc pl-4 text-xs text-slate-500">
-          <li>넣은 재원만 계상액과 비교해 넘으면 경고 · 비운 연차는 '협약 인건비 미입력'(참고)으로 표시</li>
+          {settlement && <li>넣은 재원만 계상액과 비교해 넘으면 경고 · 비운 연차는 '협약 인건비 미입력'(참고)으로 표시</li>}
           <li>기간을 바꾸면 기본값 배정(과제 전체 기간)도 새 기간을 따라감 · 기간을 직접 정한 배정은 그대로</li>
         </ul>
       </Section>
@@ -447,13 +461,13 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </div>
       )}
 
-      {!props.isNew && (
+      {settlement && !props.isNew && (
         <Section title="연차별 계상액 · 연구수당 한도">
           <YearAmounts project={props.initial} />
         </Section>
       )}
 
-      {!props.isNew && (
+      {settlement && !props.isNew && (
         <Section title="협약 기준">
           <AgreementSection project={props.initial} />
         </Section>
@@ -463,10 +477,10 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         <summary className="cursor-pointer text-sm font-semibold text-brand-800">
           추가 설정
           <span className="ml-2 text-[13px] font-normal text-slate-500">
-            {advancedTags(p, allPersons, cashRatioText).length === 0 ? '모두 기본값' : `기본값과 다른 항목 ${advancedTags(p, allPersons, cashRatioText).length}개`}
+            {advanced.length === 0 ? '모두 기본값' : `기본값과 다른 항목 ${advanced.length}개`}
           </span>
           <span className="mt-1 block font-normal">
-            <TagList tags={advancedTags(p, allPersons, cashRatioText)} />
+            <TagList tags={advanced} />
           </span>
         </summary>
         <div className="mt-3 space-y-5">
@@ -475,12 +489,14 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               <Field label="중앙행정기관 (선택)" hint="예: 산업통상자원부">
                 <input aria-label="중앙행정기관" className={inputCls} value={p.ministry ?? ''} onChange={(e) => set({ ministry: e.target.value })} />
               </Field>
-              <Field label="전문기관 (선택)" hint="별지 제3호서식의 수신">
+              <Field label="전문기관 (선택)" {...(settlement ? { hint: '별지 제3호서식의 수신' } : {})}>
                 <input aria-label="전문기관" className={inputCls} value={p.agency} onChange={(e) => set({ agency: e.target.value })} />
               </Field>
-              <Field label="사업명 (선택)" hint="별지 제3호서식 머리 표">
-                <input aria-label="사업명" className={inputCls} value={p.businessName ?? ''} onChange={(e) => set({ businessName: e.target.value })} />
-              </Field>
+              {settlement && (
+                <Field label="사업명 (선택)" hint="별지 제3호서식 머리 표">
+                  <input aria-label="사업명" className={inputCls} value={p.businessName ?? ''} onChange={(e) => set({ businessName: e.target.value })} />
+                </Field>
+              )}
               <Field label="과제 유형">
                 <select className={inputCls} value={p.projectType} onChange={(e) => set({ projectType: e.target.value as ProjectType })}>
                   {(Object.keys(PROJECT_TYPE_LABEL) as ProjectType[]).map((t) => (
@@ -503,15 +519,21 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
                 <input type="checkbox" checked={p.countsTowardLimit} onChange={(e) => set({ countsTowardLimit: e.target.checked })} />
                 3책5공(동시수행 과제 {preset.maxConcurrentProjects}개 · 책임자 과제 {preset.maxPIProjects}개) 산입 (해제 시 과제 수에서 제외, 참여율 합계에는 포함 · 해당 여부는 지침 확인)
               </label>
-              <Field label="현금 최소 비율 (%, 선택)">
-                <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />
-              </Field>
-              <Field label="전체 기간 협약 인건비 (원, 현금 + 현물, 선택)">
-                <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
-              </Field>
+              {settlement && (
+                <>
+                  <Field label="현금 최소 비율 (%, 선택)">
+                    <input inputMode="decimal" className={cx(inputCls, 'w-20')} placeholder="미입력" value={cashRatioText} onChange={(e) => setCashRatioText(e.target.value)} />
+                  </Field>
+                  <Field label="전체 기간 협약 인건비 (원, 현금 + 현물, 선택)">
+                    <OptionalMoneyInput value={p.laborCostCap} onChange={(v) => set({ laborCostCap: v })} />
+                  </Field>
+                </>
+              )}
             </div>
           </Section>
 
+          {settlement && (
+          <>
           <Section
             title="단계 (선택)"
             action={
@@ -561,6 +583,8 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               onChange={(roundingOverride) => setP({ ...p, roundingOverride })}
             />
           </Section>
+          </>
+          )}
         </div>
       </details>
     </SidePanel>
@@ -578,10 +602,11 @@ const PARTIAL_NOTE: Record<PartialMonthMode, string> = {
  * '추가 설정' 접힘 제목에 보일 이름표: 계산·점검에 영향을 주는 설정 중 기본값과 다른 것만 (D48).
  * 정보성 항목(중앙행정기관·전문기관·사업명·공고일)은 넣지 않는다.
  */
-function advancedTags(p: Project, persons: Person[], cashRatioText: string): Tag[] {
+function advancedTags(p: Project, persons: Person[], cashRatioText: string, settlement: boolean): Tag[] {
   const tags: Tag[] = [];
   if (p.projectType !== 'rnd') tags.push({ label: '과제 유형', value: PROJECT_TYPE_LABEL[p.projectType] });
   if (!p.countsTowardLimit) tags.push({ label: '3책5공', value: '산입 안 함' });
+  if (!settlement) return tags; // 아래는 금액 항목
   if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
   if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 협약 인건비', value: `${fmtNum(p.laborCostCap)}원` });
   if (p.stages && p.stages.length > 0) tags.push({ label: '단계', value: `${p.stages.length}개` });

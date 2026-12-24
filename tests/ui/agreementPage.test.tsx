@@ -46,6 +46,7 @@ const withSnapshot = (): Dataset => {
 };
 const show = (d: Dataset) => {
   act(() => appStore.getState().replaceDataset(d));
+  act(() => void appStore.getState().setSettlement(true)); // 급여 정산 기능을 켰을 때의 화면 (D70)
   navStore.setState({ tab: 'detail', detailView: 'table' });
   render(<DetailPage />);
   fireEvent.click(screen.getByRole('tab', { name: '협약 비교' }));

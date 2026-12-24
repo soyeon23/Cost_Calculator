@@ -55,6 +55,7 @@ const proposed = (dlg: HTMLElement, id: string) => within(dlg).getByTestId(`seek
 beforeEach(() => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   navStore.setState({ goalSeek: undefined, panel: undefined });
+  void appStore.getState().setSettlement(true); // 급여 정산 기능을 켰을 때의 화면 (D70)
 });
 afterEach(() => {
   cleanup();

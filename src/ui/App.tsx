@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { useApp } from '../store';
+import { useApp, useSettlement } from '../store';
 import { AddPersonDialog } from './cards/AddPersonDialog';
 import { CalcPage } from './cards/CalcPage';
 import { ExportDialog } from './components/ExportDialog';
@@ -28,7 +28,11 @@ export function App() {
   const loadError = useApp((s) => s.loadError);
   const tab = useNav((s) => s.tab);
   const panel = useNav((s) => s.panel);
-  const Page = TABS.find((t) => t.id === tab)!.Page;
+  // 급여 정산 기능을 끄면 계산기를 숨긴다 (D70). 보던 탭이 사라지면 첫 화면으로
+  const settlement = useSettlement();
+  const tabs = TABS.filter((t) => settlement || t.id !== 'calc');
+  const current = tabs.find((t) => t.id === tab) ?? tabs[0]!;
+  const Page = current.Page;
 
   return (
     <div className="min-h-screen bg-sage-50 font-sans text-slate-900">
@@ -43,12 +47,12 @@ export function App() {
           </span>
           <h1 className="shrink-0 text-lg font-bold">인건비 계산기</h1>
           <nav className="flex shrink-0 gap-1 rounded-full border border-sage-200 bg-sage-100 p-1" aria-label="화면">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => navStore.getState().setTab(t.id)}
-                aria-current={tab === t.id ? 'page' : undefined}
-                className={cx('rounded-full px-3 py-1 text-sm whitespace-nowrap font-semibold', tab === t.id ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white')}
+                aria-current={current.id === t.id ? 'page' : undefined}
+                className={cx('rounded-full px-3 py-1 text-sm whitespace-nowrap font-semibold', current.id === t.id ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-600 hover:bg-white')}
               >
                 {t.label}
               </button>
@@ -97,7 +101,7 @@ export function App() {
 
       {ready && panel?.kind === 'person' && <PersonPanel personId={panel.id} section={panel.section} />}
       {ready && panel?.kind === 'project' && <ProjectPanel projectId={panel.id} />}
-      {ready && <GoalSeekDialog />}
+      {ready && settlement && <GoalSeekDialog />}
       {ready && <PersonAssignDialog />}
       {ready && <AddPersonDialog />}
       {ready && <ExportDialog />}
