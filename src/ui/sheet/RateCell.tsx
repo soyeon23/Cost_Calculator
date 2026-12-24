@@ -9,6 +9,7 @@ import type { Assignment } from '../../domain/types';
 import { FUND_SOURCE_LABEL } from '../../engine/suggest';
 import type { YearCell } from '../../engine/yearRates';
 import { FundChip } from '../components/Fund';
+import { HintText } from '../components/HintTag';
 import { useDismiss } from '../components/inputs';
 import { btn, cx } from '../util';
 import { cellText, RATE_HINT, rateLabel, readRateText } from './model';
@@ -31,7 +32,8 @@ export function moveByKey(e: KeyboardEvent, move: Move | undefined, editing: boo
 export function focusCell(area: HTMLElement | null, row: number, col: number) {
   if (col < 0) return;
   const cell = area?.querySelector(`[data-cell="${row}-${col}"]`) ?? [...(area?.querySelectorAll(`[data-cell^="${row}-"]`) ?? [])].at(-1);
-  cell?.querySelector<HTMLElement>('input, button')?.focus();
+  // 칸의 값이 아닌 것(책임자 아이콘, 고르기 체크 칸)은 건너뜀
+  cell?.querySelector<HTMLElement>('input:not([data-skip-cell]), button:not([data-skip-cell])')?.focus();
 }
 
 /** 칸 하나의 값: 총기간 참여율(PairRate)과 연차 칸(YearCell)이 함께 씀. mixed = 칸에서 바로 고칠 수 없고 누르면 배정 창 */
@@ -174,13 +176,13 @@ export function CellMarks({ assignments, detail }: { assignments: readonly Assig
   return (
     <>
       {assignments.some((a) => a.role === 'PI') && (
-        <span title="연구책임자" className="shrink-0 text-brand-700">
+        <HintText hint="연구책임자 · 이 과제의 책임을 맡은 사람" skipTab className="shrink-0 text-brand-700">
           <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor" aria-hidden>
             <circle cx="12" cy="7" r="4.5" />
             <path d="M3 21c0-5 4-8 9-8s9 3 9 8z" />
           </svg>
           <span className="sr-only">연구책임자</span>
-        </span>
+        </HintText>
       )}
       {cash.length > 0 && <FundChip kind="cash" title={detail ? cash.map((f) => FUND_SOURCE_LABEL[f]).join(', ') : undefined} />}
       {assignments.some((a) => a.fundSource === 'inKind') && <FundChip kind="inKind" />}

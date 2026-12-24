@@ -18,6 +18,15 @@ const check = (label: string | RegExp) => fireEvent.click(screen.getByLabelText(
 const text = (id: string) =>screen.getByTestId(id).textContent;
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const current = () => appStore.getState().dataset;
+/** 지급구분 옆 (?)의 내용 (D83) */
+const fundReason = (name: string) => {
+  const icon = screen.getByRole('button', { name: `${name} 지급구분 이유` });
+  fireEvent.mouseEnter(icon);
+  const hint = screen.getByRole('tooltip').textContent;
+  fireEvent.mouseLeave(icon);
+  return hint;
+};
+const RESERVE = '다른 과제용으로 남겨둘 참여율(합계)';
 
 function fill() {
   type('과제명', '2027 신규 과제(검토)');
@@ -56,14 +65,14 @@ describe('검토 결과', () => {
     const rows = within(screen.getByRole('table', { name: '사람별 검토 결과' })).getAllByRole('row').slice(1);
     const cells = rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent!.trim()));
     expect(cells.map((c) => [c[0]!.slice(0, 3), c[1], c[2], c[3], c[6]])).toEqual([
-      ['가상E', '100%', '', '동시수행 0/5 · 책임 0/3', '가능'],
-      ['가상C', '82%', '2027-09부터 100%', '동시수행 1/5 · 책임 0/3', '가능'],
-      ['가상H', '70%', '2027-09부터 80%', '동시수행 3/5 · 책임 3/3', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
-      ['가상B', '60%', '2027-09부터 70%', '동시수행 2/5 · 책임 0/3', '가능'],
-      ['가상F', '25%', '2027-09부터 40%', '동시수행 2/5 · 책임 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
-      ['가상D', '23%', '2027-09부터 49%', '동시수행 2/5 · 책임 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
-      ['가상A', '1%', '2027-09부터 36%', '동시수행 2/5 · 책임 0/3', '제외: 여유 부족 (20% 미만)'],
-      ['가상G', '40%', '2027-09부터 50%', '동시수행 5/5 · 책임 0/3', '제외: 3책5공 (동시수행 6개가 됨)'],
+      ['가상E', '100%', '', '0/5 · 0/3', '가능'],
+      ['가상C', '82%', '2027-09부터 100%', '1/5 · 0/3', '가능'],
+      ['가상H', '70%', '2027-09부터 80%', '3/5 · 3/3', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
+      ['가상B', '60%', '2027-09부터 70%', '2/5 · 0/3', '가능'],
+      ['가상F', '25%', '2027-09부터 40%', '2/5 · 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
+      ['가상D', '23%', '2027-09부터 49%', '2/5 · 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
+      ['가상A', '1%', '2027-09부터 36%', '2/5 · 0/3', '제외: 여유 부족 (20% 미만)'],
+      ['가상G', '40%', '2027-09부터 50%', '5/5 · 0/3', '제외: 3책5공 (동시수행 6개가 됨)'],
     ]);
     expect(text('review-verdict')).toBe('충족');
     expect(text('review-usable')).toBe('360% (약 3.6명분)');
@@ -113,7 +122,7 @@ describe('검토 결과', () => {
     expect(screen.queryByTestId('review-specialist')).toBeNull();
     act(() => appStore.getState().setCompany({ size: 'sme', specialistRegistered: true }));
     expect([text('review-inKind'), text('review-cash')]).toEqual(['0원', '28,800,000원']);
-    expect(text('review-B')).toContain('현금 가능(전문연구사업자)');
+    expect(fundReason('가상B')).toContain('현금 가능(전문연구사업자)');
     expect(text('review-specialist')).toContain('기관부담금 현금·현물 비율 조건이 있을 수 있음 — 공고 확인');
   });
 
@@ -122,11 +131,12 @@ describe('검토 결과', () => {
     fill();
     fillNeed();
     expect(screen.queryByLabelText('가상B 지급구분')).toBeNull();
-    expect(text('review-B')).toContain('현금 근거 없음 · 현물 고정');
+    expect(fundReason('가상B')).toContain('현금 근거 없음 · 현물 고정');
+    expect(text('review-B')).not.toContain('현금 근거 없음'); // 이유는 (?)에만
     act(() => appStore.getState().setCompany({ size: 'sme', specialistRegistered: true }));
     const pick = () => screen.getByLabelText('가상B 지급구분') as HTMLSelectElement;
     expect(pick().value).toBe('cash');
-    expect(text('review-B')).toContain("제안 현금 · 직급 '연구원': 현물 우선 직급 아님");
+    expect(fundReason('가상B')).toContain("제안 현금 · 직급 '연구원': 현물 우선 직급 아님");
     fireEvent.change(pick(), { target: { value: 'inKind' } });
     expect([text('review-inKind'), text('review-cash')]).toEqual(['28,800,000원', '0원']);
     click('검토안 저장');
@@ -206,7 +216,7 @@ describe('검토 결과', () => {
     type('사업기간 종료', '2027-12-31');
     expect(text('review-assumed')).toContain('가정 포함: 2027 신규 과제(검토)(2027-01~12)');
     expect(text('review-E')).toContain('65%');
-    expect(text('review-E')).toContain('동시수행 1/5 · 책임 1/3');
+    expect(text('review-E')).toContain('1/5 · 1/3');
 
     // 데이터가 바뀌어 맞지 않으면 끄지 않고 알림
     act(() => appStore.getState().upsertPerson({ ...current().persons.find((p) => p.id === 'E')!, resignDate: '2026-12-31' }));
@@ -260,8 +270,13 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
   it('새 검토안 기본값: 목표 맞추기, 사람별 상한 90%, 예비 여유 0, 동시수행 상한은 후순위. 고정 안내', () => {
     render(<ReviewPage />);
     expect((screen.getByLabelText('목표 인건비 맞추기') as HTMLInputElement).checked).toBe(true);
-    expect([value('사람별 상한'), value('회사 예비 여유'), value('올리는 순서')]).toEqual(['90', '', 'room']);
-    expect((screen.getByLabelText('배정 후 동시수행 상한이 되는 사람은 후순위') as HTMLInputElement).checked).toBe(true);
+    expect([value('사람별 상한'), value(RESERVE), value('올리는 순서')]).toEqual(['90', '', 'room']);
+    expect((screen.getByLabelText('이 과제로 3책5공이 꽉 차는 사람은 나중에 배정') as HTMLInputElement).checked).toBe(true);
+    // 번호 단계, 여유 기준은 접힌 채 한 줄 요약 (D83)
+    expect(['과제 정보', '필요 인력 (선택)', '배정 방식과 목표 금액'].every((name, i) => screen.getByRole('region', { name }).querySelector('h2')!.textContent === `${i + 1}${name}`)).toBe(true);
+    expect([text('margin-summary'), screen.getByTestId('margin-summary').closest('details')!.open]).toEqual(['1인 상한 90% · 남길 잔여 0%', false]);
+    type(RESERVE, '300');
+    expect(text('margin-summary')).toBe('1인 상한 90% · 남길 잔여 300%');
     expect(text('plan-notice')).toBe('참여율은 실제 업무 비중으로 정해야 함(고시 제65조②) — 목표 맞추기 결과는 계획 검토용');
   });
 
@@ -273,7 +288,12 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     type('참여연구원 인원', '2');
     type('참여연구원 최소 참여율', '10');
     expect(text('plan-result')).toContain('목표 금액이 없어 최소 참여율만 넣음');
+    expect(text('review-no-target')).toBe('목표 금액을 넣으면 사람별 배정이 채워집니다');
+    expect(screen.getByLabelText('검토 요약').textContent).toContain('편성 가능 인건비 · 현금 (사업기간 12개월 최대치)');
+    type('현금 목표 금액', '0');
+    expect(screen.getByTestId('review-no-target')).toBeTruthy();
     type('현금 목표 금액', '30000000');
+    expect(screen.queryByTestId('review-no-target')).toBeNull();
     expect(text('plan-targets')).toBe('현금 목표 채움 · 잔액 없음 (목표 30,000,000원 · 배정 30,000,000원)');
     expect(text('review-B')).toContain('금액 가림');
     type('가상C 최대 참여율', '30');
@@ -374,13 +394,16 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     expect([text('after-busy'), text('after-full')]).toEqual(['1명', '1명']);
     expect(text('review-B')).toContain('60%잔여 40%');
     expect(text('review-B')).toContain('최대 50%');
-    type('회사 예비 여유', '300');
+    // 배정 후 합계 색: 이미 99%인 가상A만 주황, 빨강 없음 (D82)
+    expect(screen.getByTestId('review-A').querySelector('[data-tone]')!.getAttribute('data-tone')).toBe('warn');
+    expect(screen.getByRole('region', { name: '검토 결과' }).innerHTML).not.toContain('text-red');
+    type(RESERVE, '300');
     expect(text('review-verdict')).toBe('충족');
-    expect(text('after-left')).toContain('예비 여유 300%보다 29% 부족 (쓸 수 있는 잔여 271%)');
-    type('회사 예비 여유', '200');
+    expect(text('after-left')).toContain('남겨둘 참여율 300%보다 29% 부족 (쓸 수 있는 잔여 271%)');
+    type(RESERVE, '200');
     type('현금 목표 금액', '100000000');
-    expect(text('plan-targets')).toMatch(/예비 여유 때문에 [\d,]+원 덜 채움/);
-    expect(text('after-left')).toContain('예비 여유 200% 지킴');
+    expect(text('plan-targets')).toMatch(/남겨둘 참여율 때문에 [\d,]+원 덜 채움/);
+    expect(text('after-left')).toContain('남겨둘 참여율 200% 지킴');
   });
 
   it('연차별 목표: 연차마다 결과, 합계 저장, 확인 창에 연차 칸', () => {

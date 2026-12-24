@@ -30,9 +30,24 @@ const rates = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, [
 const funds = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, ['x', 'y'].map((id) => fundKindText(pairOf(d, p.id, id).assignments))]));
 
 describe('범위 맞추기', () => {
-  it('3명 × 2과제: 선택한 칸부터. 과제마다 총 사업기간 배정 한 줄', () => {
+  it("이름 열이 없으면 막음: 여러 줄·여러 칸·머리글만 있는 표. 값 하나는 그 칸의 사람에게", () => {
     const d = base();
-    const p = plan(d, '51\t26\n30\t?\n0\t10%', { at: { row: 0, col: 2 } });
+    const nothing = { needsName: true, changes: [], problems: [], newPeople: [], missing: [] };
+    for (const text of ['51\t26\n30\t10', '51\n30', '51\t26', '과제X\t과제Y\n51\t26']) {
+      const p = plan(d, text, { at: { col: 2, personId: 'b' } });
+      expect(p).toMatchObject(nothing);
+      expect(p.apply(d)).toBe(d);
+    }
+    expect(plan(d, '51\n30', { at: { col: 0 } })).toMatchObject(nothing); // 이름 칸이어도 숫자는 이름이 아님
+    expect(plan(d, '51')).toMatchObject(nothing); // 붙여넣기 버튼으로 숫자 하나
+    const one = plan(d, '0.51', { at: { col: 2, personId: 'b' } });
+    expect(one.needsName).toBeUndefined();
+    expect(rates(one.apply(d))).toEqual({ 가상A: ['', ''], 가상B: ['51%', ''], 가상C: ['', ''] });
+  });
+
+  it('3명 × 2과제: 이름으로 맞추고 선택한 칸부터. 과제마다 총 사업기간 배정 한 줄', () => {
+    const d = base();
+    const p = plan(d, '가상A\t51\t26\n가상B\t30\t?\n가상C\t0\t10%', { at: { col: 2 } });
     expect(p).toMatchObject({ newPeople: [], problems: [], kept: 0 });
     expect(p.changes).toHaveLength(6);
     const next = p.apply(d);
@@ -43,7 +58,7 @@ describe('범위 맞추기', () => {
 
   it('첫 열이 이름이면 이름으로 찾고, 없는 이름은 새 사람. 빈칸은 기존 값 유지', () => {
     const d = base({ assignments: [assignment({ personId: 'c', projectId: 'y', ...ALL, rate: 40, autoSpan: true })] });
-    for (const at of [{ row: 0, col: 2 }, { row: 1, col: 0 }]) {
+    for (const at of [{ col: 2 }, { col: 0 }]) {
       const text = at.col === 0 ? '가상C\t\t51\t\n가상N\t30,000,000\t20\t30\n가상A\t\t\t5' : '가상C\t51\t\n가상N\t20\t30\n가상A\t\t5';
       const p = plan(d, text, { at });
       expect(p.newPeople).toEqual(['가상N']);
@@ -161,12 +176,11 @@ describe('회사 시트 그대로', () => {
 describe('바꾸지 않고 이유를 적는 값', () => {
   it('못 읽는 참여율·날짜·연봉, 넘치는 줄과 열', () => {
     const d = base();
-    const p = plan(d, 'abc\t26\n101\t5\n12.345\t5\n7\t5\t9', { at: { row: 0, col: 2 } });
+    const p = plan(d, '가상A\tabc\t26\n가상B\t101\t5\n가상C\t12.345\t5', { at: { col: 2 } });
     expect(p.problems.map((x) => [x.line, x.column, x.text])).toEqual([
       [1, '과제X', 'abc'],
       [2, '과제X', '101'],
       [3, '과제X', '12.345'],
-      [4, '이름', '7 5 9'],
     ]);
     expect(p.changes).toHaveLength(3);
     const q = plan(d, '이름\t입사일\t연봉\t퇴사일\n가상A\t2025-02-30\t오천만\t2019-01');
@@ -186,7 +200,7 @@ describe('바꾸지 않고 이유를 적는 값', () => {
         assignment({ personId: 'a', projectId: 'x', start: '2027-01', end: '2027-12', rate: 50 }),
       ],
     });
-    const p = plan(d, '가상A\t40,000,000\t20\t10\n가상B\t\t20\t10\n가상A\t\t1\t2', { at: { row: 0, col: 0 } });
+    const p = plan(d, '가상A\t40,000,000\t20\t10\n가상B\t\t20\t10\n가상A\t\t1\t2', { at: { col: 0 } });
     expect(p.problems.map((x) => [x.line, x.column, x.secret ?? false])).toEqual([
       [1, '연봉', true],
       [2, '이름', false],
@@ -289,9 +303,9 @@ describe('바꾸지 않는 칸 (D72)', () => {
 
 describe('참여율 숫자 해석 (엑셀 % 서식)', () => {
   const d = base();
-  const at = { row: 0, col: 2 };
+  const at = { col: 2 };
   const result = (text: string, mode?: 'ratio' | 'asis') => {
-    const p = plan(d, text, { at, mode });
+    const p = plan(d, `가상A\t${text}`, { at, mode });
     return { to: p.changes.map((c) => c.to), check: p.changes.map((c) => c.check !== undefined), choice: p.ratioChoice };
   };
   it('[0.51, 0.26] → 비율로 51%, 26%(기본). 그대로 읽기를 고르면 0.51%, 0.26%', () => {
@@ -316,7 +330,7 @@ describe('참여율 숫자 해석 (엑셀 % 서식)', () => {
     expect(readPastedRate('0.07', true)).toBe(7);
   });
   it('연봉 숫자는 판단에 넣지 않음', () => {
-    const p = plan(d, '가상A\t48,000,000\t0.51', { at: { row: 0, col: 0 } });
+    const p = plan(d, '가상A\t48,000,000\t0.51', { at: { col: 0 } });
     expect(p.ratioChoice).toBe(true);
     expect(p.changes.map((c) => c.to)).toEqual(['51%']);
   });

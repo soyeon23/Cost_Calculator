@@ -2,8 +2,10 @@
 /** 참여율 현황 표 (D61, 개편 4차 G2 · D66). 이름·금액은 모두 가상 */
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Assignment, Dataset } from '../../src/domain/types';
+import type { Assignment, CapacityScenario, Dataset } from '../../src/domain/types';
+import { PersonPanel } from '../../src/ui/panels/PersonPanel';
 import { openSalaryRecord } from '../../src/engine/estimate';
 import { appStore } from '../../src/store';
 import { navStore } from '../../src/ui/nav';
@@ -139,10 +141,43 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     fireEvent.click(card('amount'));
     expect(rowIds()).toEqual(['B']);
     expect(document.body.innerHTML).not.toContain('48,000,000');
-    fireEvent.click(card('left'));
-    expect(rowIds()).toHaveLength(8);
-    fireEvent.click(card('left'));
+    fireEvent.click(card('amount'));
     expect(screen.queryByTestId('sheet-filter')).toBeNull();
+    // '잔여 합'은 거를 대상이 없어 누를 수 없음. 빨강은 초과에만
+    expect([card('left').tagName, card('amount').tagName]).toEqual(['DIV', 'BUTTON']);
+    expect(card('noSalary').innerHTML).toContain('text-orange-700');
+    expect(screen.getByRole('group', { name: '요약' }).innerHTML).not.toContain('red');
+  });
+
+  it("'잔여 5% 이하 인원'은 연봉 유무와 관계없이 재직 인원 전체에서 셈. 두 번 그려도(StrictMode) 같음", () => {
+    const people = ['a', 'b', 'c', 'd', 'e'].map((id) => person({ id, name: id, salaryHistory: id === 'd' ? [openSalaryRecord(48_000_000)] : [], ...(id === 'e' ? { resignDate: '2026-11-30' } : {}) }));
+    const rates = { a: 99, b: 99, c: 99.33, d: 97, e: 100 };
+    act(() => {
+      appStore.getState().replaceDataset(base({ persons: people, assignments: Object.entries(rates).map(([personId, r]) => asg('x', r, { id: personId, personId })) }));
+      navStore.setState({ sheet: { shown: [] } });
+    });
+    render(
+      <StrictMode>
+        <RateSheetPage />
+      </StrictMode>,
+    );
+    expect(['a', 'b', 'c', 'd'].map((id) => text(`left-${id}`))).toEqual(['1%', '1%', '0.67%', '3%']);
+    expect(text('card-low')).toBe('잔여 5% 이하 인원4명');
+    fireEvent.click(screen.getByTestId('card-low'));
+    expect(rowIds()).toEqual(['d', 'a', 'b', 'c']); // 퇴사한 e는 제외
+  });
+
+  it('잔여 막대는 잔여 숫자의 오른쪽. 연구책임자 아이콘은 뜻을 한 줄로 설명하고 방향키 이동을 막지 않음', () => {
+    open(base({ assignments: [asg('x', 30, { role: 'PI' })] }));
+    const [num, bar] = [...screen.getByTestId('left-a').querySelector('span')!.children];
+    expect([num!.textContent, bar!.querySelector('[data-fill]') !== null]).toEqual(['70%', true]);
+    const icon = screen.getByRole('button', { name: '연구책임자' });
+    fireEvent.mouseEnter(icon);
+    expect(screen.getByRole('tooltip').textContent).toBe('연구책임자 · 이 과제의 책임을 맡은 사람');
+    fireEvent.mouseLeave(icon);
+    act(() => rate('가상A', '과제Y').focus());
+    fireEvent.keyDown(rate('가상A', '과제Y'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(rate('가상A', '과제X'));
   });
 
   it("'연봉 미입력' 카드: 가린 상태에서도 연봉 칸이 나오고, 넣는 즉시 목록에서 빠짐", () => {
@@ -212,9 +247,9 @@ describe('표 보기', () => {
   it('열: 이름 · 연봉 · 과제마다 하나(과제명 + 사업기간) · 합계 · 잔여 · 추가 가능 인건비 · 3책5공 · 상태, 과제·열 설정', () => {
     open(base({ assignments: [asg('x', 10, { fundSource: 'cashMinistry' }), asg('y', 10, { id: 'y1' })] }));
     // 연봉을 가린 동안에는 연봉·추가 가능 인건비 열이 없음 (D82)
-    expect(heads()).toEqual(['이름', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '3책5공', '상태']);
+    expect(heads()).toEqual(['이름', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '3책5공', '상태', '메뉴']);
     showAll();
-    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공', '상태']);
+    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공', '상태', '메뉴']);
     fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: 'y' } });
     for (const c of ['직급', '입사일', '퇴사일', '지급구분']) fireEvent.click(screen.getByLabelText(c));
     expect(heads().slice(0, 7)).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', `과제Y${SPAN}`]);
@@ -359,17 +394,101 @@ describe('사람 칸', () => {
     expect(current().persons[0]!.position).toBe('연구원');
   });
 
-  it('이름을 누르면 인력 상세, 메뉴에서 삭제(배정 건수 안내) 후 되돌리기', () => {
+  it('이름을 누르면 인력 상세, 오른쪽 클릭 메뉴에도 모든 과제 배정과 정보 수정·퇴사 처리·삭제', () => {
     open(base({ assignments: [asg('x', 51)] }));
     const name = within(screen.getByTestId('sheet-row-a')).getByRole('button', { name: '가상A' });
     fireEvent.click(name);
     expect(navStore.getState().panel).toEqual({ kind: 'person', id: 'a' });
     fireEvent.contextMenu(name);
-    fireEvent.click(within(screen.getByRole('menu', { name: '가상A 메뉴' })).getByRole('menuitem', { name: '사람 삭제' }));
-    expect(window.confirm).toHaveBeenCalledWith('가상A 1명을 삭제할까요?\n참여 배정 1건도 함께 삭제됩니다.');
-    expect([current().persons.length, current().assignments.length]).toEqual([1, 0]);
+    expect(within(screen.getByRole('menu', { name: '가상A 메뉴' })).getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['모든 과제 배정', '정보 수정', '퇴사 처리', '삭제']);
+  });
+});
+
+describe('사람 삭제·퇴사 처리 (D83)', () => {
+  const scenario = (over: Partial<CapacityScenario>): CapacityScenario => ({ id: 's', name: '신규A', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-23T09:00', ...over });
+  const withPlan = (over: Partial<CapacityScenario> = { assumed: [{ personId: 'a', role: 'member', rate: 20 }, { personId: 'b', role: 'member', rate: 10 }] }) =>
+    base({ assignments: [asg('x', 51), asg('y', 26, { id: 'y1' }), asg('x', 10, { id: 'b1', personId: 'b' })], capacityScenarios: [scenario(over)] });
+  const more = (name: string, item: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `${name} 정보 수정·퇴사·삭제` }));
+    const menu = within(screen.getByRole('menu', { name: `${name} 메뉴` }));
+    expect(menu.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['정보 수정', '퇴사 처리', '삭제']);
+    fireEvent.click(menu.getByRole('menuitem', { name: item }));
+  };
+  const dlg = (name: string) => within(screen.getByRole('dialog', { name }));
+
+  it("줄 끝 '⋯' → 삭제: 함께 지워지는 배정·검토안과 퇴사 처리와의 차이, 삭제 뒤 합계·검토안 반영, 되돌리기로 원상 복구", () => {
+    open(withPlan());
+    const before = current();
+    expect(text('card-left')).toContain('113%');
+    more('가상A', '삭제');
+    expect(text('removal-effect')).toBe("과제 2개의 참여율 배정도 함께 삭제됩니다 (과제X, 과제Y)저장된 검토안 '신규A'에서도 빠집니다 (가정으로 포함한 배정)");
+    expect(text('removal-compare')).toBe('퇴사 처리 = 과거 참여 기록 유지 · 삭제 = 전부 제거');
+    fireEvent.click(dlg('가상A 삭제').getByRole('button', { name: '취소' }));
+    expect(current()).toBe(before);
+    more('가상A', '삭제');
+    fireEvent.click(dlg('가상A 삭제').getByRole('button', { name: '삭제' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect([current().persons.map((p) => p.id), saved().map((a) => a[0])]).toEqual([['b'], ['b']]);
+    expect(current().capacityScenarios![0]!.assumed).toEqual([{ personId: 'b', role: 'member', rate: 10 }]);
+    expect(text('card-left')).toContain('90%');
     fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
-    expect([current().persons.length, current().assignments.length]).toEqual([2, 1]);
+    expect(current()).toBe(before);
+    expect(text('card-left')).toContain('113%');
+  });
+
+  it('여러 명 선택 삭제: 고른 사람 수와 이름, 한 번에 되돌림. 필터로 숨은 사람은 고른 것에서 빠짐', () => {
+    open(withPlan());
+    const before = current();
+    expect(screen.queryByTestId('sheet-picked')).toBeNull();
+    fireEvent.click(field('가상A 선택'));
+    expect(text('sheet-picked')).toContain('1명 선택');
+    fireEvent.click(field('보이는 사람 모두 선택'));
+    expect(text('sheet-picked')).toContain('2명 선택');
+    act(() => navStore.getState().setSheet({ filter: 'low' })); // 해당하는 사람 없음
+    expect(screen.queryByTestId('sheet-picked')).toBeNull();
+    act(() => navStore.getState().setSheet({ filter: undefined }));
+    fireEvent.click(screen.getByRole('button', { name: '선택한 사람 삭제' }));
+    expect(screen.getByRole('dialog', { name: '2명 삭제' }).textContent).toContain('가상A, 가상B');
+    expect(dlg('2명 삭제').queryByRole('button', { name: '퇴사 처리로 바꾸기' })).toBeNull();
+    fireEvent.click(dlg('2명 삭제').getByRole('button', { name: '삭제' }));
+    expect([current().persons, current().assignments, current().capacityScenarios![0]]).toEqual([[], [], scenario({})]); // 남은 사람이 없으면 가정에서 빠짐
+    ctrlZ();
+    expect(current()).toBe(before);
+    expect(screen.queryByTestId('sheet-picked')).toBeNull();
+  });
+
+  it('삭제 창에서 퇴사 처리로 바꾸기: 퇴사일까지 기록은 남고 자동 기간은 줄어듦, 재직 중으로 되돌리기', () => {
+    open(withPlan());
+    const before = current();
+    more('가상A', '삭제');
+    fireEvent.click(dlg('가상A 삭제').getByRole('button', { name: '퇴사 처리로 바꾸기' }));
+    const date = () => dlg('가상A 퇴사 처리').getByLabelText('퇴사일') as HTMLInputElement;
+    expect(date().value).toBe('2026-12-23');
+    const save = () => fireEvent.click(dlg('가상A 퇴사 처리').getByRole('button', { name: '퇴사 처리' }));
+    fireEvent.change(date(), { target: { value: '2026-13' } });
+    save();
+    expect(dlg('가상A 퇴사 처리').getAllByRole('alert')[0]!.textContent).toContain('날짜 형식을 확인하세요');
+    fireEvent.change(date(), { target: { value: '202611' } });
+    save();
+    expect(current().persons[0]!.resignDate).toBe('2026-11-30');
+    expect(saved().filter((a) => a[0] === 'a')).toEqual([['a', 'x', '2025-04', '2026-11', 51], ['a', 'y', '2025-04', '2026-11', 26]]);
+    expect(text('state-a')).toContain('퇴사');
+    more('가상A', '퇴사 처리');
+    fireEvent.click(dlg('가상A 퇴사 처리').getByRole('button', { name: '재직 중으로 되돌리기' }));
+    expect(current()).toEqual(before);
+  });
+
+  it("'정보 수정'은 인력 상세, 인력 상세의 삭제도 같은 확인 창과 되돌리기", () => {
+    open(withPlan());
+    const before = current();
+    more('가상A', '정보 수정');
+    expect(navStore.getState().panel).toEqual({ kind: 'person', id: 'a' });
+    render(<PersonPanel personId="a" />);
+    fireEvent.click(screen.getByRole('button', { name: '인력 삭제' }));
+    fireEvent.click(dlg('가상A 삭제').getByRole('button', { name: '삭제' }));
+    expect(current().persons.map((p) => p.id)).toEqual(['b']);
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+    expect(current()).toBe(before);
   });
 });
 
@@ -475,12 +594,19 @@ describe('붙여넣기', () => {
     expect(current()).toBe(before);
   });
 
-  it('이름 없이 여러 줄을 붙여넣으면 화면에 보이는 줄 순서로 맞춤 (D82)', () => {
+  it("이름 없이 여러 줄을 붙여넣으면 막고 '이름 열이 필요합니다'. 이름이 있으면 정렬과 관계없이 그 사람에게", () => {
     open(base({ assignments: [asg('x', 10)] })); // 잔여가 큰 가상B가 첫 줄
-    expect(rowIds()).toEqual(['b', 'a']);
+    const before = current();
     pasteInto(rate('가상B', '과제Y'), '30\n40');
+    expect(dialog().getByRole('alert').textContent).toContain('이름 열이 필요합니다');
+    expect(dialog().queryByRole('button', { name: '반영' })).toBeNull();
+    expect(current()).toBe(before);
+    fireEvent.click(dialog().getByRole('button', { name: '다시 붙여넣기' }));
+    expect(dialog().getByLabelText('엑셀에서 복사한 내용')).toBeTruthy();
+    fireEvent.click(dialog().getByRole('button', { name: '취소' }));
+    pasteInto(rate('가상B', '과제Y'), '가상A\t30\n가상B\t40');
     fireEvent.click(dialog().getByRole('button', { name: '반영' }));
-    expect(current().assignments.filter((a) => a.projectId === 'y').map((a) => [a.personId, a.rate])).toEqual([['b', 30], ['a', 40]]);
+    expect(current().assignments.filter((a) => a.projectId === 'y').map((a) => [a.personId, a.rate])).toEqual([['a', 30], ['b', 40]]);
   });
 
   it('0~1 숫자는 비율로 읽기가 기본, 그대로 읽기로 바꿀 수 있음. 한 칸 붙여넣기도 같음', () => {

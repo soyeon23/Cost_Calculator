@@ -4,7 +4,7 @@ import { appStore, hasUserData, useApp, useSettlement } from '../../store';
 import { downloadBackup } from '../fileActions';
 import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
-import { ExportButton } from '../components/ExportDialog';
+import { More } from '../components/More';
 import { SaveStatus } from '../components/SaveStatus';
 import { HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
 import { btn, cx, inputCls } from '../util';
@@ -13,7 +13,28 @@ import { COMPANY_SIZE_LABEL, NEW_HIRE_NOTICE, SPECIALIST_NOTICE } from '../../en
 import type { CompanySize } from '../../domain/types';
 import { DEFAULT_PRESET } from '../../rules';
 const ROUNDING_MODE = { floor: '절사', round: '반올림', ceil: '올림' } as const;
-const section = 'space-y-1.5 rounded-2xl border border-sage-200 bg-white p-4 shadow-sm';
+const card = 'rounded-2xl border border-sage-200 bg-white p-5 shadow-sm';
+const head = 'text-base font-semibold';
+
+/** 설정 카드: 제목 + 한 줄 설명 (D83) */
+function Card({ title, desc, children }: { title: string; desc: string; children: ReactNode }) {
+  return (
+    <section className={cx(card, 'space-y-3')} aria-label={title}>
+      <div>
+        <h3 className={head}>{title}</h3>
+        <p className="text-slate-600">{desc}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+/** 카드 안의 소제목 */
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="space-y-2 border-t border-sage-200 pt-3">
+    <h4 className="font-medium">{title}</h4>
+    {children}
+  </div>
+);
 
 export function loadSample() {
   const { dataset, loadError } = appStore.getState();
@@ -95,62 +116,57 @@ export function SettingsPage() {
     if (window.confirm('모든 데이터를 삭제할까요?\n\n- 인력·과제·참여 배정과 설정이 이 브라우저에서 삭제됩니다.\n- 되돌릴 수 없습니다.')) void clearAllData();
   };
 
-  return (
-    <div className="grid max-w-5xl items-start gap-3 md:grid-cols-2">
-      <div className="space-y-3">
-        <section className={section}>
-          <h3 className="font-medium">자동저장</h3>
+  const autoSavePart = (
+        <Part title="자동저장">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={autoSave} onChange={(e) => toggleAutoSave(e.target.checked)} />
             입력 내용을 이 브라우저(IndexedDB)에 자동저장
           </label>
-          <ul className="list-disc pl-5 text-xs text-slate-500">
+          <p className="text-slate-600">
+            현재 상태: <SaveStatus />
+          </p>
+          <More>
             <li>저장 위치: 이 브라우저 안 (서버 전송 없음)</li>
             <li>끄면 저장된 데이터 삭제 · 공용 PC에서 사용 시 권장</li>
-          </ul>
-          <div className="text-xs text-slate-600">
-            현재 상태: <SaveStatus />
-          </div>
-        </section>
-
-        <CompanySection />
-
-        <section className={section}>
-          <h3 className="font-medium">급여 정산 기능</h3>
+          </More>
+        </Part>
+  );
+  const settlementPart = (
+        <Part title="급여 정산 기능">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={settlement} onChange={(e) => void setSettlement(e.target.checked)} />
             급여 정산 기능 사용
           </label>
-          <ul className="list-disc pl-5 text-xs text-slate-500">
-            <li>월 단가 내역 · 일할·반월 · 반올림 · 재원별 계상표 · 협약 기준·별지 제3호서식 · 목표 금액 맞추기</li>
+          <More>
+            <li>켜면 보이는 것: 월 단가 내역 · 일할·반월 · 반올림 · 재원별 계상표 · 협약 기준·별지 제3호서식 · 목표 금액 맞추기</li>
             <li>꺼도 데이터는 지우지 않음 · 연봉 입력과 추가 가능 인건비는 그대로 보임 · 이 선택은 브라우저에 저장</li>
-          </ul>
-        </section>
-
-        <section className={section}>
-          <h3 className="font-medium">연봉 가리기</h3>
+          </More>
+        </Part>
+  );
+  const hidePart = (
+        <Part title="연봉 가리기">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={hideAmounts} onChange={(e) => void setHideAmounts(e.target.checked)} />
             인건비 금액도 가리기
           </label>
           <RevealAllButton />
-          <ul className="list-disc pl-5 text-xs text-slate-500">
+          <More>
             <li>연봉과 사람별 추가 가능·편성 가능 인건비는 늘 가린 상태로 시작 · 눈 버튼으로 그 사람만 보기 · 새로고침하면 다시 가림 · 합계는 늘 표시</li>
             <li>'인건비 금액도 가리기'는 급여 정산 화면에만 적용: 계산기 목록·과제별 표·합계, 과제 화면의 연차별 계상액 · 상세 결과와 '월별 금액·필요 인상률'의 금액은 그대로 · 이 선택은 브라우저에 저장</li>
             <li>{HIDE_NOTE}</li>
-          </ul>
-        </section>
-
-        <section className={section}>
-          <h3 className="font-medium">예시 데이터</h3>
-          <p className="text-xs text-slate-500">가상 인력 7명 · 과제 3개 (실존 인물·기관 아님) · 현재 데이터를 덮어씀</p>
+          </More>
+        </Part>
+  );
+  const samplePart = (
+        <Part title="예시 데이터">
+          <p className="text-slate-600">가상 인력 7명 · 과제 3개 (실존 인물·기관 아님) · 현재 데이터를 덮어씀</p>
           <button className={cx(btn.base, btn.secondary)} onClick={loadSample}>
             예시 데이터 불러오기
           </button>
-        </section>
-
-        <section className={section} aria-label="백업 · 엑셀">
-          <h3 className="font-medium">백업 · 엑셀</h3>
+        </Part>
+  );
+  const backupPart = (
+        <Part title="백업">
           <div className="flex flex-wrap gap-2">
             <button className={cx(btn.base, btn.secondary)} onClick={backup}>
               JSON 백업 내려받기
@@ -158,7 +174,6 @@ export function SettingsPage() {
             <button className={cx(btn.base, btn.secondary)} onClick={() => fileRef.current?.click()}>
               JSON 불러오기
             </button>
-            <ExportButton />
             <input
               ref={fileRef}
               type="file"
@@ -172,16 +187,17 @@ export function SettingsPage() {
               }}
             />
           </div>
-          <ul className="list-disc pl-5 text-xs text-slate-500">
+          <p className="font-medium text-orange-800" data-testid="backup-salary-note">
+            백업 파일에는 협약 기준 시점의 연봉도 포함됩니다. 공유하지 마세요
+          </p>
+          <More>
             <li>백업 파일: rnd-cost-backup-YYYYMMDD-HHmm.json (인력·급여 포함, 보관 주의)</li>
-            <li className="font-medium text-orange-800" data-testid="backup-salary-note">백업 파일에는 협약 기준 시점의 연봉도 포함됩니다. 공유하지 마세요</li>
             <li>불러오기: 형식 검사 후 현재 데이터를 덮어씀 · 이전 버전 백업은 자동 변환</li>
-            <li>엑셀 내보내기: 참여율 현황 · 저장한 검토안 (급여 정산 기능을 켜면 계상표 등도) · 내보낼 때 연봉을 뺄 수 있음</li>
-          </ul>
+          </More>
           {importMsg && (
             <div
               role={importMsg.ok ? 'status' : 'alert'}
-              className={cx('rounded border px-2 py-1.5 text-[13px]', importMsg.ok ? 'border-sage-200 bg-sage-50 text-slate-700' : 'border-red-300 bg-red-50 text-red-800')}
+              className={cx('rounded border px-2 py-1.5', importMsg.ok ? 'border-sage-200 bg-sage-50 text-slate-700' : 'border-red-300 bg-red-50 text-red-800')}
             >
               <p className={cx(!importMsg.ok && 'font-medium')}>{importMsg.lines[0]}</p>
               {importMsg.lines.length > 1 && (
@@ -193,22 +209,32 @@ export function SettingsPage() {
               )}
             </div>
           )}
+        </Part>
+  );
+
+  return (
+    <div className="mx-auto max-w-[760px] space-y-4 text-sm">
+      <CompanySection />
+      <Card title="화면 표시" desc="무엇을 보이고 가릴지 정합니다 · 데이터는 바뀌지 않음">
+        {hidePart}
+        {settlementPart}
+      </Card>
+      <Card title="데이터" desc="모든 데이터는 이 브라우저 안에만 있습니다 · 중요한 데이터는 파일로 백업하세요">
+        {backupPart}
+        <Part title="엑셀">
           <ExcelImport />
-        </section>
-
-        <section className={cx(section, 'border-red-200')}>
-          <h3 className="font-medium text-red-800">모든 데이터 삭제</h3>
-          <p className="text-xs text-slate-500">인력·과제·참여 배정·설정을 이 브라우저에서 모두 삭제하고 처음 화면으로 돌아갑니다 (되돌릴 수 없음)</p>
-          <button className={cx(btn.base, btn.danger)} onClick={clearAll}>
-            모든 데이터 삭제
-          </button>
-        </section>
-      </div>
-
+        </Part>
+        {samplePart}
+        {autoSavePart}
+      </Card>
       {confirmOff && <AutoSaveOffDialog onCancel={() => setConfirmOff(false)} onOff={turnOff} />}
 
-      <section className={section}>
-        <h3 className="font-medium">규정 프리셋 (읽기 전용)</h3>
+      <details className={card} aria-label="규정 참고값">
+        <summary className="cursor-pointer">
+          <h3 className={cx(head, 'inline')}>규정 참고값 (읽기 전용)</h3>
+          <span className="block text-slate-600">참여율 상한·3책5공 등 점검에 쓰는 수치와 근거</span>
+        </summary>
+        <div className="mt-3 space-y-3">
         <p className="rounded border border-orange-300 bg-orange-50 px-2 py-1 text-orange-900">
           수치는 해당 연도 연구개발비 사용 기준·전문기관 지침으로 확인 필요
         </p>
@@ -255,7 +281,7 @@ export function SettingsPage() {
             </dd>
           </dl>
         ))}
-        <div className="space-y-0.5 text-xs text-slate-500" data-testid="basis-notes">
+        <div className="space-y-0.5 text-slate-600" data-testid="basis-notes">
           <p>과제마다 정하는 값의 근거</p>
           <ul className="list-disc pl-4">
             <li>현금 최소 비율 · 신규채용 인정 시작(기본 공고일 6개월 전): 사업별 공고 (과제 패널 › 추가 설정)</li>
@@ -264,6 +290,17 @@ export function SettingsPage() {
           </ul>
           <p>수치 변경은 프리셋 파일(JSON)을 수정해야 합니다</p>
         </div>
+        </div>
+      </details>
+
+      <section className={cx(card, 'space-y-3 border-red-400!')} aria-label="모든 데이터 삭제">
+        <div>
+          <h3 className={cx(head, 'text-red-800')}>모든 데이터 삭제</h3>
+          <p className="text-slate-600">인력·과제·참여 배정·설정을 이 브라우저에서 모두 삭제하고 처음 화면으로 돌아갑니다 (되돌릴 수 없음)</p>
+        </div>
+        <button className={cx(btn.base, btn.danger)} onClick={clearAll}>
+          모든 데이터 삭제
+        </button>
       </section>
     </div>
   );
@@ -271,7 +308,7 @@ export function SettingsPage() {
 
 /** 프리셋 항목의 근거 조항 (C14) */
 function Basis({ children }: { children: ReactNode }) {
-  return <span className="ml-2 text-xs text-slate-500">근거: {children}</span>;
+  return <span className="block text-slate-500">근거: {children}</span>;
 }
 
 function AutoSaveOffDialog(props: { onCancel: () => void; onOff: (backup: boolean) => void }) {
@@ -314,8 +351,7 @@ function CompanySection() {
   const company = useApp((s) => s.dataset.company);
   const setCompany = useApp((s) => s.setCompany);
   return (
-    <section className={section} aria-label="회사">
-      <h3 className="font-medium">회사</h3>
+    <Card title="회사 정보" desc="현금·현물 제안과 서식의 기관명에 쓰입니다">
       <label className="flex items-center gap-2">
         <span className="w-28 text-slate-600">회사명 (선택)</span>
         <input
@@ -382,12 +418,12 @@ function CompanySection() {
           </button>
         )}
       </div>
-      <ul className="list-disc pl-5 text-xs text-slate-500">
+      <More>
         <li>중소·중견기업: 신규채용 인정 기간 안에 입사한 인원의 배정에 '현금-신규채용' 제안 · 대기업은 제안 안 함</li>
         <li>신고 시 모든 배정에서 '현금-전문연구사업자' 선택 가능 (기본은 현물) · {SPECIALIST_NOTICE}</li>
         <li>현물 우선 직급: 신규 과제 검토에서 지급구분을 현물로 제안하는 직급 · 관행일 뿐 규정이 아니며 사람마다 바꿀 수 있음</li>
         <li>{NEW_HIRE_NOTICE}</li>
-      </ul>
-    </section>
+      </More>
+    </Card>
   );
 }

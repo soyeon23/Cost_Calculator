@@ -10,7 +10,7 @@ import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/p
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { afterLeftText, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText } from '../ui/capacity/review';
+import { afterLeftText, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, LIMIT_LAST_LABEL, limitText, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { assumedColumns, fundKindText, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { fmtWon } from '../ui/util';
@@ -215,7 +215,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
 function planRows(s: CapacityScenario, r: ReviewResult, nameOf: (id: string) => string, choice: SalaryChoice): CellValue[][] {
   const method = s.plan?.method ?? 'min';
   const head: CellValue[][] = [['배정 방식', METHOD_LABEL[method] + (method === 'target' ? ` · ${ORDER_LABEL[s.plan?.order ?? 'room']}${s.plan?.noExtra && s.staffing ? ' · 인원 추가 안 함' : ''}` : '') + (s.plan?.raisePI && method !== 'min' ? ' · 책임자도 올리기' : '')]];
-  if (s.margin) head.push(['여유 남기기', [`사람별 상한 ${s.margin.personCap ?? 100}%`, `회사 예비 여유 ${s.margin.reserve ?? 0}%`, ...(s.margin.limitLast ? ['동시수행 상한이 되는 사람은 후순위'] : [])].join(' · ')]);
+  if (s.margin) head.push(['여유 기준', [`사람별 상한 ${s.margin.personCap ?? 100}%`, `${RESERVE_LABEL} ${s.margin.reserve ?? 0}%`, ...(s.margin.limitLast ? [LIMIT_LAST_LABEL] : [])].join(' · ')]);
   const plan = r.plan;
   if (!plan) return head;
   const payers = (kind: ReviewPerson['fund']) => r.persons.filter((p) => p.fund === kind && plan.people[p.personId]?.amount !== undefined).length;

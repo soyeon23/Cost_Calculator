@@ -18,6 +18,7 @@ import { DateTextInput, ErrorList, EstimateBadge, Field, SalaryInput, unreadable
 import { RevealAllButton, Secret } from '../components/Secret';
 import { addMonths, hireYmOf, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
+import { RemovePeopleDialog } from '../people/PeopleDialogs';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
 import { Section, SidePanel } from './SidePanel';
@@ -80,7 +81,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
   const settlement = useSettlement();
   const assignments = useApp((s) => s.dataset.assignments);
   const upsertPerson = useApp((s) => s.upsertPerson);
-  const deletePerson = useApp((s) => s.deletePerson);
+  const [removing, setRemoving] = useState(false);
   const upsertExternal = useApp((s) => s.upsertExternal);
   const deleteExternal = useApp((s) => s.deleteExternal);
 
@@ -155,16 +156,6 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
     props.onClose();
   };
 
-  const remove = () => {
-    const n = assignments.filter((a) => a.personId === p.id).length;
-    const extra = [n > 0 ? `참여 배정 ${n}건` : '', props.externals.length > 0 ? `외부 참여 과제 ${props.externals.length}건` : ''].filter(Boolean);
-    const msg = extra.length > 0 ? `\n이 인력의 ${extra.join(', ')}도 함께 삭제됩니다.` : '';
-    if (window.confirm(`'${props.person.name || '이름 없음'}' 인력을 삭제할까요?${msg}`)) {
-      deletePerson(p.id);
-      props.onClose();
-    }
-  };
-
   const sorted = sortedHistory(p.salaryHistory);
   const untilLabel = (r: SalaryRecord) => {
     const next = sorted[sorted.indexOf(r) + 1];
@@ -223,10 +214,11 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
             <button className={cx(btn.base, btn.secondary)} onClick={props.onClose}>
               취소
             </button>
-            <button className={cx(btn.base, btn.danger, 'ml-auto')} onClick={remove}>
+            <button className={cx(btn.base, btn.danger, 'ml-auto')} onClick={() => setRemoving(true)}>
               인력 삭제
             </button>
           </div>
+          {removing && <RemovePeopleDialog personIds={[p.id]} onClose={() => setRemoving(false)} onRemoved={props.onClose} />}
         </div>
       }
     >

@@ -4,17 +4,20 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
+import { monthRange, ymOf } from '../../domain/yearMonth';
+import { resolvePreset } from '../../rules';
 import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
 import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, tidyTargets } from '../capacity/model';
-import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, marginText, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { AfterCell, LeadPicker, MarginFields, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
 import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
-import { HintText } from '../components/HintTag';
+import { InfoTip } from '../components/HintTag';
+import { LIMIT_HEAD_HINT, LimitCount } from '../components/LimitCount';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
 import { btn, cx, fmtWon, inputCls, newId } from '../util';
@@ -195,8 +198,9 @@ function Review() {
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}
         </p>
-        <p role="note" className="text-[13px] text-slate-600">
-          {REVIEW_NOTICE} · {fundNote(dataset.company)}
+        <p role="note" className="flex items-center gap-1 text-[13px] text-slate-600">
+          투입 가능 참여율은 남은 참여율을 모두 쓴다고 가정한 상한
+          <InfoTip label="투입 가능 참여율과 지급구분 기준" hint={`${REVIEW_NOTICE}\n${fundNote(dataset.company)}`} />
         </p>
       </section>
       {assuming && (
@@ -278,8 +282,8 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
     </span>
   );
   return (
-    <div className="space-y-3 rounded-xl border border-sage-200 bg-white p-3">
-      <h2 className="text-sm font-semibold">신규 과제</h2>
+    <>
+      <Step n={1} title="과제 정보">
       <Field label="과제명">
         <input aria-label="과제명" className={cx(inputCls, 'w-full')} placeholder="예: 2027 신규 과제(검토)" value={draft.name} onChange={(e) => edit((s) => ({ ...s, name: e.target.value }))} />
       </Field>
@@ -295,9 +299,25 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
         <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => edit((s) => ({ ...s, countsTowardLimit: e.target.checked }))} />
         3책5공 산입
       </label>
+      <Field label="공고일 (선택)" hint={dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "6개월 전 이후 입사자를 '현금 가능'으로 표시"}>
+        <DateTextInput
+          ariaLabel="공고일"
+          placeholder="YYYY-MM-DD"
+          value={draft.announceDate ?? ''}
+          onChange={(v) =>
+            edit((s) => {
+              const next = { ...s };
+              delete next.announceDate;
+              return v === '' ? next : { ...next, announceDate: v };
+            })
+          }
+        />
+      </Field>
+      </Step>
 
+      <Step n={2} title="필요 인력 (선택)">
       <fieldset className="space-y-1.5 text-sm">
-        <legend className="text-xs font-medium text-slate-600">필요 인력 (선택)</legend>
+        <legend className="sr-only">필요 인력 (선택)</legend>
         <div className="flex gap-4">
           {(
             [
@@ -336,24 +356,6 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
         )}
       </fieldset>
 
-      <PlanFields draft={draft} edit={edit} withLead={lead} staffed={staffing !== undefined} />
-      <MarginFields draft={draft} edit={edit} />
-
-      <Field label="공고일 (선택)" hint={dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "6개월 전 이후 입사자를 '현금 가능'으로 표시"}>
-        <DateTextInput
-          ariaLabel="공고일"
-          placeholder="YYYY-MM-DD"
-          value={draft.announceDate ?? ''}
-          onChange={(v) =>
-            edit((s) => {
-              const next = { ...s };
-              delete next.announceDate;
-              return v === '' ? next : { ...next, announceDate: v };
-            })
-          }
-        />
-      </Field>
-
       <details className="rounded-lg border border-sage-200">
         <summary className="cursor-pointer px-2 py-1.5 text-sm font-medium">
           대상 인원 <span className="font-normal text-slate-600">{draft.personIds ? `${count}명 / 전체 ${persons.length}명` : `전체 ${persons.length}명`}</span>
@@ -388,7 +390,40 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
           </ul>
         </div>
       </details>
-    </div>
+      </Step>
+
+      <Step n={3} title="배정 방식과 목표 금액">
+        <PlanFields draft={draft} edit={edit} withLead={lead} staffed={staffing !== undefined} />
+      </Step>
+
+      <details className="rounded-xl border border-sage-200 bg-white p-3">
+        <summary className="cursor-pointer text-sm">
+          <StepTitle n={4} title="여유 기준" /> <span className="block pl-7 text-[13px] text-slate-600 tabular-nums" data-testid="margin-summary">{marginText(draft.margin)}</span>
+        </summary>
+        <div className="mt-3">
+          <MarginFields draft={draft} edit={edit} />
+        </div>
+      </details>
+    </>
+  );
+}
+
+const StepTitle = ({ n, title }: { n: number; title: string }) => (
+  <span className="font-semibold">
+    <span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-xs text-white">{n}</span>
+    {title}
+  </span>
+);
+
+/** 번호가 붙은 입력 단계 (D83) */
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="space-y-3 rounded-xl border border-sage-200 bg-white p-3">
+      <h2 className="text-sm">
+        <StepTitle n={n} title={title} />
+      </h2>
+      {children}
+    </section>
   );
 }
 
@@ -417,13 +452,15 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
   const s = r.summary;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const pickOf = (id: string) => r.proposal?.find((x) => x.personId === id);
+  const limitBp = useApp((x) => resolvePreset(x.dataset.presets, scenario.rulePresetId).maxTotalRate) * 100;
+  const span = `(사업기간 ${monthRange(ymOf(scenario.start), ymOf(scenario.end)).length}개월 최대치)`;
   const th = 'px-2 py-1.5 font-medium whitespace-nowrap';
   const td = 'px-2 py-1.5 align-top';
   return (
     <>
       <div className="rounded-xl border border-sage-200 bg-white p-3">
         {r.verdict && (
-          <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-red-700')}>
+          <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
             {verdictText(r.verdict)}
           </p>
         )}
@@ -434,10 +471,10 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
           <Stat label={scenario.staffing?.kind === 'roles' ? '최소 참여율을 만족하는 인원' : '참여할 수 있는 인원'} testId="review-people">
             {s.people}명
           </Stat>
-          <Stat label="편성 가능 인건비 · 현물" testId="review-inKind">
+          <Stat label={`편성 가능 인건비 · 현물 ${span}`} testId="review-inKind">
             {fmtWon(s.inKind)}
           </Stat>
-          <Stat label="편성 가능 인건비 · 현금" testId="review-cash">
+          <Stat label={`편성 가능 인건비 · 현금 ${span}`} testId="review-cash">
             {fmtWon(s.cash)}
           </Stat>
         </dl>
@@ -466,6 +503,12 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
 
       {r.plan && <PlanResult scenario={scenario} plan={r.plan} nameOf={nameOf} />}
 
+      {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && (
+        <p data-testid="review-no-target" className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
+          목표 금액을 넣으면 사람별 배정이 채워집니다
+        </p>
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white">
         <table className="w-full text-sm" aria-label="사람별 검토 결과">
           <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
@@ -473,7 +516,9 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
               <th className={th}>이름</th>
               <th className={cx(th, 'text-right')}>투입 가능</th>
               <th className={th}>늘어나는 시점</th>
-              <th className={th}>3책5공</th>
+              <th className={th} title={LIMIT_HEAD_HINT}>
+                3책5공
+              </th>
               <th className={cx(th, 'text-right')}>편성 가능 인건비</th>
               <th className={th}>지급구분</th>
               <th className={th}>판정</th>
@@ -502,11 +547,14 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
                   {p.undecided && <span className="block text-xs font-normal text-slate-500">미정 포함</span>}
                 </td>
                 <td className={cx(td, 'tabular-nums')}>{laterText(p)}</td>
-                <td className={cx(td, 'text-[13px] whitespace-nowrap tabular-nums')}>{limitText(p)}</td>
+                <td className={cx(td, 'text-[13px] whitespace-nowrap text-slate-500 tabular-nums')} title={limitText(p)}>
+                  <LimitCount s={p} />
+                </td>
                 <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
                   {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="personAmount" text={fmtWon(p.amount)} label={`${p.name} 편성 가능 인건비`} />}
                 </td>
-                <td className={cx(td, 'min-w-44')}>
+                <td className={td}>
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
                   {p.canCash && !p.reason ? (
                     <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, 'h-7 py-0', fundSelectCls(p.fund))} value={p.fund} onChange={(e) => onFund(p.personId, e.target.value as FundKind)}>
                       {(['cash', 'inKind'] as const).map((k) => (
@@ -519,12 +567,8 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
                   ) : (
                     <FundChip kind={p.fund} />
                   )}
-                  <span className="block text-xs text-slate-500">{fundWhy(p)}</span>
-                  {p.fundReason && (
-                    <HintText hint={p.fundReason} className="text-xs text-slate-500 underline decoration-dotted">
-                      {canCashText(p)}
-                    </HintText>
-                  )}
+                  <InfoTip label={`${p.name} 지급구분 이유`} hint={[fundWhy(p), ...(p.fundReason ? [canCashText(p), p.fundReason] : [])].join('\n')} />
+                  </span>
                 </td>
                 <td className={cx(td, 'min-w-28')}>{judgeText(p, scenario)}</td>
                 <td className={cx(td, 'whitespace-nowrap')}>
@@ -540,7 +584,7 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
                   <span className="block text-[13px] text-slate-500">최대 {pickOf(p.personId)?.years ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}</span>
                 </td>
                 <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
-                  <AfterCell plan={r.plan} person={p} />
+                  <AfterCell plan={r.plan} person={p} limitBp={limitBp} />
                 </td>
               </tr>
             ))}

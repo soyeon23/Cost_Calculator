@@ -151,7 +151,7 @@ describe('배정 방식 (D81)', () => {
     const d = { ...data(), capacityScenarios: [target] };
     const row = (over: Partial<ExportOptions>, key: string) => read(d, over).rows('신규 과제 검토_2027 신규_과제').find((r) => r[0] === key)?.[1];
     expect(row({}, '배정 방식')).toBe('목표 인건비 맞추기 · 여유 큰 순 · 책임자도 올리기');
-    expect(row({}, '여유 남기기')).toBe('사람별 상한 90% · 회사 예비 여유 0% · 동시수행 상한이 되는 사람은 후순위');
+    expect(row({}, '여유 기준')).toBe('사람별 상한 90% · 다른 과제용으로 남겨둘 참여율(합계) 0% · 이 과제로 3책5공이 꽉 차는 사람은 나중에 배정');
     expect(row({}, '목표 결과')).toBe('현물 목표 대비 16,000,000원 부족 (목표 40,000,000원 · 배정 24,000,000원) — 사람별 상한 때문에 4,800,000원 덜 채움 · 인력 부족 11,200,000원');
     expect(row({ salary: 'noAmounts' }, '목표 결과')).toBe('현물 목표: 한 사람의 금액이라 제외');
     expect(read(d, { salary: 'noAmounts' }).text).not.toMatch(/24,000,000|24000000/);

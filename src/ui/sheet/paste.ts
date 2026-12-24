@@ -5,7 +5,9 @@
  * - 첫 줄이 머리글이면 열 이름으로('이름' · '연봉' · 과제명 · '지급구분' …). 모르는 머리글의 열은 쓰지 않고 알린다.
  * - 두 줄 머리글(첫 줄 과제명, 둘째 줄 지급구분·참여율)도 읽는다. 병합된 과제명은 오른쪽 빈칸까지 이어진 것으로 본다.
  * - '지급구분' 열은 옆의 과제에 붙는다: 과제 열보다 먼저 나오면 바로 오른쪽 과제, 아니면 왼쪽 과제. 하나뿐이면 그 줄의 모든 과제.
- * - 머리글이 없으면 선택한 칸부터. 첫 열이 이름이면 이름으로 사람을 찾고, 나머지 열을 선택한 칸(이름 칸이면 그다음 칸)부터 맞춘다.
+ * - 머리글이 없으면 첫 열이 이름이어야 한다. 이름으로 사람을 찾고, 나머지 열을 선택한 칸(이름 칸이면 그다음 칸)부터 맞춘다.
+ * - 이름 열이 없으면 넣지 않는다(needsName). 화면 줄 순서로 맞추면 정렬·필터에 따라 다른 사람에게 들어갈 수 있어서 (D82).
+ *   값 하나를 한 칸에 붙여넣는 것만 그 칸의 사람에게 넣는다.
  * 값
  * - 빈칸과 '-'는 기존 값 유지. 없는 이름은 새 사람. '합계' 줄은 넣지 않는다. 고칠 수 없는 칸은 바꾸지 않고 이유를 적는다.
  * - 배정이 과제 전체 기간(∩ 재직 기간)과 다른 칸('연차별로 다르게' 넣었거나 일부 기간만 참여)은 덮어쓰지 않고 '바꾸지 않는 칸'으로 알린다.
@@ -60,6 +62,8 @@ export interface PasteMissing {
   similar: { id: string; name: string }[];
 }
 export interface PastePlan {
+  /** 이름 열이 없어 아무것도 넣지 않음 */
+  needsName?: true;
   missing: PasteMissing[];
   changes: PasteChange[];
   held: PasteHeld[];
@@ -261,10 +265,8 @@ function hasAnnualAt(cells: string[][], col: number): boolean {
 export interface PasteInput {
   cells: string[][];
   cols: readonly SheetCol[];
-  /** 선택한 칸. 없으면 첫 사람의 이름 칸 */
-  at?: { row: number; col: number };
-  /** 화면에 보이는 줄 순서(사람 id). 이름 없이 붙여넣으면 이 순서로 맞춤. 없으면 등록 순 (D82) */
-  rows?: readonly string[];
+  /** 선택한 칸. 없으면 이름 칸. personId = 그 줄의 사람 (값 하나만 붙여넣을 때 씀) */
+  at?: { col: number; personId?: string };
   /** 연봉 열을 숨긴 동안의 모든 열: 이름부터 붙여넣은 내용에 연봉 금액이 있으면 이 순서로 읽음 */
   colsWithAnnual?: readonly SheetCol[];
   /** 비율로 볼 수 있을 때의 선택 (기본 비율) */
@@ -281,7 +283,7 @@ export interface PasteInput {
 
 export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const { cells, ym, newId } = input;
-  const at = input.at ?? { row: 0, col: 0 };
+  const at = input.at ?? { col: 0 };
   const problems: PasteProblem[] = [];
   const head = readHead(d, cells, input.aliases);
   const full = input.colsWithAnnual;
@@ -294,14 +296,18 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
     for (const u of head.unknown) problems.push({ line: 1, column: u.text, text: u.text, reason: u.reason });
   } else {
     const start = cols[at.col]!;
-    const names = start.kind === 'name' || (start.kind !== 'position' && cells.some((r) => r.length > 1) && cells.every((r) => !r[0] || looksLikeName(r[0])) && cells.some((r) => r[0]));
+    // 직급 칸은 직급과 이름을 구별할 수 없어 이름으로 보지 않음
+    const names = (start.kind === 'name' || (start.kind !== 'position' && cells.some((r) => r.length > 1))) && cells.every((r) => !r[0] || looksLikeName(r[0])) && cells.some((r) => r[0]);
     const from = start.kind === 'name' ? at.col + 1 : at.col;
     const width = Math.max(0, ...cells.map((r) => r.length));
     const pick = Array.from({ length: width }, (_, i) => (names ? (i === 0 ? cols.find((c) => c.kind === 'name') : cols[from + i - 1]) : cols[at.col + i]));
     const all = pick.flatMap((c) => (c?.kind === 'rate' ? [c.projectId] : []));
-    map = pick.map((c) => (!c ? undefined : c.kind === 'fund' ? { kind: 'fund', projectIds: all, label: c.label } : c.kind === 'rate' ? { kind: 'rate', projectId: c.projectId, label: c.label } : { kind: c.kind }));
+    // 이름처럼 보이지 않는 값(숫자 등)은 이름 칸에 붙여넣어도 이름으로 읽지 않음
+    map = pick.map((c) => (!c || (c.kind === 'name' && !names) ? undefined : c.kind === 'fund' ? { kind: 'fund', projectIds: all, label: c.label } : c.kind === 'rate' ? { kind: 'rate', projectId: c.projectId, label: c.label } : { kind: c.kind }));
   }
   const nameAt = map.findIndex((c) => c?.kind === 'name');
+  const onlyPerson = nameAt < 0 && head.lines === 0 && cells.length === 1 && cells[0]!.length === 1 ? d.persons.find((p) => p.id === at.personId) : undefined;
+  if (nameAt < 0 && !onlyPerson) return { needsName: true, missing: [], changes: [], held: [], newPeople: [], problems: [], kept: 0, ratioChoice: false, apply: (now) => now };
   const body = cells.slice(head.lines).map((line, i) => ({ line, no: i + head.lines + 1 }));
 
   const rateTexts = body.flatMap(({ line }) => line.filter((_, i) => map[i]?.kind === 'rate' || map[i]?.kind === 'missing'));
@@ -318,7 +324,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const used = new Map<string, number>();
   let kept = 0;
 
-  body.forEach(({ line, no }, i) => {
+  body.forEach(({ line, no }) => {
     if (line.every((t) => t === '')) return;
     const fail = (column: string, text: string, reason: string, secret?: boolean) => problems.push({ line: no, column, text, reason, ...(secret ? { secret } : {}) });
 
@@ -336,8 +342,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       person = same[0];
       row = person ? toRow(person, ym) : { ...emptyRow(newId()), name };
     } else {
-      person = input.rows ? d.persons.find((p) => p.id === input.rows![at.row + i]) : d.persons[at.row + i];
-      if (!person) return void fail('이름', line.join(' '), '맞는 사람 행이 없음 · 첫 열에 이름을 넣으면 새 사람으로 추가', true);
+      person = onlyPerson!;
       row = toRow(person, ym);
     }
     const who = row.name || '(이름 없음)';

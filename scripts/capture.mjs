@@ -199,7 +199,7 @@ try {
   }
   if (!empty && !projectsOnly) {
     // 첫 번째 사람의 배정 창 (D65)
-    await ev(`document.querySelector('[data-cell="0-0"] input, [data-cell="0-0"] button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 260 }))`);
+    await ev(`document.querySelector('[data-cell="0-0"] button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 260 }))`);
     await sleep(300);
     if (await click('모든 과제 배정')) {
       await shot('assign');
@@ -215,9 +215,11 @@ try {
       await type('현금 목표 금액', '40000000');
       await shot('review', true);
       await type('현금 목표 금액', '80000000');
-      await type('회사 예비 여유', '70');
+      if (!(await type('다른 과제용으로 남겨둘 참여율(합계)', '70'))) problems.push('여유 기준 칸 없음');
+      await ev(`document.querySelector('[data-testid="margin-summary"]')?.closest('details')?.setAttribute('open', '')`);
       await shot('review-short', true);
-      await type('회사 예비 여유', '');
+      await ev(`document.querySelector('[data-testid="margin-summary"]')?.closest('details')?.removeAttribute('open')`);
+      await type('다른 과제용으로 남겨둘 참여율(합계)', '');
       await tick('연차별');
       await sleep(200);
       await type('1차 현금 목표', '15000000');
@@ -251,8 +253,24 @@ try {
     await click('상세 결과');
     await click('월별 히트맵');
     await shot('heatmap');
+    await tick('확인 필요한 사람만');
+    await shot('heatmap-check');
+    await tick('확인 필요한 사람만');
+    // 줄 끝 메뉴 → 삭제 확인 창, 여러 명 선택 (D83). 창은 취소해서 데이터는 그대로
+    await click('참여율 현황');
+    await sleep(300);
+    const press = (selector) => ev(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el?.click(); return !!el; })()`);
+    if (await press('button[aria-label$="정보 수정·퇴사·삭제"]')) {
+      await shot('person-menu');
+      await ev(`[...document.querySelectorAll('[role=menuitem]')].find((x) => x.textContent.trim() === '삭제')?.click()`);
+      await shot('person-delete');
+      await click('취소');
+      await press('input[aria-label="보이는 사람 모두 선택"]');
+      await shot('person-picked');
+      await click('선택 해제');
+    } else problems.push('줄 끝 메뉴 없음');
     await click('설정');
-    await shot('settings');
+    await shot('settings', true);
   }
   if (settlement && (await click('계산기'))) {
     await shot('1-calc');

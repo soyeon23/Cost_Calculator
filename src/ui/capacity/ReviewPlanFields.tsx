@@ -6,14 +6,14 @@ import { leadProblem, type ReviewPerson, type ReviewResult } from '../../engine/
 import { FundWords } from '../components/Fund';
 import { Field, OptionalMoneyInput, PercentInput } from '../components/inputs';
 import { Secret } from '../components/Secret';
-import { cx, fmtNum, fmtWon, inputCls } from '../util';
+import { InfoTip } from '../components/HintTag';
+import { cx, fmtNum, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
 import { fmtBp, withYearTargets } from './model';
-import { afterLeftText, KIND_LABEL, leadCandidates, leadWhy, METHOD_LABEL, ORDER_LABEL, reserveText, tallyText, targetTexts } from './review';
+import { afterLeftText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts } from './review';
 
 type Edit = (fn: (s: CapacityScenario) => CapacityScenario) => void;
 /** 값이 undefined인 항목은 뺌 */
 const clean = <T extends object>(x: T): T => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
-const legend = 'text-xs font-medium text-slate-600';
 
 /** 연구책임자 선택: 고를 수 없는 사람은 흐리게, 이유와 함께 */
 export function LeadPicker({ draft, edit, persons, minRate }: { draft: CapacityScenario; edit: Edit; persons: readonly ReviewPerson[]; minRate: number }) {
@@ -39,7 +39,7 @@ export function LeadPicker({ draft, edit, persons, minRate }: { draft: CapacityS
         <PercentInput ariaLabel="연구책임자 참여율" className="w-16" placeholder={String(minRate)} value={draft.plan?.piRate} onChange={(v) => edit((s) => ({ ...s, plan: clean({ ...(s.plan ?? { method: 'min' as const }), piRate: v }) }))} />
         % (비우면 최소 참여율)
       </label>
-      {problem && <p className="text-[13px] text-red-700">{leadWhy(problem, chosen)}</p>}
+      {problem && <p className="text-[13px] text-orange-700">{leadWhy(problem, chosen)}</p>}
     </div>
   );
 }
@@ -53,7 +53,7 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
   const total = (kind: 'cash' | 'inKind') => (kind === 'cash' ? draft.targetCash : draft.targetInKind) ?? 0;
   return (
     <fieldset className="space-y-2 text-sm">
-      <legend className={legend}>배정 방식</legend>
+      <legend className="sr-only">배정 방식</legend>
       <div className="space-y-0.5">
         {(['target', 'min', 'max'] as const).map((m) => (
           <label key={m} className="flex items-center gap-1.5">
@@ -133,8 +133,8 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
           <label className={cx('flex items-center gap-1.5', !staffed && 'text-slate-400')} title={staffed ? undefined : '필요 인력을 넣었을 때만 고를 수 있음'}>
             <input type="checkbox" checked={!plan.noExtra || !staffed} disabled={!staffed} onChange={(e) => setPlan({ noExtra: e.target.checked ? undefined : true })} />
             인원 추가 허용
+            <InfoTip label="목표를 채우는 순서" hint={`필요 인력을 최소 참여율로 먼저 넣고, 지급구분이 맞는 사람을 올림\n${plan.noExtra && staffed ? '모자라도 입력한 인원만으로 채움' : '그래도 모자라면 사람을 더 넣음'}`} />
           </label>
-          <p className="text-xs text-slate-500">필요 인력을 최소 참여율로 먼저 넣고, 지급구분이 맞는 사람을 올림 · {plan.noExtra && staffed ? '모자라도 입력한 인원만으로 채움' : '그래도 모자라면 사람을 더 넣음'}</p>
         </div>
       )}
       {withLead && plan.method !== 'min' && (
@@ -152,27 +152,24 @@ export function MarginFields({ draft, edit }: { draft: CapacityScenario; edit: E
   const set = (x: Partial<ReviewMargin>) => edit((s) => ({ ...s, margin: clean({ ...s.margin, ...x }) }));
   const row = 'flex items-center justify-between gap-2';
   return (
-    <fieldset className="space-y-1.5 text-sm">
-      <legend className={legend}>여유 남기기</legend>
+    <div className="space-y-1.5 text-sm">
       <label className={row}>
-        <span title="신규 과제 기간에 겹치는 기존 과제 + 가정 포함 과제 + 이번 배정">배정 후 한 사람의 총 참여율 상한</span>
+        <span title="신규 과제 기간에 겹치는 기존 과제 + 가정 포함 과제 + 이번 배정">배정 후 1인 참여율 상한</span>
         <span className="whitespace-nowrap">
           <PercentInput ariaLabel="사람별 상한" className="w-16" placeholder="100" value={m.personCap} onChange={(v) => set({ personCap: v })} /> %
         </span>
       </label>
       <label className={row}>
-        <span>
-          배정 후 남길 회사 전체 잔여 <span className="text-xs text-slate-500">(300% = 3명분)</span>
-        </span>
+        <span title="300% = 3명분">{RESERVE_LABEL}</span>
         <span className="whitespace-nowrap">
-          <PercentInput ariaLabel="회사 예비 여유" className="w-16" placeholder="0" max={100_000} value={m.reserve} onChange={(v) => set({ reserve: v || undefined })} /> %
+          <PercentInput ariaLabel={RESERVE_LABEL} className="w-16" placeholder="0" max={100_000} value={m.reserve} onChange={(v) => set({ reserve: v || undefined })} /> %
         </span>
       </label>
       <label className="flex items-center gap-1.5">
         <input type="checkbox" checked={m.limitLast === true} onChange={(e) => set({ limitLast: e.target.checked || undefined })} />
-        배정 후 동시수행 상한이 되는 사람은 후순위
+        {LIMIT_LAST_LABEL}
       </label>
-    </fieldset>
+    </div>
   );
 }
 
@@ -208,7 +205,7 @@ export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScena
             const x = targetTexts(t);
             return (
               <li key={`${t.year ?? 0}-${t.kind}`} className="tabular-nums">
-                <span className={cx('font-semibold', x.state === 'short' ? 'text-red-700' : x.state === 'over' ? 'text-orange-700' : 'text-brand-800')}>{x.text}</span>
+                <span className={cx('font-semibold', x.state === 'ok' ? 'text-brand-800' : 'text-orange-700')}>{x.text}</span>
                 {x.why && <span className="block text-[13px] text-slate-600">{x.why}</span>}
               </li>
             );
@@ -244,12 +241,15 @@ export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScena
 }
 
 /** 사람별 표의 '배정 후' 칸 */
-export function AfterCell({ plan, person }: { plan: ReviewResult['plan']; person: ReviewPerson }) {
+export function AfterCell({ plan, person, limitBp }: { plan: ReviewResult['plan']; person: ReviewPerson; /** 참여율 상한 (상태 색 기준) */ limitBp: number }) {
   const x = plan?.people[person.personId];
   if (!x) return <span className="text-slate-400">-</span>;
+  const tone = rateTone(x.totalBp, limitBp);
   return (
     <>
-      <span className={cx(x.totalBp >= 9500 && 'text-orange-700')}>{fmtBp(x.totalBp)}</span>
+      <span className={RATE_TONE_TEXT[tone]} data-tone={tone}>
+        {fmtBp(x.totalBp)}
+      </span>
       <span className="block text-[13px] text-slate-500">잔여 {fmtBp(x.leftBp)}</span>
     </>
   );

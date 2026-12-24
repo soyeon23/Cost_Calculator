@@ -159,14 +159,19 @@ export function targetTexts(t: ReviewTargetResult): { text: string; why?: string
   return {
     state: 'short',
     text: `${targetName(t)} 대비 ${fmtNum(t.short.amount)}원 부족 (${got})`,
-    why: [reserve > 0 ? `예비 여유 때문에 ${fmtNum(reserve)}원 덜 채움` : '', cap > 0 ? `사람별 상한 때문에 ${fmtNum(cap)}원 덜 채움` : '', people > 0 ? `인력 부족 ${fmtNum(people)}원` : ''].filter(Boolean).join(' · '),
+    why: [reserve > 0 ? `남겨둘 참여율 때문에 ${fmtNum(reserve)}원 덜 채움` : '', cap > 0 ? `사람별 상한 때문에 ${fmtNum(cap)}원 덜 채움` : '', people > 0 ? `인력 부족 ${fmtNum(people)}원` : ''].filter(Boolean).join(' · '),
   };
 }
 
 /** 배정 후 회사 전체 잔여: '311% (약 3.1명분) (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 40%)' */
 export const afterLeftText = (a: ReviewPlan['after']) => `${fmtBp(a.leftBp)} (${headcount(a.leftBp)})${a.blockedBp > 0 ? ` (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 ${fmtBp(a.blockedBp)})` : ''}`;
 export const reserveText = (a: ReviewPlan['after']) =>
-  a.reserveBp === 0 ? '' : a.reserveShortBp > 0 ? `예비 여유 ${fmtBp(a.reserveBp)}보다 ${fmtBp(a.reserveShortBp)} 부족 (쓸 수 있는 잔여 ${fmtBp(a.leftBp - a.blockedBp)})` : `예비 여유 ${fmtBp(a.reserveBp)} 지킴 (쓸 수 있는 잔여 ${fmtBp(a.leftBp - a.blockedBp)})`;
+  a.reserveBp === 0 ? '' : a.reserveShortBp > 0 ? `남겨둘 참여율 ${fmtBp(a.reserveBp)}보다 ${fmtBp(a.reserveShortBp)} 부족 (쓸 수 있는 잔여 ${fmtBp(a.leftBp - a.blockedBp)})` : `남겨둘 참여율 ${fmtBp(a.reserveBp)} 지킴 (쓸 수 있는 잔여 ${fmtBp(a.leftBp - a.blockedBp)})`;
+/** 여유 기준 입력의 문구 (화면과 엑셀이 함께 씀) */
+export const RESERVE_LABEL = '다른 과제용으로 남겨둘 참여율(합계)';
+export const LIMIT_LAST_LABEL = '이 과제로 3책5공이 꽉 차는 사람은 나중에 배정';
+/** 접힌 '여유 기준'의 한 줄 요약: '1인 상한 90% · 남길 잔여 0%'. 순서 설정은 끈 때만 */
+export const marginText = (m: CapacityScenario['margin']) => [`1인 상한 ${m?.personCap ?? 100}%`, `남길 잔여 ${m?.reserve ?? 0}%`, ...(m?.limitLast ? [] : ['3책5공 순서 안 봄'])].join(' · ');
 export const tallyText = (x: { people: number; added: number }) => `${x.people}명${x.added > 0 ? ` (이번 배정으로 ${x.added}명)` : ''}`;
 
 export function verdictText(v: NonNullable<ReviewResult['verdict']>): string {

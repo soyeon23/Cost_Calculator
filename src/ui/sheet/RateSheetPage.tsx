@@ -23,10 +23,12 @@ import { ExportButton } from '../components/ExportDialog';
 import { DateTextInput } from '../components/inputs';
 import { FundChip } from '../components/Fund';
 import { HintTag, HintText, InfoTip } from '../components/HintTag';
+import { LIMIT_HEAD_HINT, LimitCount } from '../components/LimitCount';
 import { SampleBanner } from '../components/SampleBanner';
 import { HIDE_NOTE, PERSON_AMOUNT_NOTE, RevealAllButton } from '../components/Secret';
 import { navStore, useNav } from '../nav';
 import { duplicateNames } from '../people/model';
+import { RemovePeopleDialog, ResignDialog } from '../people/PeopleDialogs';
 import { btn, cx, fmtNum, getReport, inputCls, newId, RATE_TONE_TEXT, rateTone, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
@@ -43,7 +45,15 @@ const TH = 'sticky top-0 z-10 border-b border-sage-200 bg-sage-50 px-2 py-2 text
 const TD = 'border-b border-sage-100 px-2 py-1';
 const FIRST = 'sticky left-0 border-r border-sage-200';
 
-const YEAR_CHECK_TAG = '연차별 확인 권장';
+/** 잔여 열의 제목·합계를 숫자에 맞춤 (숫자 오른쪽 막대 폭만큼 띄움) */
+const LEFT_PAD = 'pr-24!';
+
+/** 여러 명 고르기. 칸 이동(방향키)에서는 건너뜀 */
+const PickBox = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) => (
+  <input type="checkbox" data-skip-cell aria-label={label} title={label} className="mr-2 h-4 w-4 shrink-0 align-middle accent-brand-700" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+);
+
+const YEAR_CHECK_TAG= '연차별 확인 권장';
 const YEAR_CHECK_HINT = '연차별 참여율 확인 권장 (참고)\n규정상 100% 제한은 월 기준이라, 연차별로 참여율이 다르면 특정 해에 넘을 수 있음';
 
 /** 기준 시점: 입력을 읽을 수 없으면 오늘. 월만 넣으면 그 달 1일 */
@@ -75,12 +85,16 @@ export function RateSheetPage() {
   const extra = useMemo(() => (showAssumed ? assumedColumns(whole, date) : []), [whole, showAssumed, date]);
   const status = useMemo(() => computeRateStatus(whole, date), [whole, date]);
   const result = getReport(whole);
-  const summary = useMemo(() => summarizeRates(status.values()), [status]);
+  const statusList = useMemo(() => [...status.values()], [status]);
+  const summary = useMemo(() => summarizeRates(statusList), [statusList]);
   const month = ymOf(date);
   const scope: StatusScope = { start: month, end: month, label: month, thisMonth: true };
   const area = useRef<HTMLDivElement>(null);
   const { edit, undo, label: undoLabel } = useUndo(area);
-  const [paste, setPaste] = useState<{ text?: string; at?: { row: number; col: number } }>();
+  const [paste, setPaste] = useState<{ text?: string; at?: { col: number; personId?: string } }>();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [removing, setRemoving] = useState<string[]>();
+  const [resigning, setResigning] = useState<string>();
   const [menu, setMenu] = useState<{ label: string; anchor: HTMLElement; groups: MenuGroup[] }>();
 
   // 줄 순서와 필터 (D82). 숨은 열로 정렬돼 있으면 그 순서로 연봉을 짐작할 수 있어 기본 순서로 돌아간다
@@ -115,6 +129,10 @@ export function RateSheetPage() {
   const moved = keptIds.join() !== fresh.join() && filter !== 'noSalary';
   const byId = new Map(d.persons.map((p) => [p.id, p]));
   const rows = rowIds.flatMap((id) => byId.get(id) ?? []);
+  // 고른 사람은 화면에 보이는 줄만 (필터로 숨은 사람이 모르게 삭제되지 않게)
+  const picked = rows.filter((p) => selected.has(p.id)).map((p) => p.id);
+  const pick = (ids: string[], on: boolean) => setSelected(new Set(on ? [...picked, ...ids] : picked.filter((id) => !ids.includes(id))));
+  const resigningPerson = resigning === undefined ? undefined : byId.get(resigning);
   const sortBy = (key: string) => setSheet({ sort: nextSort(sort, key) });
   const head = (key: string) => ({ sorted: sort.key === key ? sort.desc ? ('descending' as const) : ('ascending' as const) : undefined, onSort: () => sortBy(key) });
 
@@ -134,22 +152,18 @@ export function RateSheetPage() {
   /** 사람 정보 바꾸기. 입사일·퇴사일이 바뀌면 자동 기간 배정도 다시 맞춤 */
   const savePerson = (next: Person, what: string) => edit(what, (x) => refitted({ ...x, persons: x.persons.map((p) => (p.id === next.id ? next : p)) }));
 
-  const removePerson = (p: Person) => {
-    const n = d.assignments.filter((a) => a.personId === p.id).length;
-    if (!window.confirm(`${p.name || '(이름 없음)'} 1명을 삭제할까요?${n > 0 ? `\n참여 배정 ${n}건도 함께 삭제됩니다.` : ''}`)) return;
-    const others = (x: { personId: string }) => x.personId !== p.id;
-    edit(`${p.name} 삭제`, (x) => ({
-      ...x,
-      persons: x.persons.filter((y) => y.id !== p.id),
-      assignments: x.assignments.filter(others),
-      externalParticipations: x.externalParticipations.filter(others),
-    }));
-  };
   const openAssign = (p: Person, c?: RateColumn) => navStore.getState().openAssign({ personId: p.id, ...(c ? { projectId: c.projectId } : {}) });
-  const personMenu = (p: Person): MenuGroup[] => [
-    { items: [{ label: '모든 과제 배정', onSelect: () => openAssign(p) }, { label: '인력 상세', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) }] },
-    { items: [{ label: '사람 삭제', danger: true, onSelect: () => removePerson(p) }] },
+  /** 줄 끝 '⋯' 메뉴 (D83). 이름 칸의 오른쪽 클릭 메뉴에는 '모든 과제 배정'도 */
+  const rowMenu = (p: Person): MenuGroup[] => [
+    {
+      items: [
+        { label: '정보 수정', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) },
+        { label: '퇴사 처리', onSelect: () => setResigning(p.id) },
+      ],
+    },
+    { items: [{ label: '삭제', danger: true, onSelect: () => setRemoving([p.id]) }] },
   ];
+  const personMenu = (p: Person): MenuGroup[] => [{ items: [{ label: '모든 과제 배정', onSelect: () => openAssign(p) }] }, ...rowMenu(p)];
   const rateMenu = (p: Person, c: RateColumn, pair: PairRate): MenuGroup[] => {
     const undecide = { label: pair.kind === 'none' ? '미정으로 참여' : '미정으로 두기', onSelect: () => change(p, c, '미정', (x, ref) => setPairRate(x, { ...ref, rate: null })) };
     if (pair.kind === 'none') return [{ items: [undecide] }];
@@ -205,7 +219,7 @@ export function RateSheetPage() {
     const text = e.clipboardData.getData('text/plain');
     if (!/[\t\n\r]/.test(text.trim()) && !(columns[col]?.kind === 'rate' && looksLikeRatio([text]))) return;
     e.preventDefault();
-    setPaste({ text, at: { row, col } });
+    setPaste({ text, at: { col, personId: rows[row]?.id } });
   };
 
   /** 옆 칸으로 (사람 행의 아래 끝은 '+ 사람 추가'). 지급구분은 표시만 하는 열이라 건너뜀 */
@@ -214,8 +228,8 @@ export function RateSheetPage() {
     focusCell(area.current, row + dy, row + dy === rows.length ? 0 : next);
   };
 
-  /** 이름 뒤의 열 수: 합계 · 잔여 · (추가 가능 인건비) · 3책5공 · 상태 */
-  const tailSpan = columns.length - 1 + extra.length + (showPay ? 5 : 4);
+  /** 이름 뒤의 열 수: 합계 · 잔여 · (추가 가능 인건비) · 3책5공 · 상태 · 메뉴 */
+  const tailSpan = columns.length - 1 + extra.length + (showPay ? 6 : 5);
 
   return (
     <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
@@ -270,7 +284,7 @@ export function RateSheetPage() {
         </span>
       </div>
       {showAssumed && <AssumedNote text={assumedText(assumed)} columns={extra} date={date} />}
-      <SheetCards summary={summary} status={status.values()} />
+      <SheetCards summary={summary} status={statusList} />
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
         <span className="inline-flex items-center gap-1" data-testid="sheet-note">
           {date} 기준 · 외부 과제 포함
@@ -295,6 +309,17 @@ export function RateSheetPage() {
             </button>
           </span>
         )}
+        {picked.length > 0 && (
+          <span data-testid="sheet-picked" className="ml-auto inline-flex items-center gap-2">
+            <span className="font-semibold text-slate-900">{picked.length}명 선택</span>
+            <button type="button" className={cx(btn.base, btn.danger)} onClick={() => setRemoving(picked)}>
+              선택한 사람 삭제
+            </button>
+            <button type="button" className={btn.link} onClick={() => setSelected(new Set())}>
+              선택 해제
+            </button>
+          </span>
+        )}
       </p>
 
       <div className="max-h-[calc(100vh-18rem)] min-h-60 overflow-auto rounded-2xl border border-sage-200 bg-white" data-testid="sheet-scroll">
@@ -302,7 +327,13 @@ export function RateSheetPage() {
           <thead>
             <tr>
               {columns.map((c) => (
-                <HeadCell key={c.key} col={c} code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined} {...head(c.key)} />
+                <HeadCell
+                  key={c.key}
+                  col={c}
+                  code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined}
+                  lead={c.kind === 'name' && rows.length > 0 && <PickBox label="보이는 사람 모두 선택" checked={picked.length === rows.length} onChange={(on) => pick(rows.map((p) => p.id), on)} />}
+                  {...head(c.key)}
+                />
               ))}
               {extra.map((c) => (
                 <HeadCell key={c.key} col={c} assumed {...head(c.key)} />
@@ -310,7 +341,7 @@ export function RateSheetPage() {
               <SortHead {...head('total')} right>
                 합계
               </SortHead>
-              <SortHead {...head('left')} right>
+              <SortHead {...head('left')} right className={LEFT_PAD}>
                 잔여
               </SortHead>
               {showPay && (
@@ -318,12 +349,13 @@ export function RateSheetPage() {
                   추가 가능 인건비
                 </SortHead>
               )}
-              <SortHead {...head('limit')} title="동시수행 과제 수/상한 · 연구책임자 과제 수/상한">
+              <SortHead {...head('limit')} title={LIMIT_HEAD_HINT}>
                 3책5공
               </SortHead>
-              <SortHead {...head('state')} className="w-full">
-                상태
-              </SortHead>
+              <SortHead {...head('state')}>상태</SortHead>
+              <th scope="col" className={cx(TH, 'right-0 z-20 w-10')}>
+                <span className="sr-only">메뉴</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -337,7 +369,12 @@ export function RateSheetPage() {
                   {columns.map((c, k) => (
                     <td key={c.key} data-cell={`${i}-${k}`} className={cx(TD, k === 0 && cx(FIRST, 'z-[5]', low ? 'bg-orange-50' : 'bg-white'), (c.kind === 'annual' || c.kind === 'rate') && 'text-right tabular-nums')}>
                       {c.kind === 'name' ? (
-                        <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
+                        <span className="flex items-center">
+                          <PickBox label={`${p.name || '(이름 없음)'} 선택`} checked={selected.has(p.id)} onChange={(on) => pick([p.id], on)} />
+                          <span>
+                            <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
+                          </span>
+                        </span>
                       ) : c.kind === 'rate' ? (
                         <PairCell
                           d={d}
@@ -375,6 +412,18 @@ export function RateSheetPage() {
                       )}
                       {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text="지급구분 섞임" hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
                     </span>
+                  </td>
+                  <td className={cx(TD, 'sticky right-0 z-[5] px-1 text-center', low ? 'bg-orange-50' : 'bg-white')}>
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-label={`${p.name || '(이름 없음)'} 정보 수정·퇴사·삭제`}
+                      title="정보 수정 · 퇴사 처리 · 삭제"
+                      className="rounded px-1.5 text-lg leading-6 font-bold text-slate-500 hover:bg-sage-100 hover:text-slate-900"
+                      onClick={(ev) => openMenu(ev, p.name, rowMenu(p))}
+                    >
+                      ⋯
+                    </button>
                   </td>
                 </tr>
               );
@@ -418,7 +467,6 @@ export function RateSheetPage() {
         <PasteDialog
           dataset={d}
           cols={columns}
-          rows={rowIds}
           colsWithAnnual={hideAnnual ? allColumns : undefined}
           {...paste}
           onClose={() => setPaste(undefined)}
@@ -429,6 +477,22 @@ export function RateSheetPage() {
           }}
         />
       )}
+      {removing && (
+        <RemovePeopleDialog
+          personIds={removing}
+          onClose={() => setRemoving(undefined)}
+          onRemoved={() => setSelected(new Set())}
+          onResign={
+            removing.length === 1
+              ? () => {
+                  setResigning(removing[0]);
+                  setRemoving(undefined);
+                }
+              : undefined
+          }
+        />
+      )}
+      {resigningPerson && <ResignDialog key={resigningPerson.id} person={resigningPerson} onClose={() => setResigning(undefined)} />}
     </div>
   );
 }
@@ -530,25 +594,13 @@ const FundChips = ({ text }: { text: string }) => (
   </span>
 );
 
-/** 3책5공 한쪽: 상한까지 하나 남았거나 닿았을 때만 색 */
-const near = (n: number, max: number) => n >= max - 1;
-const LimitPart = ({ n, max }: { n: number; max: number }) => (
-  <span className={cx(near(n, max) && 'font-semibold text-orange-700')}>
-    {n}/{max}
-  </span>
-);
-
 /** 합계 · 잔여 · 추가 가능 인건비(연봉을 보일 때만) · 3책5공 */
 function StatusCells({ s, person: p, showPay }: { s: RateStatus; person: Person; showPay: boolean }) {
   const absent = s.presence === 'active' ? undefined : ABSENT[s.presence];
   const blocked = s.limit?.concurrent !== undefined;
   const hint = [...(s.externalBp > 0 ? [`외부 과제 ${bpToPct(s.externalBp)} 포함`] : []), ...(s.undecided ? ['참여율 미정은 0%로 보고 합산'] : [])].join('\n');
   const tone = rateTone(s.totalBp, s.totalBp + s.remainingBp);
-  const limitParts = (
-    <>
-      <LimitPart n={s.concurrent} max={s.maxConcurrent} /> · <LimitPart n={s.pi} max={s.maxPI} />
-    </>
-  );
+  const limitParts = <LimitCount s={s} />;
   return (
     <>
       <td className={cx(TD, 'text-right font-semibold tabular-nums')} data-testid={`total-${p.id}`} data-tone={tone} title={hint || undefined}>
@@ -561,11 +613,12 @@ function StatusCells({ s, person: p, showPay }: { s: RateStatus; person: Person;
         {absent ? (
           <Dash why={absent} />
         ) : (
+          // 막대는 잔여 숫자 바로 오른쪽 (합계의 막대로 보이지 않게)
           <span className="flex items-center justify-end gap-2">
+            <span className={cx('font-semibold', s.remainingBp < 0 ? 'text-red-700' : blocked && 'text-slate-400')}>{bpToPct(s.remainingBp)}</span>
             <span className="h-2 w-20 shrink-0 overflow-hidden rounded-full bg-slate-200" aria-hidden>
               <span className={cx('block h-full rounded-full', blocked ? 'bg-slate-400' : isLow(s) ? 'bg-orange-500' : 'bg-brand-400')} style={{ width: `${Math.max(0, Math.min(100, s.remainingBp / 100))}%` }} data-fill />
             </span>
-            <span className={cx('min-w-12 font-semibold', s.remainingBp < 0 ? 'text-red-700' : blocked && 'text-slate-400')}>{bpToPct(s.remainingBp)}</span>
           </span>
         )}
       </td>
@@ -621,7 +674,7 @@ function SummaryRow({ summary: s, columns, showPay, all }: { summary: RateSummar
           </td>
         )}
         <td colSpan={columns.length - Math.max(annualAt, 0)} className={cell} />
-        <td className={cx(cell, 'text-right tabular-nums')} data-testid="sum-left">
+        <td className={cx(cell, 'text-right tabular-nums', LEFT_PAD)} data-testid="sum-left">
           <span className="font-semibold">{bpToPct(s.remainingBp)}</span>
           <span className="block text-xs whitespace-nowrap text-slate-600">{headcount(s.remainingBp)}</span>
         </td>
@@ -630,7 +683,7 @@ function SummaryRow({ summary: s, columns, showPay, all }: { summary: RateSummar
             <span className="font-semibold">{fmtNum(s.amount)}</span>
           </td>
         )}
-        <td colSpan={2} className={cell} />
+        <td colSpan={3} className={cell} />
       </tr>
     </tfoot>
   );
@@ -651,9 +704,10 @@ const SortMark = ({ sorted }: { sorted?: SortProps['sorted'] }) =>
   ) : null;
 
 /** 누르면 그 열로 정렬, 다시 누르면 반대로 (D82) */
-function SortHead({ sorted, onSort, right, title, className, children }: SortProps & { right?: boolean; title?: string; className?: string; children: ReactNode }) {
+function SortHead({ sorted, onSort, right, title, className, lead, children }: SortProps & { right?: boolean; title?: string; className?: string; /** 제목 앞에 둘 것 */ lead?: ReactNode; children: ReactNode }) {
   return (
     <th scope="col" aria-sort={sorted} className={cx(TH, 'whitespace-nowrap', right ? 'text-right' : 'text-left', className)}>
+      {lead}
       <button type="button" title={title ?? '누르면 정렬'} className={cx('hover:text-slate-900 hover:underline', sorted && 'font-semibold text-slate-900')} onClick={onSort}>
         {children}
         <SortMark sorted={sorted} />
@@ -663,10 +717,10 @@ function SortHead({ sorted, onSort, right, title, className, children }: SortPro
 }
 
 /** 과제 열 제목: 과제명 최대 두 줄, 그 아래 사업기간. 전체 이름은 마우스·포커스로 (D64) */
-function HeadCell({ col, code, assumed, ...sort }: { col: SheetCol; code?: string; assumed?: boolean } & SortProps) {
+function HeadCell({ col, code, assumed, lead, ...sort }: { col: SheetCol; code?: string; assumed?: boolean; lead?: ReactNode } & SortProps) {
   if (col.kind !== 'rate')
     return (
-      <SortHead {...sort} right={col.kind === 'annual'} className={cx(col.kind === 'name' && cx(FIRST, 'z-20'))}>
+      <SortHead {...sort} lead={lead} right={col.kind === 'annual'} className={cx(col.kind === 'name' && cx(FIRST, 'z-20'))}>
         {col.label}
       </SortHead>
     );

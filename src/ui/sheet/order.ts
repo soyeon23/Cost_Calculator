@@ -12,16 +12,16 @@ export const DEFAULT_SORT: SheetSort = { key: 'left', desc: true };
 const TEXT_KEYS = new Set(['name', 'position', 'hireDate', 'resignDate', 'fund', 'state']);
 export const nextSort = (now: SheetSort, key: string): SheetSort => ({ key, desc: now.key === key ? !now.desc : !TEXT_KEYS.has(key) });
 
-/** 요약 카드를 눌러 거르기 */
-export type SheetFilter = 'left' | 'amount' | 'low' | 'noSalary';
+/** 요약 카드를 눌러 거르기 ('잔여 합' 카드는 거를 대상이 없어 누를 수 없음) */
+export type SheetFilter = 'amount' | 'low' | 'noSalary';
 /** 잔여가 이 값 이하이면 '거의 없음' (표시 기준, 규정 수치 아님) */
 export const LOW_LEFT_BP = 500;
 
+/** 재직 인원 전체에서 판단. 연봉이 있는지는 보지 않음 */
 export const isLow = (s: RateStatus) => s.presence === 'active' && s.remainingBp <= LOW_LEFT_BP;
 
 export function matches(filter: SheetFilter, s: RateStatus): boolean {
   if (s.presence !== 'active') return false;
-  if (filter === 'left') return s.remainingBp > 0;
   if (filter === 'amount') return (s.amount ?? 0) > 0;
   return filter === 'low' ? isLow(s) : s.amount === undefined;
 }

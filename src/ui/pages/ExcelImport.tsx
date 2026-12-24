@@ -7,6 +7,8 @@ import type { Dataset } from '../../domain/types';
 import type { ImportError, ImportPreview } from '../../io/excelImport';
 import { appStore, hasUserData } from '../../store';
 import { IMPORT_TEMPLATE_URL, readExcelImport } from '../fileActions';
+import { ExportButton } from '../components/ExportDialog';
+import { More } from '../components/More';
 import { btn, cx } from '../util';
 
 type State =
@@ -54,7 +56,7 @@ export function ExcelImport() {
   };
 
   return (
-    <div className="space-y-1.5 border-t border-sage-200 pt-2" aria-label="엑셀 가져오기">
+    <div className="space-y-2" aria-label="엑셀 가져오기">
       <div className="flex flex-wrap items-center gap-2">
         <a className={cx(btn.base, btn.secondary)} href={IMPORT_TEMPLATE_URL} download="import-template.xlsx">
           양식 내려받기
@@ -74,16 +76,18 @@ export function ExcelImport() {
             if (f) void read(f);
           }}
         />
+        <ExportButton />
       </div>
-      <p className="text-[13px] text-slate-600" role="note">
+      <p className="text-slate-600" role="note">
         파일은 이 브라우저 안에서만 읽히며 서버로 전송되지 않습니다. 사용 후 모든 데이터 삭제를 권장합니다
       </p>
-      <ul className="list-disc pl-5 text-xs text-slate-500">
+      <More>
+        <li>내보내기: 참여율 현황 · 저장한 검토안 (급여 정산 기능을 켜면 계상표 등도) · 내보낼 때 연봉을 뺄 수 있음</li>
         <li>양식: 인력 · 급여 · 과제 · 배정 · 휴직 · 외부참여 시트, 이름과 과제번호로 연결 (머리글에 마우스를 올리면 형식)</li>
         <li>배정의 연차별 참여율: 빈칸 = 미참여 · 미정(또는 ?) = 참여율 모름 · 0 = 불참 (참여율 현황 표와 같음)</li>
         <li>배정의 재원: 전문연구사업자로 신고했으면 '현금'만 적어도 됨 (신규채용 요건에 맞으면 현금-신규채용, 아니면 현금-전문연구사업자)</li>
         <li>급여 시트는 비워도 됨: 연봉 미입력 인원은 금액 없이 참여율만 점검</li>
-      </ul>
+      </More>
 
       {state.kind === 'errors' && (
         <div role="alert" className="space-y-1 rounded border border-red-300 bg-red-50 px-2 py-1.5 text-[13px] text-red-900">

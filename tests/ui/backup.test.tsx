@@ -173,6 +173,13 @@ describe('설정: 근거 조항 (C14)', () => {
     expect(text).toContain('처음 화면으로 돌아갑니다');
   });
 
+  it('카드 순서, 규정 참고값은 접힘, 전체 삭제는 맨 아래 빨간 테두리 (D83)', () => {
+    render(<SettingsPage />);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['회사 정보', '화면 표시', '데이터', '규정 참고값 (읽기 전용)', '모든 데이터 삭제']);
+    expect(screen.getByTestId('basis-notes').closest('details')!.open).toBe(false);
+    expect(screen.getByRole('region', { name: '모든 데이터 삭제' }).className).toContain('border-red');
+  });
+
   it('회사명: 넣으면 저장, 비우면 항목 삭제 (D41)', () => {
     render(<SettingsPage />);
     fireEvent.change(screen.getByLabelText('회사명'), { target: { value: '주식회사 가상' } });

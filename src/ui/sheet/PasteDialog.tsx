@@ -16,13 +16,12 @@ export function PasteDialog(props: {
   cols: readonly SheetCol[];
   /** 칸에 바로 붙여넣은 글자. 없으면 붙여넣을 자리를 먼저 보임 */
   text?: string;
-  at?: { row: number; col: number };
-  rows?: readonly string[];
+  at?: { col: number; personId?: string };
   colsWithAnnual?: readonly SheetCol[];
   onApply: (plan: PastePlan) => void;
   onClose: () => void;
 }) {
-  const { dataset, cols, at, rows, colsWithAnnual, onClose } = props;
+  const { dataset, cols, at, colsWithAnnual, onClose } = props;
   const [text, setText] = useState(props.text);
   const [mode, setMode] = useState<RatioMode>('ratio');
   const [overwrite, setOverwrite] = useState(false);
@@ -35,13 +34,13 @@ export function PasteDialog(props: {
     if (text === undefined) return undefined;
     const withDrafts = (d: Dataset): Dataset => (drafts.length > 0 ? { ...d, projects: [...d.projects, ...drafts] } : d);
     const make = (all: boolean): PastePlan => {
-      const p = planPaste(withDrafts(dataset), { cells: parseClipboard(text), cols, at, rows, colsWithAnnual, mode, overwrite: all, aliases, settlement, ym: thisMonth(), newId: () => newId('id') });
+      const p = planPaste(withDrafts(dataset), { cells: parseClipboard(text), cols, at, colsWithAnnual, mode, overwrite: all, aliases, settlement, ym: thisMonth(), newId: () => newId('id') });
       return { ...p, apply: (now) => p.apply(withDrafts(now)) };
     };
     const base = make(false);
     // 목록은 선택을 켜도 그대로 보여 준다 (무엇이 바뀌는지 알 수 있게)
     return { held: base.held, plan: overwrite && base.held.length > 0 ? make(true) : base };
-  }, [dataset, cols, text, at, rows, colsWithAnnual, mode, overwrite, settlement, drafts, aliases]);
+  }, [dataset, cols, text, at, colsWithAnnual, mode, overwrite, settlement, drafts, aliases]);
   const plan = plans?.plan;
   const held = plans?.held ?? [];
   useEffect(() => ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(), [text]);
@@ -69,10 +68,18 @@ export function PasteDialog(props: {
             <ul className="list-disc pl-5 text-[13px] text-slate-600">
               <li>회사 시트를 머리글까지 복사 · 이름, 과제명(또는 과제번호) 열을 이름으로 맞춤 · 연봉, 직급, 입사일, 퇴사일도 읽음</li>
               <li>지급구분(현금/현물) 열은 옆 과제에 붙임 · 과제명 아래 '지급구분 · 참여율' 두 줄 머리글도 읽음</li>
-              <li>머리글이 없으면 표에 보이는 순서: {(colsWithAnnual ?? cols).map((c) => c.label).join(' · ')}</li>
-              <li>표의 칸을 고르고 Ctrl+V를 눌러도 됨 (그 칸부터 채움)</li>
+              <li>이름 열이 꼭 있어야 함 · 머리글이 없으면 표에 보이는 순서: {(colsWithAnnual ?? cols).map((c) => c.label).join(' · ')}</li>
+              <li>표의 칸을 고르고 Ctrl+V를 눌러도 됨 (첫 열은 이름, 나머지는 그 칸부터)</li>
             </ul>
           </>
+        ) : plan.needsName ? (
+          <div role="alert" className="space-y-1 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2">
+            <p className="font-semibold text-orange-800">이름 열이 필요합니다</p>
+            <p className="text-[13px] text-slate-700">표는 정렬할 수 있어 줄 순서로는 사람을 맞추지 않음 · 엑셀에서 이름 열까지 함께 복사하세요</p>
+            <button type="button" data-autofocus className={btn.link} onClick={() => setText(undefined)}>
+              다시 붙여넣기
+            </button>
+          </div>
         ) : (
           <>
             {plan.missing.length > 0 && (
@@ -197,7 +204,7 @@ export function PasteDialog(props: {
           <button type="button" className={cx(btn.base, btn.secondary)} onClick={onClose}>
             취소
           </button>
-          {plan && (
+          {plan && !plan.needsName && (
             <button type="button" data-autofocus disabled={empty} className={cx(btn.base, btn.primary)} onClick={() => props.onApply(plan)}>
               반영
             </button>

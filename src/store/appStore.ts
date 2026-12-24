@@ -11,7 +11,8 @@ import type { Assignment, CapacityScenario, CompanySettings, Dataset, ExternalPa
 import { refitAuto } from '../engine/yearRates';
 import { parseBackupValue } from '../io/backup';
 import { DEFAULT_PRESET } from '../rules';
-import { DEFAULT_SETTINGS, parseSettings, type AppStorage, type Settings } from './storage';
+import { removePeople } from './removePeople';
+import { DEFAULT_SETTINGS,parseSettings, type AppStorage, type Settings } from './storage';
 
 export type SaveState =
   | { kind: 'idle' }
@@ -31,7 +32,7 @@ export interface AppState {
 
   init(): Promise<void>;
   upsertPerson(person: Person): void;
-  /** 인력과 그 인력의 배정·외부 참여 과제를 함께 삭제 */
+  /** 인력과 그 인력을 가리키는 값(배정·외부 참여 과제·검토안 등)을 함께 삭제 (D83) */
   deletePerson(id: string): void;
   upsertProject(project: Project): void;
   /** 과제와 그 과제의 배정을 함께 삭제 */
@@ -126,13 +127,7 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
 
       // 입사일·퇴사일·과제 연차가 바뀌면 연차별 참여율 칸에서 만든 배정의 기간을 다시 맞춘다 (D53)
       upsertPerson: (person) => editDataset((d) => refit({ ...d, persons: upsert(d.persons, person) })),
-      deletePerson: (id) =>
-        editDataset((d) => ({
-          ...d,
-          persons: d.persons.filter((p) => p.id !== id),
-          assignments: d.assignments.filter((a) => a.personId !== id),
-          externalParticipations: d.externalParticipations.filter((x) => x.personId !== id),
-        })),
+      deletePerson: (id) => editDataset((d) => removePeople(d, [id])),
       upsertProject: (project) =>
         editDataset((d) => refit({ ...d, projects: upsert(d.projects, project) })),
       deleteProject: (id) =>

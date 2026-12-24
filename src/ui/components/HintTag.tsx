@@ -8,7 +8,7 @@ import { cx } from '../util';
 import { FundWords } from './Fund';
 
 /** 이름표 모양이 아닌 글자(잔여 칸, 열 제목)에 같은 설명을 붙일 때. label = 낭독 문구(없으면 글자 그대로) */
-export function HintText({ hint, label, className, testId, onClick, children }: { hint: string; label?: string; className?: string; testId?: string; /** 누르면 할 일도 있을 때 (정렬하는 열 제목) */ onClick?: () => void; children: ReactNode }) {
+export function HintText({ hint, label, className, testId, skipTab, onClick, children }: { hint: string; label?: string; className?: string; testId?: string; /** 표 칸 안의 작은 아이콘: Tab·방향키 이동에서 뺌 (글자는 낭독됨) */ skipTab?: boolean; /** 누르면 할 일도 있을 때 (정렬하는 열 제목) */ onClick?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ left: number; top: number }>();
   const id = useId();
@@ -30,6 +30,7 @@ export function HintText({ hint, label, className, testId, onClick, children }: 
         ref={ref}
         type="button"
         data-testid={testId}
+        {...(skipTab ? { tabIndex: -1, 'data-skip-cell': true } : {})}
         aria-label={label}
         aria-describedby={at ? id : undefined}
         className={cx('cursor-help', className)}
