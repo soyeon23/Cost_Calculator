@@ -503,9 +503,6 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
       )}
       {r.plan && <FundSummary plan={r.plan} />}
       {r.plan && <YearCostTable result={r} />}
-      <p className="flex flex-wrap items-center gap-2 text-[13px] text-slate-500">
-        <RevealAllButton /> {PERSON_AMOUNT_NOTE}
-      </p>
       <div className="rounded-xl border border-sage-200 bg-white p-3">
         {r.verdict && !r.fixedErrors && (
           <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
@@ -551,11 +548,18 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
 
       {r.plan && <PlanResult scenario={scenario} plan={r.plan} nameOf={nameOf} />}
 
-      {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && (
-        <p data-testid="review-no-target" className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
-          목표 금액을 넣으면 사람별 배정이 채워집니다
-        </p>
-      )}
+      {/* 표 바로 위 한 줄: 목표 안내(목표를 넣기 전만) + 오른쪽 끝 '연봉 모두 보기' */}
+      <div className="flex flex-wrap items-center gap-2">
+        {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && (
+          <p data-testid="review-no-target" className="flex-1 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
+            목표 금액을 넣으면 사람별 배정이 채워집니다
+          </p>
+        )}
+        <span className="ml-auto flex items-center gap-1.5">
+          <RevealAllButton />
+          <InfoTip label="연봉 가리기 설명" hint={PERSON_AMOUNT_NOTE} />
+        </span>
+      </div>
 
       <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white">
         <table className="w-full text-sm" aria-label="사람별 검토 결과">
