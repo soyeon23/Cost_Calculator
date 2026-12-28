@@ -11,22 +11,22 @@ const without = <T>(map: Readonly<Record<string, T>>, ids: ReadonlySet<string>):
 function uses(s: CapacityScenario, ids: ReadonlySet<string>): { any: boolean; assumed: boolean } {
   const has = (list: readonly string[] | undefined) => list?.some((id) => ids.has(id)) ?? false;
   const assumed = has(s.assumed?.map((x) => x.personId));
-  const any = assumed || has(s.personIds) || has(s.piPersonId ? [s.piPersonId] : []) || has(Object.keys(s.maxRates ?? {})) || has(Object.keys(s.funds ?? {})) || has(s.raise?.personIds);
+  const any = assumed || has(s.personIds) || has(s.piPersonId ? [s.piPersonId] : []) || has(Object.keys(s.fixedRates ?? {})) || has(Object.keys(s.funds ?? {})) || has(s.raise?.personIds);
   return { any, assumed };
 }
 
 function cleanScenario(s: CapacityScenario, ids: ReadonlySet<string>): CapacityScenario {
   if (!uses(s, ids).any) return s;
-  const { personIds, piPersonId, maxRates, funds, raise, assumed, ...rest } = s;
+  const { personIds, piPersonId, fixedRates, funds, raise, assumed, ...rest } = s;
   const keep = (list: readonly string[]) => list.filter((id) => !ids.has(id));
-  const rates = maxRates && without(maxRates, ids);
+  const rates = fixedRates && without(fixedRates, ids);
   const kinds = funds && without(funds, ids);
   const picks = assumed?.filter((x) => !ids.has(x.personId));
   return {
     ...rest,
     ...(personIds ? { personIds: keep(personIds) } : {}),
     ...(piPersonId && !ids.has(piPersonId) ? { piPersonId } : {}),
-    ...(rates && Object.keys(rates).length > 0 ? { maxRates: rates } : {}),
+    ...(rates && Object.keys(rates).length > 0 ? { fixedRates: rates } : {}),
     ...(kinds && Object.keys(kinds).length > 0 ? { funds: kinds } : {}),
     ...(raise ? { raise: raise.personIds ? { ...raise, personIds: keep(raise.personIds) } : raise } : {}),
     ...(picks && picks.length > 0 ? { assumed: picks } : {}), // 남은 사람이 없으면 가정에서 빠짐

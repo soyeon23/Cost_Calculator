@@ -318,7 +318,7 @@ describe('version 6 → 7 자동 변환 (D44: 추가 과제 여력의 가상 과
     roundingOverride: { unit: 1, position: 'month' },
     personIds: ['gone-person'],
     piPersonId: 'gone-person',
-    maxRates: { 'gone-person': 20 },
+    fixedRates: { 'gone-person': 20 },
     minRate: 5,
     targetCash: 15_000_000,
     targetInKind: 12_000_000,
@@ -348,6 +348,24 @@ describe('version 6 → 7 자동 변환 (D44: 추가 과제 여력의 가상 과
     expect(msg(bad({ name: '' }))).toContain('가상 과제명이 비어 있습니다');
     expect(msg(bad({ raise: { rate: 5, target: 'nobody' } }))).toContain('인상 대상');
     expect(msg(bad({ newHire: { monthlyPay: 3_500_000, hireDate: '2027-01', count: 0 } }))).toContain('인원 수는 1 이상');
-    expect(msg(bad({ maxRates: { p: 120 } }))).toContain('100 이하');
+    expect(bad({ fixedRates: { p: 120 } }).ok).toBe(true); // 최대를 넘는 값도 저장됨: 깎지 않고 화면에서 오류로 알림 (D84)
+    expect(bad({ fixedRates: { p: -1 } }).ok).toBe(false);
+  });
+});
+
+describe('version 8 → 9 자동 변환 (D84: 사람별 최대 참여율 삭제)', () => {
+  const old = (over: object) => ({ id: 'cs', name: '가상 검토안', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-22T10:00', margin: { personCap: 90, limitLast: true }, ...over });
+  const v8 = (...capacityScenarios: object[]) => ({ ...JSON.parse(JSON.stringify(createSampleDataset())), version: 8, capacityScenarios });
+
+  it('사람별 상한 값은 배정 참여율로 옮기지 않고 지운 뒤 안내 표시를 남김. 1인 상한 등 저장한 값은 그대로', () => {
+    const r = parseBackupValue(v8(old({ maxRates: { p1: 30 } }), old({ id: 'b', maxRates: {} }), old({ id: 'c' })));
+    expect(r.ok && [r.migratedFrom, r.data.version]).toEqual([8, CURRENT_DATASET_VERSION]);
+    expect(r.ok && r.data.capacityScenarios).toEqual([old({ capsRemoved: true }), old({ id: 'b' }), old({ id: 'c' })]);
+  });
+
+  it('검토안이 없는 백업은 버전 번호만 바뀜', () => {
+    const { capacityScenarios: _none, ...v } = v8();
+    const r = parseBackupValue(v);
+    expect(r.ok && { ...r.data, version: 8 }).toEqual(v);
   });
 });

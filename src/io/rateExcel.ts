@@ -4,13 +4,14 @@
  * 연봉 포함 여부는 내려받기 직전에 고른다. 연봉을 빼도 금액과 참여율로 역산할 수 있어 사람별 금액까지 빼는 선택을 따로 둔다.
  */
 import type { CapacityScenario, Dataset } from '../domain/types';
+import { monthRange, ymOf } from '../domain/yearMonth';
 import { assumedScenarios, withAssumptions } from '../engine/assumptions';
 import { pairRate } from '../engine/pairRate';
 import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { afterLeftText, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, LIMIT_LAST_LABEL, limitText, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText } from '../ui/capacity/review';
+import { afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { assumedColumns, fundKindText, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { fmtWon } from '../ui/util';
@@ -163,7 +164,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     ...(others.length > 0 ? [['가정 포함', assumedText(others)]] : []),
     ...(s.assumed ? [['가정으로 포함한 값', picksText(s.assumed, nameOf)]] : []),
     [],
-    ...(r.verdict ? [['판정', verdictText(r.verdict)]] : []),
+    ...(r.fixedErrors ? [['판정', `${FIXED_ERROR_TEXT}: ${r.fixedErrors.map((e) => `${nameOf(e.personId)} ${fmtBp(e.rateBp)} (${fixedErrorText(e)})`).join(', ')}`]] : r.verdict ? [['판정', verdictText(r.verdict)]] : []),
     ...(r.proposal ? [['배정 제안', proposalText(r.proposal, s, nameOf)]] : []),
     ...planRows(s, r, nameOf, o.salary),
     ['투입 가능 참여율 합(%)', pct(r.summary.usableBp), headcount(r.summary.usableBp)],
@@ -171,18 +172,18 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   ];
   formats.push({ r: rows.length - 2, c: 1, z: pctFormat(r.summary.usableBp) });
   for (const [label, value] of [
-    ['편성 가능 인건비 · 현물', fundSum('inKind', r.summary.inKind)],
-    ['편성 가능 인건비 · 현금', fundSum('cash', r.summary.cash)],
+    ['최대 인건비 · 현물', fundSum('inKind', r.summary.inKind)],
+    ['최대 인건비 · 현금', fundSum('cash', r.summary.cash)],
   ] as const) {
     formats.push({ r: rows.length, c: 1, z: WON });
-    rows.push([label, value]);
+    rows.push([label, value, maxCostHint(monthRange(ymOf(s.start), ymOf(s.end)).length)]);
   }
   rows.push(['연봉 미입력 인원', r.summary.noSalary]);
   if (r.summary.undecided > 0) rows.push(['참여율 미정 인원', r.summary.undecided, '미정은 0%로 보고 계산']);
   rows.push([]);
   const headerRow = rows.length;
   const position = r.persons.some((p) => p.position.trim() !== '');
-  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['편성 가능 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '최대 참여율(%)', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액'] : [])]);
+  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액'] : [])]);
   for (const p of sortReview(r.persons)) {
     if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON }, { r: rows.length, c: position ? 15 : 14, z: WON });
     const pick = r.proposal?.find((x) => x.personId === p.personId);
@@ -197,8 +198,8 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
       KIND_LABEL[p.fund],
       canCashText(p),
       fundWhy(p),
-      judgeText(p, s) + (p.undecided ? ' · 미정 포함' : ''),
-      s.maxRates?.[p.personId] ?? null,
+      judgeText(p, s, pick !== undefined) + (p.undecided ? ' · 미정 포함' : ''),
+      s.fixedRates?.[p.personId] ?? null,
       pct(p.assignBp),
       pick ? (pick.years ? pickRate(pick) : pick.rate) : null,
       after ? pct(after.totalBp) : null,
@@ -215,14 +216,18 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
 function planRows(s: CapacityScenario, r: ReviewResult, nameOf: (id: string) => string, choice: SalaryChoice): CellValue[][] {
   const method = s.plan?.method ?? 'min';
   const head: CellValue[][] = [['배정 방식', METHOD_LABEL[method] + (method === 'target' ? ` · ${ORDER_LABEL[s.plan?.order ?? 'room']}${s.plan?.noExtra && s.staffing ? ' · 인원 추가 안 함' : ''}` : '') + (s.plan?.raisePI && method !== 'min' ? ' · 책임자도 올리기' : '')]];
-  if (s.margin) head.push(['여유 기준', [`사람별 상한 ${s.margin.personCap ?? 100}%`, `${RESERVE_LABEL} ${s.margin.reserve ?? 0}%`, ...(s.margin.limitLast ? [LIMIT_LAST_LABEL] : [])].join(' · ')]);
+  if (s.margin) head.push([MARGIN_TITLE, [`1인 상한 ${s.margin.personCap ?? 100}%`, `${RESERVE_LABEL} ${s.margin.reserve ?? 0}%`, ...(s.margin.limitLast ? [LIMIT_LAST_LABEL] : [])].join(' · ')]);
   const plan = r.plan;
   if (!plan) return head;
-  const payers = (kind: ReviewPerson['fund']) => r.persons.filter((p) => p.fund === kind && plan.people[p.personId]?.amount !== undefined).length;
+  const payers = (kind: ReviewPerson['fund'], direct?: boolean) =>
+    r.persons.filter((p) => p.fund === kind && plan.people[p.personId]?.amount !== undefined && (direct === undefined || direct === (s.fixedRates?.[p.personId] !== undefined))).length;
   const shown = (kind: ReviewPerson['fund']) => choice !== 'noAmounts' || payers(kind) !== 1;
+  /** 직접·자동으로 나눈 금액: 어느 한쪽이라도 한 사람뿐이면 그 사람 금액이 드러남 */
+  const split = (kind: ReviewPerson['fund']) => choice !== 'noAmounts' || (payers(kind, true) !== 1 && payers(kind, false) !== 1);
   const cash = plan.toCash;
   return [
     ...head,
+    ...fundLines(plan).map((x): CellValue[] => ['배정 요약', `${KIND_LABEL[x.kind]} · ${split(x.kind) ? fundLineText(x) + (x.over ? ' · 목표 초과' : '') : '한 사람의 금액이 드러나 제외'}`]),
     ...plan.targets.map((t): CellValue[] => {
       const x = targetTexts(t);
       return ['목표 결과', shown(t.kind) ? [x.text, x.why].filter(Boolean).join(' — ') : `${KIND_LABEL[t.kind]} 목표: 한 사람의 금액이라 제외`];

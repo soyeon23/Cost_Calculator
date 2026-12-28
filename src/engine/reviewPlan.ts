@@ -1,10 +1,14 @@
 /**
  * 신규 과제 검토의 배정 방식 (D81). 순수 함수. 사람마다 넣을 수 있는 참여율은 projectReview.ts가 구해서 넘긴다.
- * - 최소 참여율: 필요 인력만큼 최소 참여율로
- * - 목표 인건비 맞추기: 필요 인력을 최소 참여율로 채운 뒤, 지급구분이 맞는 사람을 우선순위대로 0.01%씩 올림.
+ * - 직접 넣은 배정 참여율(fixedBp, D84): 어느 방식에서든 그 값으로 고정. 최소 참여율 이상이면 필요 인원으로 셈. 나머지 사람만 아래 방식대로
+ * - 최소로 배정: 필요 인력만큼 최소 참여율로
+ * - 목표 금액에 맞춰 배정: 필요 인력을 최소 참여율로 채운 뒤, 지급구분이 맞는 사람을 우선순위대로 0.01%씩 올림.
  *   그래도 모자라면 조건에 맞는 사람을 더 넣음. 결과는 목표 이하이고 누구도 0.01%를 더 올릴 수 없음.
  *   마지막에 두 사람을 조금(최대 1%p) 주고받아 잔액을 더 줄임
- * - 여유 최대: 조건에 맞는 사람마다 '이번 배정 최대'까지
+ * - '고르게 나눠서'(order = even, D84): 필요 인력을 채운 뒤 대상자 모두를 같은 폭으로 올림. 최대에 닿은 사람은 빼고 나머지를 계속.
+ *   모두 0.01%를 더 올리면 목표를 넘을 때 멈춤. 같은 참여율을 지키려고 끝자리 주고받기는 하지 않아 잔액이 조금 남을 수 있음.
+ *   동시수행 상한에 닿게 되는 사람은 다른 사람을 모두 올린 뒤
+ * - 최대로 배정: 조건에 맞는 사람마다 '이번 배정 최대'까지
  * - 책임자는 사용자가 고른 사람만. '책임자도 올리기'를 켰을 때만 올림
  * - 회사 예비 여유 = 배정 후 '쓸 수 있는 잔여'(동시수행 상한에 닿는 사람의 잔여는 뺌)가 이 값 아래로 내려가지 않게.
  *   목표를 채울 때만 멈추고, 필요 인력만으로 넘으면 알리기만 함
@@ -19,7 +23,7 @@ export interface PlanSeg {
   active: boolean;
   /** 상한까지 남은 참여율 (투입 가능) */
   usableBp: number;
-  /** 사람별 상한까지 적용한 이번 배정 최대 */
+  /** 1인 상한까지 적용한 이번 배정 최대 */
   assignBp: number;
   /** 기존 + 가정 과제 합이 가장 큰 날의 값 */
   usedBp: number;
@@ -38,6 +42,8 @@ export interface PlanPerson {
   /** 우선순위 '연봉 높은 순'에 쓰는 연간 금액 */
   annual: number;
   assignBp: number;
+  /** 직접 넣은 배정 참여율. 이번 배정 최대 이하인지는 projectReview.ts가 먼저 확인. 0 = 넣지 않음 */
+  fixedBp?: number;
   segs: PlanSeg[];
 }
 
@@ -49,7 +55,7 @@ export interface PlanTarget {
 
 export interface PlanOptions {
   method: 'min' | 'target' | 'max';
-  order: 'room' | 'salary';
+  order: 'room' | 'salary' | 'even';
   staffing?: ReviewStaffing;
   /** 고른 책임자와 시작 참여율. 정할 수 없으면 없음 */
   lead?: { id: string; bp: number };
@@ -69,7 +75,7 @@ export interface PlanRun {
   short: { member: number; rateBp: number };
   /** 필요 인원보다 더 넣은 참여연구원 수 */
   extra: number;
-  /** 목표마다 채운 금액. done = 0.01%만 더 올려도 목표를 넘음(잔액만 남음), over = 필요 인력만으로 목표를 넘음 */
+  /** 목표마다 채운 금액. done = 0.01%만 더 올려도 목표를 넘음(잔액만 남음), over = 필요 인력과 직접 배정만으로 목표를 넘음 */
   targets: (PlanTarget & { got: number; done: boolean; over: boolean })[];
 }
 
@@ -102,16 +108,23 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   const last = (p: PlanPerson) => Number(o.limitLast && p.segs.some((x) => x.active && x.wouldLimit));
   const useful = (p: PlanPerson) => Number(wanted.size === 0 || (wanted.has(p.fund) && paid(p)));
   const byOrder = (a: PlanPerson, b: PlanPerson) => last(a) - last(b) || useful(b) - useful(a) || (o.method === 'target' && o.order === 'salary' ? b.annual - a.annual : 0) || b.assignBp - a.assignBp;
-  const pool = all.filter((p) => p.canMember && p.id !== o.lead?.id).sort(byOrder);
+  const pool = all.filter((p) => p.canMember && p.fixedBp === undefined && p.id !== o.lead?.id).sort(byOrder);
   const lead = o.lead && all.find((p) => p.id === o.lead!.id);
   if (lead) fillAll(lead, o.lead!.bp);
+  /** 올릴 책임자: '책임자도 올리기'를 켰고 직접 넣은 값이 없을 때만 */
+  const raised = lead && o.raiseLead && lead.fixedBp === undefined ? [lead] : [];
+  const fixed = all.filter((p) => p.fixedBp && p.id !== o.lead?.id);
+  fixed.forEach((p) => fillAll(p, p.fixedBp!));
 
-  // 1. 필요 인력
+  // 1. 필요 인력: 직접 넣은 사람을 먼저 세고, 모자란 만큼 채움
   const short = { member: 0, rateBp: 0 };
   let required = 0;
   let minBp = 0;
+  /** 직접 넣은 사람 중 필요 인원으로 센 수 */
+  let met = 0;
   if (o.staffing?.kind === 'total') {
-    let left = Math.round(o.staffing.rate * 100); // 총 필요 참여율은 100%를 넘을 수 있어 rateToBp를 쓰지 않음
+    met = fixed.length;
+    let left = Math.round(o.staffing.rate * 100) - fixed.reduce((n, p) => n + p.fixedBp!, 0); // 총 필요 참여율은 100%를 넘을 수 있어 rateToBp를 쓰지 않음
     for (const p of pool) {
       if (left <= 0) break;
       const bp = Math.min(left, p.assignBp);
@@ -122,23 +135,21 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
     short.rateBp = Math.max(0, left);
   } else if (o.staffing?.member) {
     minBp = rateToBp(o.staffing.member.minRate);
-    required = Math.min(o.staffing.member.count, pool.length);
+    met = Math.min(o.staffing.member.count, fixed.filter((p) => p.fixedBp! >= minBp).length);
+    required = Math.min(o.staffing.member.count - met, pool.length);
     pool.slice(0, required).forEach((p) => fillAll(p, minBp));
-    short.member = o.staffing.member.count - required;
+    short.member = o.staffing.member.count - met - required;
   }
 
-  // 2. 여유 최대
-  if (o.method === 'max') {
-    for (const p of pool) fillAll(p, p.assignBp);
-    if (lead && o.raiseLead) fillAll(lead, lead.assignBp);
-  }
+  // 2. 최대로 배정
+  if (o.method === 'max') for (const p of [...pool, ...raised]) fillAll(p, p.assignBp);
 
   // 3. 목표 맞추기: 현금 먼저, 그다음 현물
   const done = o.method === 'target' ? [...o.targets].sort((a, b) => Number(a.kind === 'inKind') - Number(b.kind === 'inKind') || a.seg - b.seg).map((t) => ({ ...t, ...reach(t) })) : [];
   return {
     rates,
     short,
-    extra: Math.max(0, pool.filter((p) => rates.has(p.id)).length - required),
+    extra: Math.max(0, fixed.length + pool.filter((p) => rates.has(p.id)).length - met - required),
     targets: done.sort((a, b) => a.seg - b.seg || Number(a.kind === 'inKind') - Number(b.kind === 'inKind')),
   };
 
@@ -164,17 +175,74 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
         if (up > 0) set(p, i, now + up);
       }
     };
-    const settled = (people: readonly PlanPerson[]) => sum() === goal || people.some((p) => room(p) >= 1);
+    /** 회사 예비 여유를 지키는지. free = 올리기 전의 쓸 수 있는 잔여 (이미 모자라면 더 줄지만 않으면 됨) */
+    const holds = (free: number) => freeAfter(all, rates) >= Math.min(free, o.reserveBp);
+    /** 고르게: 모두 같은 폭으로 올림. true = 모두 0.01%만 더 올려도 목표를 넘음 */
+    const level = (group: readonly PlanPerson[]): boolean => {
+      let act = [...group];
+      for (;;) {
+        const free = freeAfter(all, rates);
+        act = act.filter((p) => {
+          const now = rateOf(rates, p, i);
+          if (now >= seg(p, i).assignBp) return false;
+          set(p, i, now + 1);
+          const allowed = holds(free);
+          set(p, i, now);
+          return allowed;
+        });
+        if (act.length === 0) return sum() === goal;
+        const from = act.map((p) => [p, rateOf(rates, p, i)] as const);
+        const raise = (x: number) => from.forEach(([p, bp]) => set(p, i, Math.min(seg(p, i).assignBp, bp + x)));
+        const top = Math.max(...from.map(([p, bp]) => seg(p, i).assignBp - bp));
+        let [low, high] = [0, top];
+        while (low < high) {
+          const mid = Math.ceil((low + high) / 2);
+          raise(mid);
+          if (sum() <= goal && holds(free)) low = mid;
+          else high = mid - 1;
+        }
+        raise(Math.min(top, low + 1));
+        const over = sum() > goal;
+        raise(low);
+        if (over) return true;
+        if (low === 0) return false; // 한 명씩은 되지만 함께 올리면 예비 여유를 넘김
+      }
+    };
+    /** 정한 순서대로 올림. true = 끝자리 잔액만 남음 */
+    const fill = (people: readonly PlanPerson[]): boolean => {
+      if (o.order === 'even') return level(people.filter((p) => !last(p))) || level(people.filter((p) => last(p)));
+      greedy(people);
+      return sum() === goal || people.some((p) => room(p) >= 1);
+    };
 
-    let people = [...(lead && o.raiseLead ? [lead] : []), ...pool.filter((p, n) => n < required || rateOf(rates, p, i) > 0)].filter(ok).sort(byOrder);
+    let people = [...raised, ...pool.filter((p, n) => n < required || rateOf(rates, p, i) > 0)].filter(ok).sort(byOrder);
     const floors = new Map(people.map((p) => [p.id, rateOf(rates, p, i)]));
     if (sum() > goal) return { got: sum(), done: true, over: true };
-    greedy(people);
 
     // 그래도 모자라면 조건에 맞는 사람을 더 넣음 (다른 연차에 이미 넣은 사람 먼저)
     const more = (o.noExtra && o.staffing ? [] : pool).filter((p) => ok(p) && !people.includes(p)).sort((a, b) => Number(rates.has(b.id)) - Number(rates.has(a.id)));
+    // 고르게는 처음부터 모두 넣고 함께 올림. 후순위인 사람은 아래에서 모자랄 때만
+    const joined: PlanPerson[] = [];
+    if (o.order === 'even') {
+      for (const p of more) {
+        if (last(p) || seg(p, i).assignBp < Math.max(1, minBp)) continue;
+        const isNew = !rates.has(p.id);
+        const free = freeAfter(all, rates);
+        set(p, i, minBp);
+        if (sum() > goal || !holds(free)) {
+          if (isNew) rates.delete(p.id);
+          else set(p, i, 0);
+          continue;
+        }
+        if (isNew) joined.push(p);
+        floors.set(p.id, minBp);
+        people = [...people, p];
+      }
+    }
+    let finished = fill(people);
     for (const p of more) {
-      if (settled(people)) break;
+      if (people.includes(p)) continue;
+      if (finished) break;
       if (people.some((x) => rateOf(rates, x, i) < seg(x, i).assignBp)) break; // 예비 여유에 닿아 멈춤
       const floor = Math.max(1, minBp);
       if (seg(p, i).assignBp < floor) continue;
@@ -188,20 +256,21 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
       for (const x of people) set(x, i, floors.get(x.id)!);
       const free = freeAfter(all, rates);
       set(p, i, floor);
-      if (sum() > goal || freeAfter(all, rates) < Math.min(free, o.reserveBp)) {
+      if (sum() > goal || !holds(free)) {
         undo();
         continue;
       }
-      greedy([...people, p]);
+      const reached = fill([...people, p]);
       if (sum() <= got) {
         undo();
         continue;
       }
+      finished = reached;
       floors.set(p.id, floor);
       people = [...people, p];
     }
-    const finished = settled(people);
-    if (finished) tune();
+    if (finished && o.order !== 'even') tune();
+    for (const p of joined) if (rates.get(p.id)!.every((bp) => bp === 0)) rates.delete(p.id); // 목표가 작아 0%로 남은 사람
     return { got: sum(), done: finished, over: false };
 
     /** 잔액 줄이기: 다 올리지 못한 사람과 다른 한 사람이 조금 주고받음 */

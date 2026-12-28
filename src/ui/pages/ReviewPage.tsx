@@ -10,13 +10,13 @@ import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScen
 import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
-import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, tidyTargets } from '../capacity/model';
-import { assumeBlock, assumedText, canCashText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, marginText, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
+import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
-import { AfterCell, LeadPicker, MarginFields, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
+import { AfterCell, FundSummary, LeadPicker, MarginFields, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
 import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
-import { InfoTip } from '../components/HintTag';
+import { HintText, InfoTip } from '../components/HintTag';
 import { LIMIT_HEAD_HINT, LimitCount } from '../components/LimitCount';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
@@ -64,6 +64,8 @@ function Review() {
   const [form, setForm] = useState<StaffingForm>(() => staffingForm(undefined));
   const [errors, setErrors] = useState<string[]>([]);
   const [msg, setMsg] = useState<string>();
+  /** 이전 버전의 사람별 상한을 지웠다는 안내. 그 검토안을 처음 열 때 한 번 (D84) */
+  const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   /** 가정으로 켜려는 검토안 (확인 창) */
   const [assuming, setAssuming] = useState<{ scenario: CapacityScenario; result: ReviewResult }>();
@@ -91,7 +93,10 @@ function Review() {
     setDraft(fn);
     setMsg(undefined);
   };
-  const open = (s: CapacityScenario) => {
+  const open = (stored: CapacityScenario) => {
+    const { scenario: s, notice: removed } = takeCapsNotice(stored);
+    if (removed) appStore.getState().upsertScenario(s);
+    setNotice(removed);
     setDraft(s);
     setForm(staffingForm(s.staffing));
     setErrors([]);
@@ -112,13 +117,13 @@ function Review() {
     if (draft.id === s.id) open(newScenario(newId('cs')));
   };
 
-  /** 사람별 최대 참여율 (월별 금액 보기와 같은 값). 비우면 뺌 */
-  const setMax = (id: string, v: number | undefined) =>
+  /** 배정 참여율 직접 넣기 (D84). 비우면 자동 배정으로 */
+  const setFixed = (id: string, v: number | undefined) =>
     edit((s) => {
-      const { maxRates, ...rest } = s;
-      const next = Object.fromEntries(Object.entries(maxRates ?? {}).filter(([k]) => k !== id));
+      const { fixedRates, ...rest } = s;
+      const next = Object.fromEntries(Object.entries(fixedRates ?? {}).filter(([k]) => k !== id));
       if (v !== undefined) next[id] = v;
-      return Object.keys(next).length > 0 ? { ...rest, maxRates: next } : rest;
+      return Object.keys(next).length > 0 ? { ...rest, fixedRates: next } : rest;
     });
 
   return (
@@ -185,6 +190,11 @@ function Review() {
       </section>
 
       <section aria-label="검토 결과" className="min-w-0 space-y-3">
+        {notice && (
+          <p role="status" data-testid="caps-removed" className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+            {notice}
+          </p>
+        )}
         {others.length > 0 && (
           <p data-testid="review-assumed" className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
             <span className="font-semibold">가정 포함:</span> {assumedText(others)} <span className="text-[13px] text-slate-600">· 선정됐다고 보고 참여율과 3책5공에 더함</span>
@@ -193,7 +203,7 @@ function Review() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
-          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} onMax={setMax} />
+          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} onFixed={setFixed} />
         )}
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}
@@ -398,7 +408,7 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
 
       <details className="rounded-xl border border-sage-200 bg-white p-3">
         <summary className="cursor-pointer text-sm">
-          <StepTitle n={4} title="여유 기준" /> <span className="block pl-7 text-[13px] text-slate-600 tabular-nums" data-testid="margin-summary">{marginText(draft.margin)}</span>
+          <StepTitle n={4} title={`${MARGIN_TITLE} (선택)`} /> <span className="block pl-7 text-[13px] text-slate-600 tabular-nums" data-testid="margin-summary">{marginText(draft.margin)}</span>
         </summary>
         <div className="mt-3">
           <MarginFields draft={draft} edit={edit} />
@@ -427,11 +437,11 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-function Stat({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+function Stat({ label, testId, hint, children }: { label: string; testId: string; hint?: string; children: ReactNode }) {
   return (
     <div className="rounded-lg bg-sage-50 p-2">
       <dt className="text-[13px] text-slate-600">
-        <FundWords text={label} />
+        <FundWords text={label} /> {hint && <InfoTip label={`${label} 설명`} hint={hint} />}
       </dt>
       <dd className="text-lg font-semibold tabular-nums" data-testid={testId}>
         {children}
@@ -445,21 +455,29 @@ interface ResultsProps {
   result: ReviewResult;
   onCreate: () => void;
   onFund: (personId: string, fund: FundKind) => void;
-  onMax: (personId: string, rate: number | undefined) => void;
+  onFixed: (personId: string, rate: number | undefined) => void;
 }
 
-function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps) {
+function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProps) {
   const s = r.summary;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const pickOf = (id: string) => r.proposal?.find((x) => x.personId === id);
   const limitBp = useApp((x) => resolvePreset(x.dataset.presets, scenario.rulePresetId).maxTotalRate) * 100;
-  const span = `(사업기간 ${monthRange(ymOf(scenario.start), ymOf(scenario.end)).length}개월 최대치)`;
+  const maxCost = maxCostHint(monthRange(ymOf(scenario.start), ymOf(scenario.end)).length);
+  const errorOf = (id: string) => r.fixedErrors?.find((x) => x.personId === id);
+  const byYear = scenario.plan?.method === 'target' && scenario.targetByYear !== undefined;
   const th = 'px-2 py-1.5 font-medium whitespace-nowrap';
   const td = 'px-2 py-1.5 align-top';
   return (
     <>
+      {r.fixedErrors && (
+        <p role="alert" data-testid="fixed-errors" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <span className="font-semibold">{FIXED_ERROR_TEXT}</span> {r.fixedErrors.map((e) => `${nameOf(e.personId)} ${fmtBp(e.rateBp)} (${fixedErrorText(e)})`).join(', ')} · 고치면 다시 배정함
+        </p>
+      )}
+      {r.plan && <FundSummary plan={r.plan} />}
       <div className="rounded-xl border border-sage-200 bg-white p-3">
-        {r.verdict && (
+        {r.verdict && !r.fixedErrors && (
           <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
             {verdictText(r.verdict)}
           </p>
@@ -471,10 +489,10 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
           <Stat label={scenario.staffing?.kind === 'roles' ? '최소 참여율을 만족하는 인원' : '참여할 수 있는 인원'} testId="review-people">
             {s.people}명
           </Stat>
-          <Stat label={`편성 가능 인건비 · 현물 ${span}`} testId="review-inKind">
+          <Stat label="최대 인건비 · 현물" hint={maxCost} testId="review-inKind">
             {fmtWon(s.inKind)}
           </Stat>
-          <Stat label={`편성 가능 인건비 · 현금 ${span}`} testId="review-cash">
+          <Stat label="최대 인건비 · 현금" hint={maxCost} testId="review-cash">
             {fmtWon(s.cash)}
           </Stat>
         </dl>
@@ -495,7 +513,7 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
               <span className="font-semibold">배정 제안</span> <FundWords text={proposalText(r.proposal, scenario, nameOf)} />
             </p>
           )}
-          <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} onClick={onCreate}>
+          <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} disabled={r.fixedErrors !== undefined} title={r.fixedErrors ? FIXED_ERROR_TEXT : undefined} onClick={onCreate}>
             이 구성으로 과제 만들기
           </button>
         </div>
@@ -519,21 +537,26 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
               <th className={th} title={LIMIT_HEAD_HINT}>
                 3책5공
               </th>
-              <th className={cx(th, 'text-right')}>편성 가능 인건비</th>
+              <th className={cx(th, 'text-right')}>
+                최대 인건비 <InfoTip label="최대 인건비 설명" hint={maxCost} />
+              </th>
               <th className={th}>지급구분</th>
               <th className={th}>판정</th>
-              <th className="px-2 py-1.5 font-medium">
-                최대 참여율
-                <br />
-                (선택)
+              <th className={th}>
+                배정 참여율 <InfoTip label="배정 참여율 설명" hint={'직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음'} />
               </th>
               <th className={cx(th, 'text-right')}>이번 배정</th>
               <th className={cx(th, 'text-right')}>배정 후 합계</th>
             </tr>
           </thead>
           <tbody>
-            {sortReview(r.persons).map((p) => (
-              <tr key={p.personId} data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && 'bg-slate-50 text-slate-500')}>
+            {sortReview(r.persons).map((p) => {
+              const pick = pickOf(p.personId);
+              const fixed = scenario.fixedRates?.[p.personId];
+              const error = errorOf(p.personId);
+              const amount = r.plan?.people[p.personId]?.amount;
+              return (
+              <tr key={p.personId} data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
                 <td className={cx(td, 'whitespace-nowrap')}>
                   <span className="font-medium">{p.name}</span> {p.position && <span className="text-[13px] text-slate-500">{p.position}</span>}
                   {p.span && (
@@ -551,7 +574,7 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
                   <LimitCount s={p} />
                 </td>
                 <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
-                  {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="personAmount" text={fmtWon(p.amount)} label={`${p.name} 편성 가능 인건비`} />}
+                  {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="personAmount" text={fmtWon(p.amount)} label={`${p.name} 최대 인건비`} />}
                 </td>
                 <td className={td}>
                   <span className="flex items-center gap-1.5 whitespace-nowrap">
@@ -570,24 +593,34 @@ function Results({ scenario, result: r, onCreate, onFund, onMax }: ResultsProps)
                   <InfoTip label={`${p.name} 지급구분 이유`} hint={[fundWhy(p), ...(p.fundReason ? [canCashText(p), p.fundReason] : [])].join('\n')} />
                   </span>
                 </td>
-                <td className={cx(td, 'min-w-28')}>{judgeText(p, scenario)}</td>
+                <td className={cx(td, 'min-w-28')}>{judgeText(p, scenario, pick !== undefined)}</td>
                 <td className={cx(td, 'whitespace-nowrap')}>
-                  <PercentInput ariaLabel={`${p.name} 최대 참여율`} className="h-7 w-16 py-0" placeholder="-" value={scenario.maxRates?.[p.personId]} onChange={(v) => onMax(p.personId, v)} /> %
-                </td>
-                <td className={cx(td, 'w-28 min-w-28 text-right tabular-nums')}>
-                  {pickOf(p.personId) ? <span className="font-semibold text-brand-800">{pickRate(pickOf(p.personId)!)}</span> : <span className="text-slate-400">-</span>}
-                  {r.plan?.people[p.personId]?.amount !== undefined && (
-                    <span className="block text-[13px]">
-                      <Secret kind="personAmount" text={fmtWon(r.plan.people[p.personId]!.amount!)} label={`${p.name} 이번 배정 금액`} />
+                  <PercentInput ariaLabel={`${p.name} 배정 참여율`} className="h-7 w-16 py-0" placeholder="자동" max={1000} invalid={error !== undefined} value={fixed} onChange={(v) => onFixed(p.personId, v)} /> %
+                  {error && (
+                    <span className="block max-w-32 text-[13px] whitespace-normal text-red-700" data-testid={`fixed-error-${p.personId}`}>
+                      {fixedErrorText(error)}
                     </span>
                   )}
-                  <span className="block text-[13px] text-slate-500">최대 {pickOf(p.personId)?.years ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}</span>
+                </td>
+                <td className={cx(td, 'min-w-28 text-right tabular-nums')}>
+                  <span className={cx(!pick?.years && 'whitespace-nowrap')} data-testid={`pick-${p.personId}`}>
+                    {fixed !== undefined && !error && r.plan && <span className="mr-1 rounded bg-slate-200 px-1 text-xs text-slate-700">직접</span>}
+                    {pick ? <span className="font-semibold text-brand-800">{pickRate(pick)}</span> : fixed === 0 && r.plan ? '0%' : <span className="text-slate-400">-</span>}
+                    {pick && ' '}
+                    {pick && (amount === undefined ? <span className="text-[13px] text-slate-500">· 연봉 미입력</span> : <Secret kind="personAmount" text={`· ${fmtWon(amount)}`} maskedText="" label={`${p.name} 이번 배정 금액`} />)}
+                  </span>
+                  <span className="block text-[13px]">
+                    <HintText hint={maxHint(p, byYear)} testId={`max-${p.personId}`} className="text-slate-500 underline decoration-dotted underline-offset-2">
+                      최대 {pick?.years ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}
+                    </HintText>
+                  </span>
                 </td>
                 <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
                   <AfterCell plan={r.plan} person={p} limitBp={limitBp} />
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {r.persons.length === 0 && (
               <tr>
                 <td colSpan={10} className="px-2 py-3 text-slate-500">

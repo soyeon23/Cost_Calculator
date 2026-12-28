@@ -7,14 +7,16 @@
  * - 투입 가능 참여율 = 상한 − (그 기간에 겹치는 기존 과제 참여율 합이 가장 높은 날의 값). 외부 과제 포함, 미정은 0%
  * - 늘어나는 시점 = 그날부터 끝까지는 더 많이 넣을 수 있는 날
  * - 3책5공 = 달마다 센 과제 수의 최댓값. 검증(CONCURRENT_OVER·PI_OVER)·기존 여력과 같은 함수로 세고 판정
- * - 편성 가능 인건비 = 달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할), 사람마다 프리셋 반올림 1회
+ * - 최대 인건비 =달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할), 사람마다 프리셋 반올림 1회
  * - 재원: 회사가 전문연구사업자로 신고했으면 과제 기간에 재직하는 전원 현금 가능(제65조④제2호, 입사일·공고일이 없어도, D76).
  *   아니면 공고일 기준 신규채용 요건에 맞는 사람만 현금 가능 (engine/suggest.ts). 현금 가능이 아니면 현물 고정
  * - 지급구분 = 검토안에서 고른 값, 없으면 제안값(engine/fundKind.ts, D77). 요약의 현물·현금 합계는 이 값으로 나누고, 과제를 만들 때 배정의 재원이 된다
- * - 이번 배정 최대 = 사람별 상한(배정 후 총 참여율)과 사람별 최대 참여율까지 적용한 값 (D81). 투입 가능 참여율은 그대로 둠
- * 제외 사유는 하나만, 이 순서: 입사 전·퇴사 후 → 휴직 → 3책5공 → 여유 부족 → 사람별 상한
+ * - 이번 배정 최대 = 1인 상한(배정 후 총 참여율, 모두 같은 값)까지 적용한 값 (D81). 투입 가능 참여율은 그대로 둠
+ * - 배정 참여율 = 직접 넣은 값(fixedRates, D84). 상한이 아니라 고정값. 이번 배정 최대를 넘거나 3책5공·재직 때문에 넣을 수 없으면
+ *   깎지 않고 fixedErrors로 알리고, 고칠 때까지 제안을 만들지 않음. 필요 인력의 최소 참여율보다 작아도 넣을 수 있음(필요 인원으로는 안 셈)
+ * 제외 사유는 하나만, 이 순서: 입사 전·퇴사 후 → 휴직 → 3책5공 → 여유 부족 → 1인 상한
  * 연구책임자는 사용자가 고른 사람만(piPersonId, D81). 고르기 전에는 '책임자 미지정'이고 제안이 없다.
- * 배정 제안(최소 참여율 / 목표 맞추기 / 여유 최대)은 reviewPlan.ts가 만든다.
+ * 배정 제안(최소로 / 목표 금액에 맞춰 / 최대로 배정)은 reviewPlan.ts가 만든다.
  */
 import type { Assignment, CapacityScenario, Dataset, Person, Project, ReviewPick, YearMonth } from '../domain/types';
 import { daysInMonth, endDateOf, isYmOrDate, monthRange, startDateOf, ymOf } from '../domain/yearMonth';
@@ -31,10 +33,29 @@ import { FUND_SOURCE_BASIS, suggestFundSource } from './suggest';
 import { computePersonMonthRates, countLimitedProjects, strictestLimits } from './validate';
 import { autoSpan, setPairAttrs, setYearRate, type Span } from './yearRates';
 
-/** cap = 여유는 있지만 사람별 상한·최대 참여율 때문에 최소 참여율에 못 미침 */
+/** cap = 여유는 있지만 1인 상한 때문에 최소 참여율에 못 미침 */
 export type ReviewReason = 'beforeHire' | 'afterResign' | 'leave' | 'limit' | 'low' | 'cap';
 /** 책임자로 정할 수 없는 이유. unset = 아직 고르지 않음, missing = 대상 인원이 아님, rateLow·rateHigh = 넣은 책임자 참여율이 최소보다 작음·최대보다 큼 */
 export type LeadProblem = 'unset' | 'missing' | 'absent' | 'limit' | 'low' | 'cap' | 'rateLow' | 'rateHigh';
+
+/** '이번 배정 최대'의 근거: 1인 상한 − 가장 빠듯한 달의 기존 참여율 (D84) */
+export interface MaxWhy {
+  capBp: number;
+  usedBp: number;
+  /** 그 값이 이어지는 달. 처음 나오는 구간 */
+  from: YearMonth;
+  to: YearMonth;
+  /** 같은 값인 달이 떨어져 더 있음 */
+  more?: true;
+}
+
+/** 직접 넣은 배정 참여율을 쓸 수 없는 이유. over = 이번 배정 최대를 넘음 */
+export interface FixedError {
+  personId: string;
+  rateBp: number;
+  maxBp: number;
+  kind: 'over' | 'limit' | 'absent';
+}
 
 export interface ReviewPerson {
   personId: string;
@@ -42,10 +63,12 @@ export interface ReviewPerson {
   position: string;
   /** 투입 가능 참여율 (bp). 제외된 사람도 값은 있음(재직하지 않으면 0) */
   usableBp: number;
-  /** 이번 배정 최대 (bp): 투입 가능 참여율에 사람별 상한과 최대 참여율을 적용 */
+  /** 이번 배정 최대 (bp): 투입 가능 참여율에 1인 상한을 적용 */
   assignBp: number;
+  /** 이번 배정 최대의 근거. 참여할 수 있는 달이 없으면 없음 */
+  maxWhy?: MaxWhy;
   /** 연차마다의 투입 가능 참여율과 이번 배정 최대 */
-  byYear: { year: number; usableBp: number; assignBp: number }[];
+  byYear: { year: number; usableBp: number; assignBp: number; maxWhy?: MaxWhy }[];
   /** 인력 정보에서 '연구책임자 가능'으로 체크 */
   piCapable?: true;
   /** 여유가 늘어나는 시점들: 그날부터 끝까지 넣을 수 있는 참여율 */
@@ -71,7 +94,7 @@ export interface ReviewPerson {
   fundReason?: string;
   /** 지급구분 제안과 이유 (현금 가능한 사람만) */
   suggested?: { kind: FundKind; why: string };
-  /** 편성 가능 인건비(원). 없으면 연봉 미입력 */
+  /** 최대 인건비(원): 투입 가능 참여율을 모두 넣었을 때. 없으면 연봉 미입력 */
   amount?: number;
   /** 제외 사유 */
   reason?: ReviewReason;
@@ -98,6 +121,8 @@ export interface ReviewResult {
   };
   /** 필요 인력을 넣었을 때만 */
   verdict?: { ok: boolean; short: { pi: number; member: number; rateBp: number }; lead?: LeadProblem };
+  /** 직접 넣은 배정 참여율의 오류. 있으면 제안을 만들지 않음 (D84) */
+  fixedErrors?: FixedError[];
   /** 배정 제안: 고른 배정 방식의 결과. 필요 인력을 채울 수 있을 때만 */
   proposal?: ReviewPick[];
   /** 제안대로 배정했을 때의 금액과 상태 */
@@ -110,9 +135,9 @@ export interface ReviewTargetResult {
   kind: FundKind;
   target: number;
   got: number;
-  /** 목표를 못 채움. 원인별 금액의 합 = amount (reserve 회사 예비 여유 · cap 사람별 상한 · people 인력 부족) */
+  /** 목표를 못 채움. 원인별 금액의 합 = amount (reserve 회사 예비 여유 · cap 1인 상한 · people 인력 부족) */
   short?: { amount: number; reserve: number; cap: number; people: number };
-  /** 필요 인력만으로 목표를 넘음 */
+  /** 필요 인력과 직접 배정만으로 목표를 넘음 */
   over?: true;
 }
 
@@ -124,6 +149,8 @@ export interface ReviewPlan {
   /** 제안의 지급구분별 금액 (연봉 미입력 제외) */
   cash: number;
   inKind: number;
+  /** 그중 직접 넣은 배정 참여율의 금액. 나머지가 자동 배정 (D84) */
+  direct: { cash: number; inKind: number };
   /** 필요 인원보다 더 넣은 참여연구원 */
   extra: number;
   noSalary: number;
@@ -173,12 +200,12 @@ export function computeReview(d: Dataset, s: CapacityScenario): ReviewResult {
       noSalary: fit.filter((p) => p.amount === undefined).length,
       undecided: fit.filter((p) => p.undecided).length,
     },
-    ...propose(d, s, project, persons, all, () => {
-      const { maxRates: _max, ...rest } = s;
-      return look({ ...rest, margin: { ...s.margin, personCap: 100 } });
-    }),
+    ...propose(d, s, project, persons, all, () => look({ ...s, margin: { ...s.margin, personCap: 100 } })),
   };
 }
+
+/** 책임자 참여율(%): 표에 직접 넣은 값 → 책임자 칸 → 최소 참여율 (D84) */
+export const leadRate = (s: Pick<CapacityScenario, 'fixedRates' | 'piPersonId' | 'plan'>, minRate: number): number => (s.piPersonId === undefined ? undefined : s.fixedRates?.[s.piPersonId]) ?? s.plan?.piRate ?? minRate;
 
 type Items = ReturnType<typeof computePersonMonthRates>[number]['items'];
 /** 사람 한 명의 검토 결과와, 구간(기간 전체 / 연차)마다 배정에 쓰는 값 */
@@ -198,6 +225,7 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const own = resolvePreset(d.presets, s.rulePresetId);
   const presetOf = (projectId: string) => resolvePreset(d.presets, d.projects.find((x) => x.id === projectId)?.rulePresetId);
 
+  const personCapBp = rateToBp(s.margin?.personCap ?? 100);
   // 투입 가능 참여율: 참여율이 바뀌는 날마다 잔여를 보고 가장 낮은 값
   const rows = [
     ...d.assignments.filter((a) => a.personId === p.id && d.projects.some((x) => x.id === a.projectId)).map((a) => ({ start: a.start, end: a.end, rate: a.rate, preset: presetOf(a.projectId) })),
@@ -213,13 +241,21 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
       const now = rows.filter((x) => x.start <= date && date <= x.end);
       const { maxRate } = strictestLimits([own, ...now.flatMap((x) => x.preset ?? [])]);
       const used = now.reduce((n, x) => n + rateToBp(x.rate ?? 0), 0);
-      return { from: date, used, bp: Math.max(0, rateToBp(maxRate) - used) };
+      return { from: date, used, bp: Math.max(0, rateToBp(maxRate) - used), cap: Math.min(rateToBp(maxRate), personCapBp) };
     });
   const usableBp = steps.length === 0 ? 0 : Math.min(...steps.map((x) => x.bp));
-  const capBp = rateToBp(s.margin?.personCap ?? 100);
-  const maxBp = rateToBp(s.maxRates?.[p.id] ?? 100);
-  /** 이번 배정 최대: 배정 후 총 참여율이 사람별 상한을 넘지 않는 값 */
-  const assignOf = (list: typeof steps) => (list.length === 0 ? 0 : Math.min(maxBp, ...list.map((x) => Math.max(0, Math.min(x.bp, capBp - x.used)))));
+  /** 이번 배정 최대: 배정 후 총 참여율이 1인 상한을 넘지 않는 값 */
+  const assignOf = (list: typeof steps) => (list.length === 0 ? 0 : Math.max(0, Math.min(...list.map((x) => x.cap - x.used))));
+  /** 그 값을 정한 가장 빠듯한 달 (steps는 달마다 적어도 하나) */
+  const whyOf = (list: typeof steps): { maxWhy?: MaxWhy } => {
+    if (list.length === 0) return {};
+    const least = Math.min(...list.map((x) => x.cap - x.used));
+    const tight = list.map((x) => x.cap - x.used === least);
+    const first = tight.indexOf(true);
+    const next = tight.indexOf(false, first);
+    const end = next === -1 ? list.length : next;
+    return { maxWhy: { capBp: list[first]!.cap, usedBp: list[first]!.used, from: ymOf(list[first]!.from), to: ymOf(list[end - 1]!.from), ...(tight.includes(true, end) ? { more: true } : {}) } };
+  };
   const assignBp = assignOf(steps);
   // 그날부터 끝까지의 최솟값이 커지는 날
   const later: ReviewPerson['later'] = [];
@@ -254,7 +290,7 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const needMember = roles && minOf(roles.member);
   const open = limit.concurrent === undefined;
   const canPI = open && limit.pi === undefined && assignBp >= (needPI ?? 1);
-  // 최소 참여율 방식에서 연구책임자만 필요하면 참여연구원 자리가 없음. 목표 맞추기(인원 추가 허용)·여유 최대는 필요 인원보다 더 넣을 수 있음
+  // '최소로 배정'에서 연구책임자만 필요하면 참여연구원 자리가 없음. 목표 맞추기(인원 추가 허용)·최대로 배정은 필요 인원보다 더 넣을 수 있음
   const onlyLead = !!roles?.pi && !roles.member;
   const more = s.plan?.method === 'max' || (s.plan?.method === 'target' && !s.plan.noExtra);
   const canMember = open && (more || !onlyLead) && assignBp >= (needMember ?? 1);
@@ -307,7 +343,8 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     position: p.position,
     usableBp,
     assignBp,
-    byYear: project.periods.map((x, i) => ({ year: x.year, usableBp: years[i]!.usableBp, assignBp: years[i]!.assignBp })),
+    ...whyOf(steps),
+    byYear: project.periods.map((x, i) => ({ year: x.year, usableBp: years[i]!.usableBp, assignBp: years[i]!.assignBp, ...whyOf(steps.filter((y) => y.from >= startDateOf(x.start) && y.from <= endDateOf(x.end))) })),
     ...(p.piCapable ? { piCapable: true } : {}),
     later,
     ...(partial ? { span: mine } : {}),
@@ -358,23 +395,38 @@ export function leadProblem(p: ReviewPerson | undefined, minBp: number, rateBp =
   return rateBp < minBp ? 'rateLow' : rateBp > p.assignBp ? 'rateHigh' : undefined;
 }
 
-/** 필요 인력 판정과 배정 제안 (D81). uncapped = 사람별 상한을 뺐을 때의 값 (부족 원인을 나눌 때만 계산) */
-function propose(d: Dataset, s: CapacityScenario, project: Project, persons: readonly ReviewPerson[], looks: readonly Look[], uncapped: () => Look[]): Pick<ReviewResult, 'verdict' | 'proposal' | 'plan'> {
+/** 직접 넣은 배정 참여율 중 쓸 수 없는 것 (D84). 0%는 '넣지 않음'이라 늘 쓸 수 있음 */
+function fixedErrorsOf(persons: readonly ReviewPerson[], fixed: ReadonlyMap<string, number>): FixedError[] {
+  return persons.flatMap((p): FixedError[] => {
+    const rateBp = fixed.get(p.personId);
+    if (!rateBp) return [];
+    const absent = p.reason === 'beforeHire' || p.reason === 'afterResign' || p.reason === 'leave';
+    const kind = absent ? 'absent' : p.limit?.concurrent !== undefined ? 'limit' : rateBp > p.assignBp ? 'over' : undefined;
+    return kind ? [{ personId: p.personId, rateBp, maxBp: p.assignBp, kind }] : [];
+  });
+}
+
+/** 필요 인력 판정과 배정 제안 (D81). uncapped = 1인 상한을 뺐을 때의 값 (부족 원인을 나눌 때만 계산) */
+function propose(d: Dataset, s: CapacityScenario, project: Project, persons: readonly ReviewPerson[], looks: readonly Look[], uncapped: () => Look[]): Pick<ReviewResult, 'verdict' | 'fixedErrors' | 'proposal' | 'plan'> {
   const method = s.plan?.method ?? 'min';
   const roles = s.staffing?.kind === 'roles' ? s.staffing : undefined;
   const staffed = s.staffing !== undefined && (s.staffing.kind === 'total' || !!s.staffing.pi || !!s.staffing.member);
   const byYear = method === 'target' && s.targetByYear !== undefined;
   const wished = (x: { cash?: number; inKind?: number } | undefined, seg: number) => (['cash', 'inKind'] as const).flatMap((kind) => (x?.[kind] ? [{ seg, kind, amount: x[kind]! }] : []));
   const targets = method !== 'target' ? [] : byYear ? project.periods.flatMap((x, i) => wished(s.targetByYear![x.year], i)) : wished({ cash: s.targetCash, inKind: s.targetInKind }, 0);
-  if (!staffed && method === 'min') return {};
-  if (!staffed && method === 'target' && targets.length === 0) return {};
+  const listed = new Set(persons.map((p) => p.personId));
+  /** 직접 넣은 배정 참여율. 대상 인원에서 뺀 사람의 값은 쓰지 않음 */
+  const fixed = new Map(Object.entries(s.fixedRates ?? {}).flatMap(([id, rate]) => (listed.has(id) ? [[id, Math.round(rate * 100)] as const] : [])));
+  const errors = fixedErrorsOf(persons, fixed);
+  const wrong = errors.length > 0 ? { fixedErrors: errors } : {};
+  const direct = [...fixed.values()].some((bp) => bp > 0);
+  if (!staffed && !direct && (method === 'min' || (method === 'target' && targets.length === 0))) return {};
 
   // 책임자: 고른 사람만
   const minBp = roles?.pi ? rateToBp(roles.pi.minRate) : 0;
-  const leadBp = roles?.pi ? rateToBp(s.plan?.piRate ?? roles.pi.minRate) : 0;
+  const leadBp = roles?.pi ? Math.round(leadRate(s, roles.pi.minRate) * 100) : 0;
   const problem = !roles?.pi ? undefined : s.piPersonId === undefined ? 'unset' : leadProblem(persons.find((p) => p.personId === s.piPersonId), minBp, leadBp);
 
-  const listed = new Set(persons.map((p) => p.personId));
   const toPlan = (list: readonly Look[], cash: ReadonlySet<string> = new Set()): PlanPerson[] =>
     list.map((x) => ({
       id: x.review.personId,
@@ -382,6 +434,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
       fund: cash.has(x.review.personId) ? 'cash' : x.review.fund,
       annual: x.annual,
       assignBp: x.review.assignBp,
+      ...(fixed.has(x.review.personId) ? { fixedBp: fixed.get(x.review.personId)! } : {}),
       segs: byYear ? x.years : [x.whole],
     }));
   const options: PlanOptions = {
@@ -396,6 +449,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
     targets,
     rounding: resolvePreset(d.presets, undefined).rounding,
   };
+  if (errors.length > 0) return { ...(staffed ? { verdict: { ok: false, short: { pi: problem ? 1 : 0, member: 0, rateBp: 0 }, ...(problem ? { lead: problem } : {}) } } : {}), ...wrong };
   const people = toPlan(looks);
   const run = runPlan(people, options);
   const ok = !problem && run.short.member === 0 && run.short.rateBp === 0;
@@ -415,7 +469,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
   function explain(): Pick<ReviewPlan, 'targets' | 'toCash'> {
     const gaps = run.targets.some((t) => !t.done && t.got < t.amount);
     const free = gaps && options.reserveBp > 0 ? runPlan(people, { ...options, reserveBp: 0 }) : run;
-    const limited = gaps && ((s.margin?.personCap ?? 100) < 100 || Object.keys(s.maxRates ?? {}).length > 0);
+    const limited = gaps && (s.margin?.personCap ?? 100) < 100;
     const loose = limited ? runPlan(toPlan(uncapped()), { ...options, reserveBp: 0 }) : free;
     const list = run.targets.map((t, i): ReviewTargetResult => {
       const base = { ...(byYear ? { year: project.periods[t.seg]!.year } : {}), kind: t.kind, target: t.amount, got: t.got };
@@ -455,6 +509,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
 function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions): Omit<ReviewPlan, 'targets' | 'toCash'> {
   const out: ReviewPlan['people'] = {};
   const sums = { cash: 0, inKind: 0 };
+  const direct = { cash: 0, inKind: 0 };
   const none = new Map<string, number[]>();
   const tally = { busy: { people: 0, added: 0 }, full: { people: 0, added: 0 } };
   const count = (x: { people: number; added: number }, now: boolean, before: boolean) => {
@@ -480,10 +535,11 @@ function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions): 
       if (known) amount = p.segs.reduce((n, x, i) => n + applyRounding((x.perBp ?? 0n) * BigInt(rates[i]!), o.rounding), 0);
       else noSalary++;
       sums[p.fund] += amount ?? 0;
+      if (p.fixedBp !== undefined) direct[p.fund] += amount ?? 0;
     }
     out[p.id] = { totalBp, leftBp: left, ...(amount !== undefined ? { amount } : {}) };
   }
-  return { method: o.method, ...sums, extra: o.staffing ? run.extra : 0, noSalary, people: out, after: { leftBp, blockedBp, reserveBp: o.reserveBp, reserveShortBp: Math.max(0, o.reserveBp - (leftBp - blockedBp)), ...tally } };
+  return { method: o.method, ...sums, direct, extra: o.staffing ? run.extra : 0, noSalary, people: out, after: { leftBp, blockedBp, reserveBp: o.reserveBp, reserveShortBp: Math.max(0, o.reserveBp - (leftBp - blockedBp)), ...tally } };
 }
 
 /** [이 구성으로 과제 만들기]: 과제 1개 + 사람마다 총 사업기간 참여율 배정 한 줄(과제 기간 ∩ 재직 기간), 연차마다 다르면 연차별 배정. 재원은 고른 지급구분에 맞는 값 (D77) */

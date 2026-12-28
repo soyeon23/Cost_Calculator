@@ -20,7 +20,7 @@ describe('부록 예시', () => {
     expect(usable('A')).toEqual([0, 0, 0, 0, 0, 0]);
     expect(usable('B')).toEqual([20, 20, 20, 50, 50, 50]);
     expect(usable('C')).toEqual([0, 0, 0, 0, 0, 0]);
-    expect(usable('D')).toEqual([20, 20, 20, 20, 20, 20]); // 여유 30%보다 작은 최대 참여율
+    expect(usable('D')).toEqual([20, 20, 20, 20, 20, 20]);
     expect(usable('E')).toEqual([0, 0, 0, 100, 100, 100]);
     expect(r.persons.map((p) => [p.name, p.amount, p.fundSource])).toEqual([
       ['가상A', 0, 'inKind'],
@@ -29,7 +29,7 @@ describe('부록 예시', () => {
       ['가상D', 4_320_000, 'inKind'],
       ['가상E', 9_000_000, 'cashNewHire'],
     ]);
-    expect(byId(r, 'D').months[0]!.headroomBp).toBe(3000);
+    expect(byId(r, 'D').months[0]!.headroomBp).toBe(2000);
     expect(byId(r, 'C').concurrent).toBe(5);
   });
 
@@ -83,7 +83,7 @@ describe('판정 규칙', () => {
       projects: [project({ id: 'x', periods: [{ year: 1, start: '2026-01', end: '2027-12' }] })],
       ...extra,
     });
-  const sc = (extra: Partial<CapacityScenario> = {}) => appendixScenario({ maxRates: undefined, ...extra });
+  const sc = (extra: Partial<CapacityScenario> = {}) => appendixScenario(extra);
 
   it('여유 < 최소 참여율이면 여유 부족 (여유 0%와 구분)', () => {
     const d = base({ assignments: [assignment({ personId: 'p', projectId: 'x', start: '2027-01', end: '2027-03', rate: 90 })] });
@@ -218,7 +218,7 @@ describe('교차 확인: 사용 가능 참여율로 실제 과제를 만들면 (
         projects: pj,
         assignments: pj.map((x) => assignment({ personId: 'p', projectId: x.id, start: '2026-01', end: '2027-12', rate: 33.33 })),
       });
-    })(), appendixScenario({ maxRates: undefined })],
+    })(), appendixScenario()],
     [
       '새 과제 기본값(일할 · 천 원 구간 행별), 월 중 시작·종료, 연차 2개, 연구책임자',
       appendixData(),

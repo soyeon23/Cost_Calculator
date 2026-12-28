@@ -359,7 +359,7 @@ export function capacitySheet(r: CostReport, s: CapacityScenario, cap: CapacityR
 
   rows.push([], ['요약', '현금 가능', '현물', '전체']);
   money(1, 2, 3);
-  rows.push(['최대 편성 가능 인건비', ...amounts(cap.total)]);
+  rows.push(['최대 인건비', ...amounts(cap.total)]);
   rows.push([DECIDED_ONLY_LABEL, ...amounts(cap.decidedOnly), ...(cap.undecidedCount > 0 ? [`위 금액은 ${UNDECIDED_TAG} ${cap.undecidedCount}명 · ${UNDECIDED_NOTE}`] : [])]);
   if (cap.byYear.length > 1) for (const y of cap.byYear) rows.push([`  ${y.year}차년도 (${y.start}~${y.end})`, ...amounts(y.total)]);
   if (cap.targets) {

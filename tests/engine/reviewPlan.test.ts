@@ -205,14 +205,12 @@ describe('연구책임자 지정', () => {
 
 describe('여유 남기기', () => {
   const s = scenario({ personIds: ALL, piPersonId: 'E', staffing: { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } }, plan: { method: 'min' }, margin: { personCap: 90 } });
-  it('사람별 상한 90%: 가상B(기존 40%)는 이번 배정 최대 50%, 투입 가능은 60% 그대로. 가상D·F는 최소 20%에 못 미침', () => {
+  it('1인 상한 90%: 가상B(기존 40%)는 이번 배정 최대 50%, 투입 가능은 60% 그대로. 가상D·F는 최소 20%에 못 미침', () => {
     const r = computeReview(data(), s);
     const of = (id: string) => r.persons.find((p) => p.personId === id)!;
     expect([of('B').usableBp, of('B').assignBp]).toEqual([6000, 5000]);
     expect(['D', 'F', 'A'].map((id) => [of(id).assignBp, of(id).reason])).toEqual([[1300, 'cap'], [1500, 'cap'], [0, 'low']]);
     expect(r.verdict!.ok).toBe(true);
-    // 사람별 최대 참여율과 둘 중 작은 값
-    expect(computeReview(data(), { ...s, maxRates: { B: 35, C: 95 } }).persons.filter((p) => 'BC'.includes(p.personId)).map((p) => p.assignBp)).toEqual([3500, 7200]);
   });
   it('가정으로 포함한 과제까지 더해 상한을 봄', () => {
     const other = scenario({ id: 'o', assumed: [{ personId: 'B', role: 'member', rate: 15 }] });
@@ -259,7 +257,7 @@ describe('여유 남기기', () => {
 });
 
 it('백업 왕복, 잘못된 값 거절', () => {
-  const full = scenario({ plan: { method: 'target', order: 'salary', noExtra: true, raisePI: true, piRate: 35 }, margin: { personCap: 90, reserve: 300, limitLast: true }, maxRates: { B: 30 } });
+  const full = scenario({ plan: { method: 'target', order: 'even', noExtra: true, raisePI: true, piRate: 35 }, margin: { personCap: 90, reserve: 300, limitLast: true }, fixedRates: { B: 30, C: 120 } });
   const d = { ...data(PAY, {}, (p) => (p.id === 'E' ? { ...p, piCapable: true } : p)), capacityScenarios: [full] };
   const r = parseBackupValue(JSON.parse(JSON.stringify(d)));
   expect(r.ok && [r.data.capacityScenarios, r.data.persons.find((p) => p.id === 'E')!.piCapable]).toEqual([[full], true]);

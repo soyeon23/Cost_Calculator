@@ -279,10 +279,10 @@ export interface ReviewPick {
 
 /** 신규 과제 검토의 배정 방식 (D81) */
 export interface ReviewPlanInput {
-  /** 최소 참여율 / 목표 인건비 맞추기 / 여유 최대 */
+  /** 최소로 배정 / 목표 금액에 맞춰 배정 / 최대로 배정 */
   method: 'min' | 'target' | 'max';
-  /** 목표를 채우는 순서. 없으면 여유 큰 순, salary = 연봉 높은 순 */
-  order?: 'salary';
+  /** 목표를 채우는 순서. 없으면 여유 큰 순, salary = 연봉 높은 순, even = 고르게 나눠서 (D84) */
+  order?: 'salary' | 'even';
   /** 목표 맞추기에서 '인원 추가 허용'을 끔: 필요 인력으로 넣은 인원만으로 채움. 없으면 허용 */
   noExtra?: true;
   /** 책임자도 올리기 (기본 꺼짐) */
@@ -326,8 +326,10 @@ export interface CapacityScenario {
   personIds?: string[];
   /** 연구책임자 (책임 과제 상한 적용) */
   piPersonId?: string;
-  /** 사람별 최대 참여율(%) — 없으면 100 */
-  maxRates?: Record<string, number>;
+  /** 직접 넣은 배정 참여율(%): 그 사람은 이 값으로 고정하고 나머지만 배정 방식대로. 0 = 이 과제에 넣지 않음 (신규 과제 검토, D84) */
+  fixedRates?: Record<string, number>;
+  /** v8까지의 사람별 최대 참여율을 지웠음: 검토안을 처음 열 때 한 번 안내하고 뺌 (D84) */
+  capsRemoved?: true;
   /** 최소 참여율(%): 여유가 이보다 적은 달은 그 사람 제외 */
   minRate?: number;
   /** 목표 인건비(원) */
@@ -355,7 +357,7 @@ export interface CapacityScenario {
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 8;
+  version: 9;
   company: CompanySettings;
   persons: Person[];
   projects: Project[];

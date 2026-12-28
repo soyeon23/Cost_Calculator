@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+/** 신규 과제 검토 화면의 배정 참여율·배정 요약·이전 상한 안내 (D84). 모두 가상 */
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CapacityScenario, Dataset } from '../../src/domain/types';
+import { parseBackupValue } from '../../src/io/backup';
+import { appStore } from '../../src/store';
+import { CapacityPage } from '../../src/ui/pages/CapacityPage';
+import { ReviewPage } from '../../src/ui/pages/ReviewPage';
+import { assignment, dataset, person, project, salary } from '../engine/fixtures';
+
+const pay = (won: number) => [{ effectiveFrom: '2020-01', components: salary(won) }];
+const saved = (over: Partial<CapacityScenario> = {}): CapacityScenario => ({
+  id: 's', name: '신규', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-28T09:00',
+  funds: { A: 'cash', B: 'cash', C: 'cash' }, plan: { method: 'target' }, targetCash: 50_000_000, margin: { personCap: 100, limitLast: true }, ...over,
+});
+const data = (...capacityScenarios: CapacityScenario[]): Dataset => ({
+  ...dataset({
+    persons: [person({ id: 'A', name: '가상A', salaryHistory: pay(60_000_000) }), person({ id: 'B', name: '가상B', salaryHistory: pay(48_000_000) }), person({ id: 'C', name: '가상C', salaryHistory: pay(72_000_000) })],
+    projects: [project({ id: 'x', name: '기존', periods: [{ year: 1, start: '2027-01', end: '2027-12' }] })],
+    assignments: [assignment({ personId: 'B', projectId: 'x', start: '2027-04', end: '2027-08', rate: 10 })],
+  }),
+  company: { size: 'sme', specialistRegistered: true },
+  capacityScenarios,
+});
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const text = (id: string) => screen.getByTestId(id).textContent;
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const stored = () => appStore.getState().dataset.capacityScenarios!;
+const open = (d: Dataset, name = '신규') => {
+  act(() => appStore.getState().replaceDataset(d));
+  render(<ReviewPage />);
+  click(`${name} 열기`);
+};
+
+beforeEach(() => void vi.spyOn(window, 'confirm').mockReturnValue(true));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('배정 참여율', () => {
+  it("가상A 30%: 요약 한 줄, '직접' 표시, 금액은 가린 동안 참여율만", () => {
+    open(data(saved()));
+    type('가상A 배정 참여율', '30');
+    expect(text('fund-line-cash')).toContain('목표 50,000,000원 · 직접 배정 18,000,000원 · 자동 배정 ');
+    const a = () => text('pick-A')!.replace(/\s+/g, ' ');
+    expect(a()).toContain('직접30%');
+    expect(document.body.innerHTML).not.toMatch(/30%[^<]*18,000,000/);
+    expect(within(screen.getByTestId('review-A')).queryByText(/18,000,000/)).toBeNull();
+    expect(text('pick-C')).not.toContain('직접');
+    click('연봉 모두 보기');
+    expect(a()).toContain('30% · 18,000,000원');
+    expect(text('pick-C')).toMatch(/44\.\d+% · 3[12],\d{3},000원/);
+    click('연봉 모두 가리기');
+    expect(a()).not.toContain('18,000,000');
+    // 고르게 나눠서
+    type('올리는 순서', 'even');
+    expect([text('pick-B'), text('pick-C')].every((x) => x!.includes('26.66%'))).toBe(true);
+    // 저장 → 과제 만들기에 그대로
+    click('변경 저장');
+    expect(stored()[0]).toMatchObject({ fixedRates: { A: 30 }, plan: { method: 'target', order: 'even' } });
+    click('이 구성으로 과제 만들기');
+    expect((within(screen.getByRole('dialog', { name: '과제 만들기' })).getByLabelText('가상A 참여율') as HTMLInputElement).value).toBe('30');
+  });
+
+  it('최대를 넘으면 값은 그대로 두고 칸에 오류와 최대, 과제 만들기를 막음. 비우면 다시 자동', () => {
+    open(data(saved()));
+    type('가상B 배정 참여율', '95');
+    const cell = () => screen.getByLabelText('가상B 배정 참여율') as HTMLInputElement;
+    expect([cell().value, cell().getAttribute('aria-invalid'), text('fixed-error-B')]).toEqual(['95', 'true', '최대 90%']);
+    expect(text('fixed-errors')).toContain('가상B 95% (최대 90%)');
+    expect((screen.getByRole('button', { name: '이 구성으로 과제 만들기' }) as HTMLButtonElement).disabled).toBe(true);
+    type('가상B 배정 참여율', '');
+    expect(screen.queryByTestId('fixed-errors')).toBeNull();
+    expect(cell().getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it("목표를 넘으면 남은 금액 음수와 '목표 초과'", () => {
+    open(data(saved()));
+    expect(text('fund-line-cash')).not.toContain('목표 초과');
+    type('가상A 배정 참여율', '100');
+    expect(text('fund-line-cash')).toContain('남은 금액 -10,000,000원');
+    expect(text('fund-line-cash')).toContain('목표 초과');
+  });
+
+  it("'최대 n%'에 근거", () => {
+    open(data(saved()));
+    fireEvent.mouseEnter(screen.getByTestId('max-B'));
+    expect(screen.getByRole('tooltip').textContent).toContain('1인 상한 100% − 기존 참여율 10% (2027-04~2027-08 겹침)');
+  });
+});
+
+describe('이전 검토안', () => {
+  const v8 = () => {
+    const { ...old } = data({ ...saved({ margin: { personCap: 90 } }), maxRates: { A: 30 } } as CapacityScenario);
+    const r = parseBackupValue({ ...old, version: 8 });
+    if (!r.ok) throw new Error(r.errors.join());
+    return r.data;
+  };
+  const NOTICE = '이전 버전의 사람별 상한 값은 지원하지 않아 지웠습니다';
+
+  it('처음 열 때 한 번 안내, 1인 상한은 저장한 90% 그대로, 배정 참여율은 비어 있음', () => {
+    open(v8());
+    expect(text('caps-removed')).toBe(NOTICE);
+    expect((screen.getByLabelText('1인 참여율 상한') as HTMLInputElement).value).toBe('90');
+    expect((screen.getByLabelText('가상A 배정 참여율') as HTMLInputElement).value).toBe('');
+    expect(stored()[0]).not.toHaveProperty('capsRemoved');
+    click('신규 열기');
+    expect(screen.queryByTestId('caps-removed')).toBeNull();
+  });
+
+  it('월별 금액 보기에서 열어도 같은 안내', () => {
+    act(() => appStore.getState().replaceDataset(v8()));
+    render(<CapacityPage />);
+    click('신규 열기');
+    expect(screen.getByRole('status').textContent).toContain(NOTICE);
+  });
+});

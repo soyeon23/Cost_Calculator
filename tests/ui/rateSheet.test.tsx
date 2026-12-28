@@ -468,7 +468,9 @@ describe('사람 삭제·퇴사 처리 (D83)', () => {
     fireEvent.change(date(), { target: { value: '2026-13' } });
     save();
     expect(dlg('가상A 퇴사 처리').getAllByRole('alert')[0]!.textContent).toContain('날짜 형식을 확인하세요');
+    expect(screen.queryByTestId('resign-shrunk')).toBeNull(); // 날짜를 읽을 수 없으면 줄어드는 과제를 말하지 않음
     fireEvent.change(date(), { target: { value: '202611' } });
+    expect(text('resign-shrunk')).toBe('과제 전체 기간 배정이 퇴사월까지로 줄어듭니다: 과제X, 과제Y');
     save();
     expect(current().persons[0]!.resignDate).toBe('2026-11-30');
     expect(saved().filter((a) => a[0] === 'a')).toEqual([['a', 'x', '2025-04', '2026-11', 51], ['a', 'y', '2025-04', '2026-11', 26]]);

@@ -14,7 +14,7 @@ import { appendixData, appendixScenario } from '../engine/capacityFixture';
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const text = (id: string) => screen.getByTestId(id).textContent;
 
-/** 부록 예시 입력 (한 달 · 원 월별 · 공고일 · 가상D 최대 20%) */
+/** 부록 예시 입력 (한 달 · 원 월별 · 공고일) */
 function fillAppendix() {
   type('가상 과제명', '2027 신규 가상 과제(검토)');
   type('과제 기간 시작', '2027-01-01');
@@ -24,7 +24,6 @@ function fillAppendix() {
   type('공고일', '2026-12-01');
   type('월 중 계산 방식', 'full');
   type('금액 반올림', '1|month');
-  type('가상D 최대 참여율', '20');
 }
 
 beforeEach(() => {
@@ -135,7 +134,7 @@ describe('추가 과제 여력 화면', () => {
     fireEvent.click(screen.getByRole('button', { name: '가상 과제 저장' }));
     const d = appStore.getState().dataset;
     expect(d.capacityScenarios).toHaveLength(1);
-    expect(d.capacityScenarios![0]).toMatchObject({ name: '2027 신규 가상 과제(검토)', partialMonth: 'full', roundingOverride: { unit: 1, position: 'month' }, maxRates: { D: 20 } });
+    expect(d.capacityScenarios![0]).toMatchObject({ name: '2027 신규 가상 과제(검토)', partialMonth: 'full', roundingOverride: { unit: 1, position: 'month' } });
     expect([d.projects, d.assignments, d.persons]).toEqual([before.projects, before.assignments, before.persons]);
     expect(screen.getByRole('status').textContent).toContain('실제 과제·배정은 그대로');
 
@@ -143,7 +142,6 @@ describe('추가 과제 여력 화면', () => {
     expect((screen.getByLabelText('가상 과제명') as HTMLInputElement).value).toBe('');
     fireEvent.click(screen.getByRole('button', { name: '2027 신규 가상 과제(검토) 열기' }));
     expect((screen.getByLabelText('가상 과제명') as HTMLInputElement).value).toBe('2027 신규 가상 과제(검토)');
-    expect((screen.getByLabelText('가상D 최대 참여율') as HTMLInputElement).value).toBe('20');
     expect(text('capacity-전체')).toBe('21,720,000원');
 
     fireEvent.click(screen.getByRole('button', { name: '2027 신규 가상 과제(검토) 삭제' }));

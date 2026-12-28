@@ -10,8 +10,16 @@ import { RAISE_TARGET_LABEL } from '../../engine/capacityOptions';
 import { projectTags, type Tag } from '../calculator/tags';
 import { fmtNum, fmtPct } from '../util';
 
-/** 새 검토안의 사람별 상한(배정 후 총 참여율, %). 관리 기준이며 규정 수치가 아님 (D81). 이전에 저장한 검토안은 100% 그대로 */
-export const DEFAULT_PERSON_CAP = 90;
+/** 새 검토안의 1인 상한(배정 후 총 참여율, %). 관리 기준이며 규정 수치가 아님 (D81, D84에서 90 → 100). 저장한 검토안은 저장된 값 그대로 */
+export const DEFAULT_PERSON_CAP = 100;
+
+export const CAPS_REMOVED_NOTICE = '이전 버전의 사람별 상한 값은 지원하지 않아 지웠습니다';
+/** 검토안을 열 때: 지워진 사람별 상한이 있던 검토안이면 표시를 떼고 안내 (한 번만, D84) */
+export function takeCapsNotice(s: CapacityScenario): { scenario: CapacityScenario; notice?: string } {
+  if (!s.capsRemoved) return { scenario: s };
+  const { capsRemoved: _seen, ...scenario } = s;
+  return { scenario, notice: CAPS_REMOVED_NOTICE };
+}
 
 /** 새 가상 과제 (빈 입력). 월 중 계산·반올림은 비워 두면 새 과제 기본값(일할, 천 원 · 구간 행별). 배정 방식은 목표 맞추기 (D81) */
 export function newScenario(id: string): CapacityScenario {
@@ -77,8 +85,6 @@ export function scenarioTags(s: CapacityScenario, persons: readonly Person[]): T
   if (s.announceDate) tags.push({ label: '공고일', value: s.announceDate });
   if (s.personIds) tags.push({ label: '대상 인력', value: `${s.personIds.length}명` });
   if (s.piPersonId) tags.push({ label: '연구책임자', value: name(s.piPersonId) });
-  const caps = Object.keys(s.maxRates ?? {});
-  if (caps.length > 0) tags.push({ label: '최대 참여율 지정', value: `${caps.length}명` });
   if (s.minRate !== undefined) tags.push({ label: '최소 참여율', value: `${s.minRate}%` });
   if (s.newHire) tags.push({ label: '가정: 신규 채용', value: `${s.newHire.count}명 · 월 ${fmtNum(s.newHire.monthlyPay)}원` });
   if (s.raise) tags.push({ label: '가정: 연봉 인상', value: `${s.raise.rate}% · ${RAISE_TARGET_LABEL[s.raise.target]}` });

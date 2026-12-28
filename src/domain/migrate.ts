@@ -31,11 +31,15 @@
  * version 7 → 8 (D40·D46)
  * - 선택 항목 추가만(확인 필요 연차, 재원별 협약 인건비): 버전 번호만 올림. 기존 연차·한도 값은 바꾸지 않음. 이유는 5 → 6과 같음
  *
+ * version 8 → 9 (D84)
+ * - 검토안의 사람별 최대 참여율(maxRates)을 지움. 새 '배정 참여율'(fixedRates)은 상한이 아니라 고정값이라 옮기지 않음.
+ *   지운 값이 있던 검토안에는 capsRemoved를 남겨, 처음 열 때 한 번 안내하게 함
+ *
  * 형식이 예상과 다르면 손대지 않고 넘겨, 이후 스키마 검증이 오류로 보고하게 한다.
  */
 import defaultPreset from '../rules/presets/default.json';
 
-export const CURRENT_DATASET_VERSION = 8;
+export const CURRENT_DATASET_VERSION = 9;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -133,7 +137,17 @@ const v5to6 = (d: Obj): Obj => ({ ...d, version: 6 });
 const v6to7 = (d: Obj): Obj => ({ ...d, version: 7 });
 const v7to8 = (d: Obj): Obj => ({ ...d, version: 8 });
 
-const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5, 5: v5to6, 6: v6to7, 7: v7to8 };
+function v8to9(d: Obj): Obj {
+  if (!Array.isArray(d.capacityScenarios)) return { ...d, version: 9 };
+  const capacityScenarios = d.capacityScenarios.map((s) => {
+    if (!isObj(s) || !('maxRates' in s)) return s;
+    const { maxRates, ...rest } = s;
+    return isObj(maxRates) && Object.keys(maxRates).length > 0 ? { ...rest, capsRemoved: true } : rest;
+  });
+  return { ...d, version: 9, capacityScenarios };
+}
+
+const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5, 5: v5to6, 6: v6to7, 7: v7to8, 8: v8to9 };
 
 export interface MigrationResult {
   value: unknown;

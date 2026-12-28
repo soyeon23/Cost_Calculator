@@ -4,7 +4,7 @@
  * - 가상A 월 5,000,000: 다른 과제 100% (전 기간) → 여유 0%
  * - 가상B 월 4,000,000: 1~3월 80%(30% 과제가 3월에 끝남), 4월부터 50%
  * - 가상C 월 3,000,000: 12% 과제 5개 = 60%, 동시수행 이미 5개 → 3책5공
- * - 가상D 월 3,600,000: 70%, 최대 참여율 20%
+ * - 가상D 월 3,600,000: 80% → 여유 20% (원문은 70% + 최대 참여율 20%. 사람별 상한을 없애 같은 금액이 되게 바꿈, D84)
  * - 가상E 월 3,000,000: 2027-04-01 입사, 배정 없음 → 현금-신규채용
  */
 import type { CapacityScenario, Dataset } from '../../src/domain/types';
@@ -34,7 +34,7 @@ export function appendixData(): Dataset {
       assignment({ id: 'aB1', personId: 'B', projectId: 'PB1', start: '2026-04', end: '2027-03', rate: 30 }),
       assignment({ id: 'aB2', personId: 'B', projectId: 'PB2', start: '2026-01', end: '2027-12', rate: 50 }),
       ...[1, 2, 3, 4, 5].map((n) => assignment({ id: `aC${n}`, personId: 'C', projectId: `PC${n}`, start: '2026-01', end: '2027-12', rate: 12 })),
-      assignment({ id: 'aD', personId: 'D', projectId: 'PD', start: '2026-01', end: '2027-12', rate: 70 }),
+      assignment({ id: 'aD', personId: 'D', projectId: 'PD', start: '2026-01', end: '2027-12', rate: 80 }),
     ],
   });
 }
@@ -50,7 +50,6 @@ export function appendixScenario(extra: Partial<CapacityScenario> = {}): Capacit
     announceDate: '2026-12-01',
     partialMonth: 'full',
     roundingOverride: { unit: 1, position: 'month' },
-    maxRates: { D: 20 },
     savedAt: '2026-12-22T10:00',
     ...extra,
   };

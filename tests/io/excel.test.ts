@@ -178,7 +178,7 @@ describe("추가 과제 여력 시트 (fix-batch-2 F5, D44)", () => {
     const { rows } = roundTrip({ ...base, assignments: [...base.assignments, undecided], capacityScenarios: [{ ...scenario, targetInKind: 15_000_000 }] });
     const x = rows('추가 과제 여력_2027 신규 가상 과제(검토)');
     const row = (label: string) => x.find((y) => y[0] === label)!;
-    expect(row('최대 편성 가능 인건비').slice(1, 4)).toEqual([9_000_000, 12_720_000, 21_720_000]);
+    expect(row('최대 인건비').slice(1, 4)).toEqual([9_000_000, 12_720_000, 21_720_000]);
     expect(row('미정 없는 인원만 합계').slice(1, 4)).toEqual([9_000_000, 8_400_000, 17_400_000]);
     expect(row('미정 없는 인원만 합계')[4]).toContain('미정 포함 1명');
     expect(row('가상D')[1]).toBe('연구원 · 미정 포함');
@@ -191,7 +191,7 @@ describe("추가 과제 여력 시트 (fix-batch-2 F5, D44)", () => {
     expect(wb.SheetNames.slice(-3)).toEqual(['추가 과제 여력_2027 신규 가상 과제(검토)', '추가 과제 여력_두 번째 검토', '정보']);
     const x = rows('추가 과제 여력_2027 신규 가상 과제(검토)');
     const row = (label: string) => x.find((y) => y[0] === label)!;
-    expect(row('최대 편성 가능 인건비').slice(1, 4)).toEqual([9_000_000, 12_720_000, 21_720_000]);
+    expect(row('최대 인건비').slice(1, 4)).toEqual([9_000_000, 12_720_000, 21_720_000]);
     expect(row('현금').slice(1, 5)).toEqual([15_000_000, 9_000_000, 6_000_000, '부족']);
     expect(row('현물').slice(1, 5)).toEqual([12_000_000, 12_720_000, 720_000, '남음']);
     expect(row('가상B').slice(0, 11)).toEqual(['가상B', '선임연구원', 2, '20%', '20%', '20%', '50%', '50%', '50%', 8_400_000, '현물']);
@@ -208,7 +208,7 @@ describe("추가 과제 여력 시트 (fix-batch-2 F5, D44)", () => {
     // 금액 칸은 숫자 형식, 실제 계상표 합계는 가상 과제와 무관
     const ws = wb.Sheets['추가 과제 여력_2027 신규 가상 과제(검토)']!;
     const cellOf = (rIdx: number, c: number) => ws[XLSX.utils.encode_cell({ r: rIdx, c })];
-    expect(cellOf(x.indexOf(row('최대 편성 가능 인건비')), 3).z).toBe('#,##0');
+    expect(cellOf(x.indexOf(row('최대 인건비')), 3).z).toBe('#,##0');
     expect(r.total).toEqual(computeReport(appendixData()).total);
   });
 });

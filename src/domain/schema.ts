@@ -280,15 +280,17 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
       .optional(),
     personIds: z.array(id).optional(),
     piPersonId: id.optional(),
-    maxRates: z.record(z.string(), percent).optional(),
+    // 100%를 넘게 넣은 값도 저장됨: 깎지 않고 칸에 오류로 보임 (D84)
+    fixedRates: z.record(z.string(), z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1000, '배정 참여율이 너무 큽니다')).optional(),
+    capsRemoved: z.literal(true).optional(),
     minRate: percent.optional(),
     targetCash: won.optional(),
     targetInKind: won.optional(),
     targetByYear: z.record(yearKey, z.object({ cash: won.optional(), inKind: won.optional() })).optional(),
     plan: z
       .object({
-        method: z.enum(['min', 'target', 'max'], { error: '배정 방식은 최소 참여율·목표 맞추기·여유 최대 중 하나' }),
-        order: z.literal('salary').optional(),
+        method: z.enum(['min', 'target', 'max'], { error: '배정 방식은 최소·목표 금액·최대 중 하나' }),
+        order: z.enum(['salary', 'even'], { error: '올리는 순서는 연봉 높은 순·고르게 나눠서 중 하나(없으면 여유 큰 순)' }).optional(),
         noExtra: z.literal(true).optional(),
         raisePI: z.literal(true).optional(),
         piRate: percent.optional(),
@@ -323,7 +325,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
   .refine((x) => orderedDays(x.start, x.end), { message: '가상 과제 시작일이 종료일보다 늦습니다', path: ['end'] });
 
 export const datasetSchema: z.ZodType<Dataset> = z.object({
-  version: z.literal(8, { error: '지원하지 않는 데이터 버전입니다' }),
+  version: z.literal(9, { error: '지원하지 않는 데이터 버전입니다' }),
   company: companySchema,
   persons: z.array(personSchema),
   projects: z.array(projectSchema),

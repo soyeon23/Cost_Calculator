@@ -1,7 +1,8 @@
 /** 사람 삭제 확인 창과 퇴사 처리 창 (D83). 둘 다 참여율 현황의 [되돌리기]로 한 번에 복구할 수 있다 */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DATE_HINT, readDate } from '../../domain/dateInput';
-import type { Person } from '../../domain/types';
+import type { Dataset, Person } from '../../domain/types';
+import { endDateOf } from '../../domain/yearMonth';
 import { refitAuto } from '../../engine/yearRates';
 import { useApp } from '../../store';
 import { removalEffect, removePeople } from '../../store/removePeople';
@@ -93,22 +94,35 @@ export function RemovePeopleDialog({ personIds, onClose, onResign, onRemoved }: 
   );
 }
 
+/** 퇴사일을 넣었을 때의 데이터. 빈 값 = 재직 중. 자동 기간 배정은 재직 기간에 다시 맞춤 */
+function withResign(d: Dataset, personId: string, date: string): Dataset {
+  const persons = d.persons.map((x) => {
+    if (x.id !== personId) return x;
+    const { resignDate: _old, ...rest } = x;
+    return date ? { ...rest, resignDate: date } : rest;
+  });
+  const next = { ...d, persons };
+  return { ...next, assignments: refitAuto(next) };
+}
+
+/** 퇴사 처리로 배정이 줄어드는(또는 없어지는) 과제 이름. 퇴사일이 잘못됐으면 빈 목록 */
+function shrunkProjects(d: Dataset, personId: string, text: string): string[] {
+  if (text === '' || !readDate(text).ok) return [];
+  const after = new Map(withResign(d, personId, normalizeDateInput(text, 'end')).assignments.map((a) => [a.id, a]));
+  const ids = new Set(d.assignments.filter((a) => a.personId === personId && endDateOf(after.get(a.id)?.end ?? '0000-01') < endDateOf(a.end)).map((a) => a.projectId));
+  return d.projects.filter((x) => ids.has(x.id)).map((x) => x.name.trim() || '(이름 없음)');
+}
+
 export function ResignDialog({ person: p, onClose }: { person: Person; onClose: () => void }) {
   const [text, setText] = useState(p.resignDate ?? todayDate());
   const [error, setError] = useState<string>();
+  const dataset = useApp((s) => s.dataset);
+  const shrunk = shrunkProjects(dataset, p.id, text);
   const save = (value: string) => {
     if (value !== '' && !readDate(value).ok) return setError(DATE_HINT);
     const date = value === '' ? '' : normalizeDateInput(value, 'end'); // 월만 넣으면 그 달 말일
     if (date && p.hireDate && date < p.hireDate) return setError(`입사일(${p.hireDate})보다 뒤여야 함`);
-    undoableEdit(date ? `${nameOf(p)} 퇴사 처리` : `${nameOf(p)} 퇴사 취소`, (d) => {
-      const persons = d.persons.map((x) => {
-        if (x.id !== p.id) return x;
-        const { resignDate: _old, ...rest } = x;
-        return date ? { ...rest, resignDate: date } : rest;
-      });
-      const next = { ...d, persons };
-      return { ...next, assignments: refitAuto(next) };
-    });
+    undoableEdit(date ? `${nameOf(p)} 퇴사 처리` : `${nameOf(p)} 퇴사 취소`, (d) => withResign(d, p.id, date));
     onClose();
   };
   return (
@@ -147,8 +161,13 @@ export function ResignDialog({ person: p, onClose }: { person: Person; onClose: 
           {error}
         </p>
       )}
+      {shrunk.length > 0 && (
+        <p data-testid="resign-shrunk" className="rounded-lg bg-orange-50 px-3 py-2 text-orange-900">
+          과제 전체 기간 배정이 퇴사월까지로 줄어듭니다: <span className="font-semibold">{shrunk.join(', ')}</span>
+        </p>
+      )}
       <ul className="list-disc space-y-1 pl-5 text-slate-600">
-        <li>퇴사일까지의 참여 기록은 그대로 남고, 과제 전체 기간·연차별로 넣은 참여율은 퇴사일까지로 줄어듦</li>
+        <li>퇴사일까지의 참여 기록은 그대로 남음</li>
         <li>참여 기간을 직접 정한 배정은 그대로 · 퇴사 뒤까지 이어지면 검증 목록에 표시</li>
       </ul>
     </Modal>

@@ -32,7 +32,9 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
   const fixed = assume ? undefined : props.dataset.capacityScenarios?.find((s) => s.id === scenario.id)?.assumed;
   const initial = fixed ?? result.proposal;
   const need = scenario.staffing?.kind === 'roles' ? scenario.staffing : undefined;
-  const people = sortReview(result.persons).filter((p) => !p.reason);
+  // 최소 참여율에 못 미쳐도 직접 넣어 배정한 사람은 제안에 있음 (D84)
+  const direct = (id: string) => result.proposal?.some((x) => x.personId === id) ?? false;
+  const people = sortReview(result.persons).filter((p) => !p.reason || direct(p.personId));
   const minRate = (role: Role) => String((role === 'PI' ? need?.pi : need?.member)?.minRate || '');
   const [rows, setRows] = useState<Record<string, Row>>(() =>
     Object.fromEntries(
@@ -181,7 +183,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                       {fmtBp(p.usableBp)}
                       {p.assignBp < p.usableBp && <span className="block text-xs text-slate-500">이번 최대 {fmtBp(p.assignBp)}</span>}
                     </td>
-                    <td className="px-3 py-1 text-[13px]">{judgeText(p, scenario)}</td>
+                    <td className="px-3 py-1 text-[13px]">{judgeText(p, scenario, direct(p.personId))}</td>
                   </tr>
                 );
               })}

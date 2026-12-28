@@ -163,7 +163,7 @@ export function computeCapacityOptions(data: Dataset, s: CapacityScenario, base:
   // 신규 채용: 1인당 금액은 가상 인원 1명만 대상으로 계산
   if (s.newHire) {
     const [hire] = hirePersons(1, s.newHire.monthlyPay, s.newHire.hireDate);
-    const one = computeCapacity({ ...data, persons: [...data.persons, hire!] }, { ...s, personIds: [hire!.id], maxRates: undefined, minRate: undefined });
+    const one = computeCapacity({ ...data, persons: [...data.persons, hire!] }, { ...s, personIds: [hire!.id], minRate: undefined });
     const p = one.persons[0];
     const perPerson = p?.amount ?? 0;
     const fundSource = p?.fundSource ?? 'inKind';

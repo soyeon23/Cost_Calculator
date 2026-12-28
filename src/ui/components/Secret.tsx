@@ -12,7 +12,7 @@ import { btn, cx, inputCls } from '../util';
 
 export const MASK = '●●●●●●';
 /**
- * salary = 연봉, personAmount = 연봉을 되짚을 수 있는 사람별 금액(추가 가능·편성 가능 인건비): 둘 다 늘 가림 대상 (D71)
+ * salary = 연봉, personAmount = 연봉을 되짚을 수 있는 사람별 금액(추가 가능 인건비·최대 인건비·이번 배정): 둘 다 늘 가림 대상 (D71)
  * amount = 급여 정산 화면의 금액: 설정 '인건비 금액도 가리기'를 켰을 때만
  */
 export type SecretKind = 'salary' | 'personAmount' | 'amount';

@@ -2,14 +2,14 @@
 import type { ReactNode } from 'react';
 import type { CapacityScenario, ReviewMargin, ReviewPlanInput } from '../../domain/types';
 import { scenarioProject } from '../../engine/capacity';
-import { leadProblem, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
-import { FundWords } from '../components/Fund';
+import { leadProblem, leadRate, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
+import { FundChip, FundWords } from '../components/Fund';
 import { Field, OptionalMoneyInput, PercentInput } from '../components/inputs';
 import { Secret } from '../components/Secret';
 import { InfoTip } from '../components/HintTag';
 import { cx, fmtNum, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
 import { fmtBp, withYearTargets } from './model';
-import { afterLeftText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts } from './review';
+import { afterLeftText, fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts } from './review';
 
 type Edit = (fn: (s: CapacityScenario) => CapacityScenario) => void;
 /** 값이 undefined인 항목은 뺌 */
@@ -20,7 +20,8 @@ export function LeadPicker({ draft, edit, persons, minRate }: { draft: CapacityS
   const id = draft.piPersonId;
   const list = leadCandidates(persons, minRate);
   const chosen = persons.find((p) => p.personId === id);
-  const problem = id === undefined ? undefined : leadProblem(chosen, Math.round(minRate * 100), Math.round((draft.plan?.piRate ?? minRate) * 100));
+  const problem = id === undefined ? undefined : leadProblem(chosen, Math.round(minRate * 100), Math.round(leadRate(draft, minRate) * 100));
+  const direct = id === undefined ? undefined : draft.fixedRates?.[id];
   return (
     <div className="space-y-1 rounded-lg bg-sage-50 p-2">
       <Field label="연구책임자 선택" hint="★ = 인력 정보에서 '연구책임자 가능'으로 체크 · 흐린 사람은 고를 수 없음">
@@ -34,11 +35,11 @@ export function LeadPicker({ draft, edit, persons, minRate }: { draft: CapacityS
           ))}
         </select>
       </Field>
-      <label className="flex items-center gap-1 text-[13px] text-slate-600">
+      {direct !== undefined ? <p className="text-[13px] text-slate-600">참여율 {direct}% (표에 직접 넣은 배정 참여율)</p> : <label className="flex items-center gap-1 text-[13px] text-slate-600">
         참여율
         <PercentInput ariaLabel="연구책임자 참여율" className="w-16" placeholder={String(minRate)} value={draft.plan?.piRate} onChange={(v) => edit((s) => ({ ...s, plan: clean({ ...(s.plan ?? { method: 'min' as const }), piRate: v }) }))} />
         % (비우면 최소 참여율)
-      </label>
+      </label>}
       {problem && <p className="text-[13px] text-orange-700">{leadWhy(problem, chosen)}</p>}
     </div>
   );
@@ -54,12 +55,17 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
   return (
     <fieldset className="space-y-2 text-sm">
       <legend className="sr-only">배정 방식</legend>
-      <div className="space-y-0.5">
-        {(['target', 'min', 'max'] as const).map((m) => (
-          <label key={m} className="flex items-center gap-1.5">
-            <input type="radio" name="plan-method" checked={plan.method === m} onChange={() => setPlan({ method: m })} />
-            {METHOD_LABEL[m]}
-          </label>
+      <div className="space-y-1">
+        {(['min', 'target', 'max'] as const).map((m) => (
+          <div key={m}>
+            <label className="flex items-center gap-1.5">
+              <input type="radio" name="plan-method" aria-describedby={`plan-method-${m}`} checked={plan.method === m} onChange={() => setPlan({ method: m })} />
+              {METHOD_LABEL[m]}
+            </label>
+            <p id={`plan-method-${m}`} className="pl-5 text-[13px] text-slate-500">
+              {METHOD_HINT[m]}
+            </p>
+          </div>
         ))}
       </div>
       {plan.method === 'target' && (
@@ -122,8 +128,8 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
             </table>
           )}
           <Field label="올리는 순서">
-            <select aria-label="올리는 순서" className={inputCls} value={plan.order ?? 'room'} onChange={(e) => setPlan({ order: e.target.value === 'salary' ? 'salary' : undefined })}>
-              {(['room', 'salary'] as const).map((k) => (
+            <select aria-label="올리는 순서" className={inputCls} value={plan.order ?? 'room'} onChange={(e) => setPlan({ order: e.target.value === 'room' ? undefined : (e.target.value as 'salary' | 'even') })}>
+              {(['room', 'salary', 'even'] as const).map((k) => (
                 <option key={k} value={k}>
                   {ORDER_LABEL[k]}
                 </option>
@@ -133,7 +139,7 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
           <label className={cx('flex items-center gap-1.5', !staffed && 'text-slate-400')} title={staffed ? undefined : '필요 인력을 넣었을 때만 고를 수 있음'}>
             <input type="checkbox" checked={!plan.noExtra || !staffed} disabled={!staffed} onChange={(e) => setPlan({ noExtra: e.target.checked ? undefined : true })} />
             인원 추가 허용
-            <InfoTip label="목표를 채우는 순서" hint={`필요 인력을 최소 참여율로 먼저 넣고, 지급구분이 맞는 사람을 올림\n${plan.noExtra && staffed ? '모자라도 입력한 인원만으로 채움' : '그래도 모자라면 사람을 더 넣음'}`} />
+            <InfoTip label="목표를 채우는 순서" hint={`필요 인력을 최소 참여율로 먼저 넣고, 지급구분이 맞는 사람을 ${plan.order === 'even' ? '같은 참여율씩 함께 올림' : '올림'}\n${plan.noExtra && staffed ? '모자라도 입력한 인원만으로 채움' : plan.order === 'even' ? '필요 인원 밖의 대상자도 함께 올림' : '그래도 모자라면 사람을 더 넣음'}`} />
           </label>
         </div>
       )}
@@ -156,7 +162,7 @@ export function MarginFields({ draft, edit }: { draft: CapacityScenario; edit: E
       <label className={row}>
         <span title="신규 과제 기간에 겹치는 기존 과제 + 가정 포함 과제 + 이번 배정">배정 후 1인 참여율 상한</span>
         <span className="whitespace-nowrap">
-          <PercentInput ariaLabel="사람별 상한" className="w-16" placeholder="100" value={m.personCap} onChange={(v) => set({ personCap: v })} /> %
+          <PercentInput ariaLabel="1인 참여율 상한" className="w-16" placeholder="100" value={m.personCap} onChange={(v) => set({ personCap: v })} /> %
         </span>
       </label>
       <label className={row}>
@@ -184,13 +190,27 @@ function Item({ label, testId, warn, children }: { label: string; testId: string
   );
 }
 
+/** 결과 맨 위의 배정 요약: 현금·현물 각각 목표 / 직접 배정 / 자동 배정 / 남은 금액 (D84) */
+export function FundSummary({ plan }: { plan: NonNullable<ReviewResult['plan']> }) {
+  return (
+    <ul aria-label="배정 요약" className="space-y-1 rounded-xl border border-sage-200 bg-white px-3 py-2 text-sm">
+      {fundLines(plan).map((x) => (
+        <li key={x.kind} data-testid={`fund-line-${x.kind}`} className="tabular-nums">
+          <FundChip kind={x.kind} /> <span className={cx(x.over && 'font-semibold text-orange-700')}>{fundLineText(x)}</span>
+          {x.over && <span className="ml-1.5 rounded-full bg-orange-50 px-1.5 text-[13px] text-orange-800">목표 초과</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 배정 결과: 목표 대비, 부족 원인, 배정 후 상태 */
 export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScenario; plan: NonNullable<ReviewResult['plan']>; nameOf: (id: string) => string }) {
   const { after, toCash } = plan;
   const notes = [
     plan.extra > 0 ? `필요 인원보다 참여연구원 ${plan.extra}명 더 배정` : '',
     plan.noSalary > 0 ? `연봉 미입력 ${plan.noSalary}명은 금액에서 빠짐` : '',
-    plan.method === 'target' && plan.targets.length === 0 ? '목표 금액이 없어 최소 참여율만 넣음' : '',
+    plan.method === 'target' && plan.targets.length === 0 ? `목표 금액이 없어 ${scenario.staffing ? '최소 참여율만' : '직접 넣은 사람만'} 넣음` : '',
   ].filter(Boolean);
   const reserve = reserveText(after);
   return (

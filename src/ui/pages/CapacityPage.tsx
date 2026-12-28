@@ -14,7 +14,7 @@ import { navStore } from '../nav';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, PercentInput, YmInput } from '../components/inputs';
 import { btn, cx, fmtNum, fmtWon, inputCls, newId } from '../util';
 import { NeededRaiseCard } from '../capacity/NeededRaiseCard';
-import { DECIDED_ONLY_LABEL, diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags, UNDECIDED_NOTE, UNDECIDED_TAG } from '../capacity/model';
+import { DECIDED_ONLY_LABEL, diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags, takeCapsNotice, UNDECIDED_NOTE, UNDECIDED_TAG } from '../capacity/model';
 
 type Patch = { [K in keyof CapacityScenario]?: CapacityScenario[K] | undefined };
 /** undefined인 항목은 지워서(선택 항목 없음 = 기본값) 저장 형식을 깔끔하게 */
@@ -62,10 +62,12 @@ export function CapacityPage() {
     setDraft(s);
     setMsg(`저장함: ${s.name} · 실제 과제·배정은 그대로`);
   };
-  const open = (s: CapacityScenario) => {
+  const open = (stored: CapacityScenario) => {
+    const { scenario: s, notice } = takeCapsNotice(stored);
+    if (notice) appStore.getState().upsertScenario(s);
     setDraft(s);
     setErrors([]);
-    setMsg(undefined);
+    setMsg(notice);
   };
   const remove = (s: CapacityScenario) => {
     if (!window.confirm(`가상 과제 '${s.name}'을(를) 삭제할까요?\n\n- 실제 과제·배정에는 영향 없음`)) return;
@@ -123,6 +125,7 @@ export function CapacityPage() {
         <p role="note" className="rounded-xl border border-sage-300 bg-sage-100 p-3 text-[13px] text-slate-700">
           {CAPACITY_NOTICE}
         </p>
+        {draft.fixedRates && <p className="text-[13px] text-orange-700">'참여율·인원 검토'에서 직접 넣은 배정 참여율은 이 보기에 반영하지 않음</p>}
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{pe}</p>
         ) : (
@@ -229,7 +232,7 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
           </Field>
 
           <fieldset className="space-y-1">
-            <legend className="text-xs font-medium text-slate-600">대상 인력 · 사람별 최대 참여율 (기본 전체 · 100%)</legend>
+            <legend className="text-xs font-medium text-slate-600">대상 인력 (기본 전체)</legend>
             <div className="flex flex-wrap items-center gap-1 text-[13px]">
               <button type="button" className={btn.link} onClick={() => set({ personIds: undefined })}>
                 전체
@@ -249,18 +252,6 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
                       {p.name} <span className="text-[13px] text-slate-500">({p.position})</span>
                     </span>
                   </label>
-                  <PercentInput
-                    ariaLabel={`${p.name} 최대 참여율`}
-                    placeholder="100"
-                    value={draft.maxRates?.[p.id]}
-                    onChange={(v) => {
-                      const next = { ...(draft.maxRates ?? {}) };
-                      if (v === undefined) delete next[p.id];
-                      else next[p.id] = v;
-                      set({ maxRates: Object.keys(next).length > 0 ? next : undefined });
-                    }}
-                  />
-                  <span className="text-[13px] text-slate-500">%</span>
                 </li>
               ))}
             </ul>
@@ -537,8 +528,8 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
   const assumedParts = [draft.newHire ? `신규 채용 ${draft.newHire.count}명` : '', draft.raise ? `연봉 인상 ${draft.raise.rate}%` : ''].filter(Boolean).join(' · ');
   return (
     <>
-      <Card title="최대 편성 가능 인건비 (지금 인력)">
-        <dl className="grid grid-cols-3 gap-2" aria-label="최대 편성 가능 인건비">
+      <Card title="최대 인건비 (지금 인력)">
+        <dl className="grid grid-cols-3 gap-2" aria-label="최대 인건비">
           {(
             [
               ['전체', r.total.total],
@@ -562,7 +553,7 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
           </span>
         </p>
         {r.byYear.length > 1 && (
-          <table className="mt-2 w-full text-sm" aria-label="연차별 편성 가능액">
+          <table className="mt-2 w-full text-sm" aria-label="연차별 최대 인건비">
             <thead className="text-[13px] text-slate-500">
               <tr>
                 <th className="text-left font-medium">연차</th>

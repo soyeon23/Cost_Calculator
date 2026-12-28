@@ -9,6 +9,7 @@
 //   --excel 을 붙이면 검토안을 하나 저장하고 '엑셀 내보내기'로 data/private/exports/ 에 저장 (화면 캡처는 생략)
 //   --specialist 를 붙이면 회사 설정의 '전문연구사업자 신고'를 켜고 캡처
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
+//   --open-review <검토안 이름>[,<이전 검토안 이름>] 을 붙이면 저장한 검토안을 열어 배정 참여율을 바꿔 가며 캡처
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
@@ -25,6 +26,7 @@ const sample = args.includes('--sample');
 const empty = args.includes('--empty');
 const excel = args.includes('--excel');
 const settlement = args.includes('--settlement');
+const openReview = opt('open-review');
 const projectsOnly = opt('projects-only');
 const dataFile = opt('data') ?? projectsOnly;
 if (!sample && !empty && !dataFile) {
@@ -181,6 +183,41 @@ try {
     console.log('엑셀 저장:', target);
     console.log(problems.length ? '콘솔 오류: ' + problems.join(' / ') : '콘솔 오류 없음 (CSP 포함)');
     ws.close();
+  } else if (openReview) {
+    // 저장한 검토안을 열어 배정 참여율 칸을 바꿔 가며 캡처 (D84). 이전 화면이면 '최대 참여율' 칸
+    await click('신규 과제 검토');
+    await sleep(300);
+    const open = (name) => ev(`(() => { const b = document.querySelector('button[aria-label=${JSON.stringify(`${name} 열기`)}]'); b?.click(); return !!b; })()`);
+    const names = openReview.split(',');
+    if (!(await open(names[0]))) problems.push(`검토안 없음: ${names[0]}`);
+    await shot('open', true);
+    const first = await ev(`document.querySelector('[aria-label$=" 배정 참여율"], [aria-label$=" 최대 참여율"]')?.getAttribute('aria-label') ?? ''`);
+    await type(first, '30');
+    await shot('fixed-30', true);
+    if (first.endsWith('배정 참여율')) {
+      await ev(`(() => { const el = document.querySelector('[aria-label="올리는 순서"]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, 'even'); el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await shot('fixed-30-even', true);
+      await click('연봉 모두 보기');
+      await shot('fixed-30-even-shown', true);
+      await click('연봉 모두 가리기');
+      const hover = (type) => ev(`[...document.querySelectorAll('[data-testid^="max-"]')][2]?.dispatchEvent(new MouseEvent('${type}', { bubbles: true }))`);
+      await hover('mouseover');
+      await sleep(200);
+      await shot('max-why');
+      await hover('mouseout');
+      await type(first, '100');
+      await shot('fixed-over-target', true);
+      await type(first, '30');
+      const second = await ev(`document.querySelectorAll('[aria-label$=" 배정 참여율"]')[2]?.getAttribute('aria-label') ?? ''`);
+      await type(second, '95');
+      await shot('fixed-over-max', true);
+    }
+    if (names[1]) {
+      if (!(await open(names[1]))) problems.push(`검토안 없음: ${names[1]}`);
+      await shot('open-old', true);
+    }
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
+    ws.close();
   } else {
   // 참여율 현황 (D66): 예시 과제 3개가 모두 진행 중인 날을 기준 시점으로
   await click('참여율 현황');
@@ -207,15 +244,15 @@ try {
     } else problems.push('배정 창을 열지 못함');
     // 신규 과제 검토 (D68)와 과제 만들기 확인 창
     if (await fillReview()) {
-      // 배정 방식 (D81): 최소 참여율 → 목표 맞추기(채움) → 모자란 목표와 예비 여유 → 연차별
-      await tick('최소 참여율');
+      // 배정 방식 (D81·D84): 최소로 → 목표 금액에 맞춰(채움) → 모자란 목표와 예비 여유 → 연차별
+      await tick('최소로 배정');
       await shot('review-min', true);
-      await tick('목표 인건비 맞추기');
+      await tick('목표 금액에 맞춰 배정');
       await sleep(200);
       await type('현금 목표 금액', '40000000');
       await shot('review', true);
       await type('현금 목표 금액', '80000000');
-      if (!(await type('다른 과제용으로 남겨둘 참여율(합계)', '70'))) problems.push('여유 기준 칸 없음');
+      if (!(await type('다른 과제용으로 남겨둘 참여율(합계)', '70'))) problems.push('여유 남기기 칸 없음');
       await ev(`document.querySelector('[data-testid="margin-summary"]')?.closest('details')?.setAttribute('open', '')`);
       await shot('review-short', true);
       await ev(`document.querySelector('[data-testid="margin-summary"]')?.closest('details')?.removeAttribute('open')`);

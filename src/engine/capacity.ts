@@ -8,7 +8,7 @@
  *    3책5공에는 참여율 미정 배정도 센다. 계산기 '잔여'의 [3책5공 상한]도 같은 함수(limitReached)의 결과다.
  * 2. 여유 = 월 상한 − 그 달 다른 과제의 월 계상률(금액 기준, 외부 과제 포함). 검증(RATE_OVER)과 같은 값을 쓴다.
  *    참여율 미정 배정은 0%로 본다(계산기 '잔여'와 같음, D58). 미정이 정해지면 줄어들 수 있어 '미정 없는 인원만 합계'를 함께 낸다.
- * 3. 사용 가능 참여율 = min(여유, 사람별 최대 참여율), 0.01% 단위 내림
+ * 3. 사용 가능 참여율 = 여유 (사람별 최대 참여율은 없앰, D84)
  * 4. 금액: 가상 과제와 사람별 가상 배정만 담은 임시 데이터를 기존 엔진(computeCostLines·computeCells)으로 계산.
  *    급여 이력·월 중 계산·반올림·출산전후휴가 지급액이 실제 계상과 같다. 급여 이력이 없는 달은 [연봉 미입력] 0원.
  * 5. 재원: engine/suggest.ts의 제안(공고일·신규채용 인정 기간·기업 유형)
@@ -47,7 +47,7 @@ export const CAPACITY_REASONS: readonly CapacityReason[] = ['beforeHire', 'after
 
 /** 화면 고정 안내 (명세 F2) */
 export const CAPACITY_NOTICE =
-  '최대 편성 가능액은 남은 참여율을 모두 쓴다고 가정한 이론상 상한입니다. 참여율은 실제 업무 비중으로 정해야 합니다(고시 제65조②). 기존 인력의 인건비는 현물로만 계상할 수 있습니다(고시 제65조④, 신규채용·전문연구사업자 등 예외 제외).';
+  '최대 인건비는 남은 참여율을 모두 쓴다고 가정한 이론상 상한입니다. 참여율은 실제 업무 비중으로 정해야 합니다(고시 제65조②). 기존 인력의 인건비는 현물로만 계상할 수 있습니다(고시 제65조④, 신규채용·전문연구사업자 등 예외 제외).';
 
 /** 이미 닿은 3책5공 상한: 지금 과제 수 (닿지 않은 쪽은 없음) */
 export interface LimitReached {
@@ -232,7 +232,6 @@ export function computeCapacity(data: Dataset, s: CapacityScenario): CapacityRes
   // 1~3. 사람 × 달: 제외 판정 · 여유 · 사용 가능 참여율
   const plan = targets.map((p) => {
     const pi = s.piPersonId === p.id;
-    const maxBp = rateToBp(s.maxRates?.[p.id] ?? 100);
     let concurrent = 0;
     const ms = months.map((month): Omit<CapacityMonth, 'amount'> => {
       const r = rateTable.get(`${p.id}|${month}`);
@@ -257,7 +256,7 @@ export function computeCapacity(data: Dataset, s: CapacityScenario): CapacityRes
                 : headroomBp < minBp
                   ? 'lowHeadroom'
                   : undefined;
-      return { month, headroomBp, usableBp: reason ? 0 : Math.min(headroomBp, maxBp), ...(reason ? { reason } : {}), ...(limit ? { limit } : {}) };
+      return { month, headroomBp, usableBp: reason ? 0 : headroomBp, ...(reason ? { reason } : {}), ...(limit ? { limit } : {}) };
     });
     const fund = suggestFundSource(p, project, data.company);
     return { person: p, pi, concurrent, months: ms, fund };
