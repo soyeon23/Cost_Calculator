@@ -8,11 +8,12 @@ import { monthRange, ymOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
 import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
 import type { FundKind } from '../../engine/fundKind';
+import { scenarioMinRate } from '../../engine/minRate';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { reviewWithTail, type TailState } from '../../engine/reviewTail';
 import { appStore, useApp, useSettlement } from '../../store';
-import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
-import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeChip, KIND_LABEL, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, USABLE_HINT, verdictText, type StaffingForm } from '../capacity/review';
+import { fmtBp, newDraft, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
+import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeChip, KIND_LABEL, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, MIN_RATE_HINT, MIN_RATE_LABEL, MIN_RATE_RULE, minRateText, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, USABLE_HINT, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ReviewBar } from '../capacity/ReviewBar';
 import { AfterCell, AmendTag, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
@@ -63,7 +64,7 @@ const nameErrorText = (e: string) => e.replace('가상 과제명', '과제명').
 function Review() {
   const dataset = useApp((s) => s.dataset);
   const saved = dataset.capacityScenarios ?? [];
-  const [draft, setDraft] = useState<CapacityScenario>(() => newScenario(newId('cs')));
+  const [draft, setDraft] = useState<CapacityScenario>(() => newDraft(newId('cs'), appStore.getState().settings));
   const [form, setForm] = useState<StaffingForm>(() => staffingForm(undefined));
   const [errors, setErrors] = useState<string[]>([]);
   const [msg, setMsg] = useState<string>();
@@ -124,7 +125,7 @@ function Review() {
   const remove = (s: CapacityScenario) => {
     if (!window.confirm(`검토안 '${s.name}'을(를) 삭제할까요?\n\n- 실제 과제·배정에는 영향 없음${s.assumed ? '\n- 가정으로 포함한 것도 함께 빠짐' : ''}`)) return;
     appStore.getState().deleteScenario(s.id);
-    if (draft.id === s.id) open(newScenario(newId('cs')));
+    if (draft.id === s.id) open(newDraft(newId('cs'), appStore.getState().settings));
   };
 
   /** 배정 참여율 직접 넣기 (D84). 비우면 자동 배정으로 */
@@ -150,7 +151,7 @@ function Review() {
         <div className="rounded-xl border border-sage-200 bg-white p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">저장한 검토안</h2>
-            <button type="button" className={btn.link} onClick={() => open(newScenario(newId('cs')))}>
+            <button type="button" className={btn.link} onClick={() => open(newDraft(newId('cs'), appStore.getState().settings))}>
               + 새 검토안
             </button>
           </div>
@@ -354,6 +355,22 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
         <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => edit((s) => ({ ...s, countsTowardLimit: e.target.checked }))} />
         3책5공 산입
       </label>
+      <Field label={MIN_RATE_LABEL} hint={MIN_RATE_HINT}>
+        <span className="flex items-center gap-1 text-sm">
+          <PercentInput
+            ariaLabel={MIN_RATE_LABEL}
+            placeholder="없음"
+            value={draft.minRate}
+            onChange={(v) =>
+              edit((s) => {
+                const { minRate: _old, ...rest } = s;
+                return v === undefined ? rest : { ...rest, minRate: v };
+              })
+            }
+          />
+          % <InfoTip label="최소 참여율 설명" hint={`${MIN_RATE_RULE}\n② 필요 인력의 'n% 이상'이 더 크면 그 값이 우선\n과제를 만들면 이 값이 과제 정보에 저장됨`} />
+        </span>
+      </Field>
       <div className="space-y-0.5">
       <Field label={ANNOUNCE_LABEL} hint={ANNOUNCE_HINT}>
         <DateTextInput
@@ -409,13 +426,18 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
             </div>
             {lead &&
               (result ? (
-                <LeadPicker draft={draft} edit={edit} persons={result.persons} minRate={staffing?.kind === 'roles' ? (staffing.pi?.minRate ?? 0) : 0} />
+                <LeadPicker draft={draft} edit={edit} persons={result.persons} minRate={scenarioMinRate({ ...draft, staffing }, 'PI')} />
               ) : (
                 <p className="text-[13px] text-slate-500">사업기간을 넣으면 연구책임자를 고를 수 있음</p>
               ))}
           </>
         ) : (
           <div>{num('total', '총 필요 참여율(%)', '% (300% = 3명분)', true)}</div>
+        )}
+        {!!draft.minRate && (
+          <p className="text-xs text-slate-500" data-testid="min-rate-note">
+            {[...new Set([...(lead ? [minRateText({ ...draft, staffing }, 'PI')] : []), minRateText({ ...draft, staffing })])].join(' · ')}
+          </p>
         )}
       </fieldset>
 
@@ -632,7 +654,6 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
             {[s.noSalary > 0 ? `연봉 미입력 ${s.noSalary}명은 인건비에서 빠짐` : '', s.undecided > 0 ? `참여율 미정 ${s.undecided}명은 미정을 0%로 보고 계산` : ''].filter(Boolean).join(' · ')}
           </p>
         )}
-        {scenario.minRate !== undefined && <p className="mt-2 text-[13px] text-orange-700">'월별 금액·필요 인상률'에서 정한 최소 참여율은 여기에 반영하지 않음</p>}
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-sage-100 pt-3 text-sm">
           {r.proposal && (
             <p data-testid="review-proposal">
@@ -677,7 +698,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               </th>
               <th className={th}>지급구분</th>
               <th className={th}>
-                배정 참여율 <InfoTip label="배정 참여율 설명" hint={'직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음'} />
+                배정 참여율 <InfoTip label="배정 참여율 설명" hint={['직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음', minRateText(scenario)].filter(Boolean).join('\n')} />
               </th>
               <th className={cx(th, 'text-right')}>
                 배정 결과 <InfoTip label="배정 결과 설명" hint={'첫 줄 = 이번 배정 참여율과 금액\n합계 = 기존 참여율 + 이번 배정 · 신청 계획 기준\n기존 참여율은 공고일과 사업기간 중 더 높은 쪽이라, 그 뒤 기존 과제가 끝나면 실제 합계는 더 낮음'} />
@@ -755,7 +776,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                   <PercentInput ariaLabel={`${p.name} 배정 참여율`} className="h-7 w-16 py-0" placeholder="자동" max={1000} invalid={error !== undefined} value={fixed} onChange={(v) => onFixed(p.personId, v)} /> %
                   {error && (
                     <span className="block max-w-32 text-[13px] whitespace-normal text-red-700" data-testid={`fixed-error-${p.personId}`}>
-                      {fixedErrorText(error)}
+                      {error.kind === 'under' ? <HintText hint={minRateText(scenario, scenario.staffing?.kind === 'roles' && scenario.staffing.pi && scenario.piPersonId === p.personId ? 'PI' : 'member')} className="underline decoration-dotted underline-offset-2">{fixedErrorText(error)}</HintText> : fixedErrorText(error)}
                     </span>
                   )}
                 </td>

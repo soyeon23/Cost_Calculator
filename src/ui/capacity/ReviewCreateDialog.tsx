@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CapacityScenario, Dataset, Role } from '../../domain/types';
 import type { FundKind } from '../../engine/fundKind';
+import { directMinRate, isUnderMin, scenarioMinRate } from '../../engine/minRate';
 import { reviewToProject, type ReviewPick, type ReviewResult } from '../../engine/projectReview';
 import { appStore } from '../../store';
 import { applyTail } from '../../engine/fundAdjust';
@@ -18,7 +19,7 @@ import { tailState, type TailPersons } from '../../engine/reviewTail';
 import { TAIL_HINT, TAIL_TITLE, TailRow } from './TailPicker';
 import { btn, cx, inputCls, newId } from '../util';
 import { fmtBp } from './model';
-import { fundWhy, judgeText, KIND_LABEL, sortReview, verdictText } from './review';
+import { fundWhy, judgeText, KIND_LABEL, minRateText, sortReview, verdictText } from './review';
 
 interface Row {
   on: boolean;
@@ -35,11 +36,10 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
   // 가정으로 포함한 검토안으로 과제를 만들면 고정해 둔 값부터 (지금 저장된 값. 열어 둔 입력은 옛 값일 수 있음)
   const fixed = assume ? undefined : props.dataset.capacityScenarios?.find((s) => s.id === scenario.id)?.assumed;
   const initial = fixed ?? result.proposal;
-  const need = scenario.staffing?.kind === 'roles' ? scenario.staffing : undefined;
   // 최소 참여율에 못 미쳐도 직접 넣어 배정한 사람은 제안에 있음 (D84)
   const direct = (id: string) => result.proposal?.some((x) => x.personId === id) ?? false;
   const people = sortReview(result.persons).filter((p) => !p.reason || direct(p.personId));
-  const minRate = (role: Role) => String((role === 'PI' ? need?.pi : need?.member)?.minRate || '');
+  const minRate = (role: Role) => String(scenarioMinRate(scenario, role) || '');
   const [rows, setRows] = useState<Record<string, Row>>(() =>
     Object.fromEntries(
       people.map((p) => {
@@ -71,6 +71,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
       errors.push(`${p.name}: 참여율을 입력하세요 (${RATE_HINT.split(' · ')[0]})`);
       continue;
     }
+    if (rates.some((rate) => isUnderMin(rate, directMinRate(scenario, x.role)))) errors.push(`${p.name}: ${minRateText(scenario, x.role)}보다 작음 · 넣지 않으려면 0%`);
     picks.push({ personId: p.personId, role: x.role, rate: Math.max(...rates), ...(x.years ? { years: Object.fromEntries(texts.map((t, i) => [t.y.year, rates[i]!])) } : {}), fund: x.fund });
     if (x.years) texts.forEach((t, i) => over(rates[i]!, t.y, `${p.name} ${t.y.year}차`));
     else over(rates[0]!, p, p.name);
@@ -113,6 +114,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
           <p className="text-[13px] text-slate-600">
             {scenario.start}~{scenario.end} · {scenario.countsTowardLimit ? '3책5공 산입' : '3책5공 미산입'} · 누르기 전에는 저장하지 않음
           </p>
+          {!!scenario.minRate && <p className="text-[13px] text-slate-600">{minRateText(scenario)}</p>}
           {assume && <p className="mt-1 text-[13px] text-slate-600">선정됐다고 가정하고 다른 검토안과 참여율 현황의 '가정 포함 보기'에 더함 · 아래 값으로 고정 · 실제 과제는 만들지 않음</p>}
         </div>
         {!result.proposal && <p className="text-[13px] text-orange-700">{result.verdict ? `${verdictText(result.verdict)} · 제안이 없어 배정할 사람을 직접 고르세요` : '배정할 사람을 고르세요'}</p>}

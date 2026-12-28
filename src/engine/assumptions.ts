@@ -5,6 +5,7 @@
  * - 검토안을 볼 때는 그 검토안 자신을 뺀다.
  */
 import type { CapacityScenario, Dataset } from '../domain/types';
+import { isUnderMin } from './minRate';
 import { computeReview, reviewToProject, type ReviewPerson, type ReviewPick } from './projectReview';
 
 export type AssumedScenario = CapacityScenario & { assumed: ReviewPick[] };
@@ -26,8 +27,8 @@ export function withAssumptions(d: Dataset, except?: string): Dataset {
   }, d);
 }
 
-/** missing 지운 사람 · absent 기간 내내 재직하지 않거나 휴직 · limit 3책5공 · over 투입 가능 참여율을 넘음 · fund 현금 근거 없음 */
-export type AssumptionProblem = { personId: string; kind: 'missing' | 'absent' | 'limit' | 'over' | 'fund' };
+/** missing 지운 사람 · absent 기간 내내 재직하지 않거나 휴직 · limit 3책5공 · over 투입 가능 참여율을 넘음 · under 과제의 최소 참여율보다 작음 (D99) · fund 현금 근거 없음 */
+export type AssumptionProblem = { personId: string; kind: 'missing' | 'absent' | 'limit' | 'over' | 'under' | 'fund' };
 
 /** 켠 뒤에 데이터나 다른 가정이 바뀌어 더는 맞지 않는 사람. 자동으로 끄지 않고 '다시 확인 필요'로 알린다 */
 export function assumptionProblems(d: Dataset, s: AssumedScenario, today?: string): AssumptionProblem[] {
@@ -44,9 +45,11 @@ export function assumptionProblems(d: Dataset, s: AssumedScenario, today?: strin
           ? 'limit'
           : over(x, p)
             ? 'over'
-            : x.fund === 'cash' && !p.canCash
-              ? 'fund'
-              : undefined;
+            : (x.years ? Object.values(x.years) : [x.rate]).some((rate) => isUnderMin(rate, s.minRate))
+              ? 'under'
+              : x.fund === 'cash' && !p.canCash
+                ? 'fund'
+                : undefined;
     return kind ? [{ personId: x.personId, kind }] : [];
   });
 }

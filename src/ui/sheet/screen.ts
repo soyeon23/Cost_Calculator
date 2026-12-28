@@ -2,6 +2,7 @@
 import type { Dataset, Issue, Person } from '../../domain/types';
 import { ymOf } from '../../domain/yearMonth';
 import { assumedScenarios, withAssumptions } from '../../engine/assumptions';
+import type { UnderMin } from '../../engine/minRate';
 import { pairRate, pairRateAt } from '../../engine/pairRate';
 import type { RateStatus } from '../../engine/rateStatus';
 import { employmentOf, UNDECIDED_RATE_TAG, type Employment } from '../cards/employment';
@@ -47,13 +48,18 @@ export const OVER_TAG = '월 상한 초과';
 export const YEAR_CHECK_TAG = '연차별 확인 권장';
 export const MIXED_FUND_TAG = '지급구분 섞임';
 
-/** '상태' 열의 글자. '참여 중'은 적지 않음 */
-export function stateTags(personId: string, e: Employment, s: RateStatus, issues: readonly Issue[]): string[] {
+/** 과제의 최소 참여율보다 낮은 배정 (D99): '최소 미만(공고 10%)'. 최소가 다른 과제가 여럿이면 '10%·20%' */
+export const underMinTag = (list: readonly UnderMin[]): string => (list.length === 0 ? '' : `최소 미만(공고 ${[...new Set(list.map((x) => x.min))].sort((a, b) => a - b).map((x) => `${x}%`).join('·')})`);
+
+/** '상태' 열의 글자. '참여 중'은 적지 않음. under = 최소 참여율보다 낮은 배정(전체 인원) */
+export function stateTags(personId: string, e: Employment, s: RateStatus, issues: readonly Issue[], under: readonly UnderMin[]): string[] {
+  const low = underMinTag(under.filter((x) => x.personId === personId));
   const has = (code: Issue['code']) => issues.some((i) => i.code === code && i.personId === personId);
   return [
     ...(e.status !== '참여 중' ? [e.status] : []),
     ...(e.undecided ? [UNDECIDED_RATE_TAG] : []),
     ...(has('RATE_OVER') ? [OVER_TAG] : s.checkYears ? [YEAR_CHECK_TAG] : []),
     ...(has('FUND_MIXED_IN_PROJECT') ? [MIXED_FUND_TAG] : []),
+    ...(low ? [low] : []),
   ];
 }

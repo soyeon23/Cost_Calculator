@@ -21,7 +21,7 @@ import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../card
 import { Secret } from '../components/Secret';
 import { TagList } from '../components/Tag';
 import { appStore, useApp, useSettlement } from '../../store';
-import { DateTextInput, ErrorList, Field, OptionalMoneyInput, unreadableDates, YmInput } from '../components/inputs';
+import { DateTextInput, ErrorList, Field, OptionalMoneyInput, PercentInput, unreadableDates, YmInput } from '../components/inputs';
 import { createProject, isDefaultAssignment, normalizeDateInput, projectSpan } from '../calculator/model';
 import { navStore, scrollToElement } from '../nav';
 import { btn, cx, fmtNum, getReport, inputCls, newId, todayDate } from '../util';
@@ -45,6 +45,7 @@ const FIELD_LABELS: Record<string, string> = {
   inKind: '현물',
   laborCostCap: '전체 기간 협약 인건비',
   cashRatioMin: '현금 최소 비율',
+  minRate: '최소 참여율',
   projectType: '과제 유형',
   announceDate: '공고일',
   newHireFrom: '신규채용 인정 시작',
@@ -212,6 +213,10 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const [cashRatioText, setCashRatioText] = useState(props.initial.cashRatioMin === undefined ? '' : String(props.initial.cashRatioMin));
   const [errors, setErrors] = useState<string[]>([]);
   const set = (patch: Partial<Project>) => setP({ ...p, ...patch });
+  const setMinRate = (v: number | undefined) => {
+    const { minRate: _old, ...rest } = p;
+    setP(v === undefined ? rest : { ...rest, minRate: v });
+  };
   const setRow = (i: number, patch: Partial<PeriodRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const addRow = () => {
@@ -255,6 +260,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       rulePresetId: p.rulePresetId,
       projectType: p.projectType,
       countsTowardLimit: p.countsTowardLimit,
+      ...(p.minRate ? { minRate: p.minRate } : {}),
       ...(p.partialMonth ? { partialMonth: p.partialMonth } : {}),
       ...(p.roundingOverride ? { roundingOverride: p.roundingOverride } : {}),
       ...(p.costMethod === 'finalRate' ? { costMethod: 'finalRate' as const } : {}),
@@ -360,6 +366,11 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
           </Field>
           <Field label="과제번호">
             <input className={inputCls} value={p.code} onChange={(e) => set({ code: e.target.value })} />
+          </Field>
+          <Field label="최소 참여율 (공고 기준, 선택)" hint="비우면 검사 안 함 · 넣으면 더 낮은 배정을 참여율 현황에 표시">
+            <span className="flex items-center gap-1 text-sm">
+              <PercentInput ariaLabel="최소 참여율 (공고 기준)" placeholder="없음" value={p.minRate} onChange={(v) => setMinRate(v)} /> %
+            </span>
           </Field>
           <Field label="협약 기간" className="col-span-2" hint="넣으면 1월~12월 단위로 연차를 나눠요(아래에서 고칠 수 있음)">
             <span

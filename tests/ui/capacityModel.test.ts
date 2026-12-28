@@ -1,7 +1,7 @@
 /** 추가 과제 여력 화면용 순수 함수 (D44) */
 import { describe, expect, it } from 'vitest';
 import { tagText } from '../../src/ui/calculator/tags';
-import { diffText, fmtBp, newScenario, periodError, scenarioErrors, scenarioTags } from '../../src/ui/capacity/model';
+import { diffText, fmtBp, newDraft, newScenario, periodError, scenarioErrors, scenarioTags } from '../../src/ui/capacity/model';
 import { appendixData, appendixScenario } from '../engine/capacityFixture';
 
 describe('입력 점검', () => {
@@ -20,8 +20,9 @@ describe('입력 점검', () => {
 });
 
 describe('이름표 (기본값과 다른 항목만)', () => {
-  it('새 가상 과제는 새 과제와 같이 월 중 계산·반올림 이름표만', () => {
-    expect(scenarioTags(newScenario('x'), []).map(tagText)).toEqual(['월 중 계산: 일할', '반올림: 천 원 · 구간 행별']);
+  it('새 가상 과제는 새 과제와 같이 월 중 계산·반올림 이름표와 최소 참여율(설정의 기본값, 0이면 없음)', () => {
+    expect(scenarioTags(newScenario('x'), []).map(tagText)).toEqual(['월 중 계산: 일할', '반올림: 천 원 · 구간 행별', '최소 참여율: 10%']);
+    expect([newDraft('x', {}).minRate, newDraft('x', { newMinRate: 15 }).minRate, 'minRate' in newDraft('x', { newMinRate: 0 })]).toEqual([10, 15, false]);
   });
 
   it('부록 예시 설정', () => {

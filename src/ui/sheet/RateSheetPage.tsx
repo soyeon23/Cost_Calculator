@@ -10,6 +10,7 @@ import { computeAmendGain, type AmendGain } from '../../engine/amendGain';
 import { assumedScenarios, withAssumptions } from '../../engine/assumptions';
 import { unifyFund } from '../../engine/fundKind';
 import { leadIds, setLeads } from '../../engine/lead';
+import { underMinPairs } from '../../engine/minRate';
 import { mainFundSource, pairRate, pairRateAt, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { computeRateStatus, summarizeRates, type RateStatus, type RateSummary } from '../../engine/rateStatus';
 import { FUND_SOURCE_LABEL, selectableFundSources, suggestFundSource } from '../../engine/suggest';
@@ -37,7 +38,7 @@ import { CellMenu, type MenuGroup } from './CellMenu';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
 import { isLow, matches, nextSort } from './order';
 import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
-import { MIXED_FUND_TAG, OVER_TAG, screenSort, sheetOrder, YEAR_CHECK_TAG } from './screen';
+import { MIXED_FUND_TAG, OVER_TAG, screenSort, sheetOrder, underMinTag, YEAR_CHECK_TAG } from './screen';
 import { FILTER_LABEL, GAIN_NOTE, SheetCards } from './SummaryCards';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
@@ -93,6 +94,8 @@ export function RateSheetPage() {
   // 연봉 인상 시 협약변경으로 확보 가능한 참여율 (참고값, D93). 아직 협약이 없는 가정 과제는 넣지 않음
   const gains = useMemo(() => computeAmendGain(d, date), [d, date]);
   const gainBp = [...gains.values()].reduce((n, x) => n + x.bp, 0);
+  // 과제의 최소 참여율보다 낮은 배정 (D99). 아직 과제가 아닌 가정은 넣지 않음
+  const underMin = useMemo(() => underMinPairs(d, date), [d, date]);
   const month = ymOf(date);
   const scope: StatusScope = { start: month, end: month, label: month, thisMonth: true };
   const area = useRef<HTMLDivElement>(null);
@@ -365,6 +368,7 @@ export function RateSheetPage() {
               const e = employmentOf(d, p, scope);
               const over = monthRanges(overMonths(p.id));
               const low = isLow(s);
+              const under = underMin.filter((x) => x.personId === p.id);
               return (
                 <tr key={p.id} id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`} className={low ? 'bg-orange-50' : undefined}>
                   {columns.map((c, k) => (
@@ -412,6 +416,13 @@ export function RateSheetPage() {
                         s.checkYears && <HintTag text={YEAR_CHECK_TAG} hint={YEAR_CHECK_HINT} />
                       )}
                       {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text={MIXED_FUND_TAG} hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
+                      {under.length > 0 && (
+                        <HintTag
+                          tone="warning"
+                          text={underMinTag(under)}
+                          hint={`${under.map((x) => `${projectName(d.projects.find((y) => y.id === x.projectId)!)}: ${x.rate}% · 이 과제의 최소 참여율 ${x.min}% (공고 기준, 과제 정보에서 변경)`).join('\n')}\n참여율은 0%(불참) 또는 최소 참여율 이상이어야 함 · 데이터는 바꾸지 않음`}
+                        />
+                      )}
                     </span>
                   </td>
                   <td className={cx(TD, 'sticky right-0 z-[5] px-1 text-center', low ? 'bg-orange-50' : 'bg-white')}>

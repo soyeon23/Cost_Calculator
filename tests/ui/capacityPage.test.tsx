@@ -151,11 +151,11 @@ describe('추가 과제 여력 화면', () => {
   it('추가 설정 이름표: 새 가상 과제는 월 중 계산·반올림 기본값, 바꾸면 그 값', () => {
     render(<CapacityPage />);
     const tags = () => screen.getByLabelText('기본값과 다른 설정').textContent;
-    expect(tags()).toBe('월 중 계산: 일할반올림: 천 원 · 구간 행별');
+    expect(tags()).toBe('월 중 계산: 일할반올림: 천 원 · 구간 행별최소 참여율: 10%');
     type('월 중 계산 방식', 'half');
     expect(screen.getByText('고시 기준이 아닌 기관 관행 — 전문기관 지침 확인')).toBeTruthy();
     type('연구책임자', 'B');
-    expect(tags()).toBe('월 중 계산: 반월반올림: 천 원 · 구간 행별연구책임자: 가상B');
+    expect(tags()).toBe('월 중 계산: 반월반올림: 천 원 · 구간 행별연구책임자: 가상B최소 참여율: 10%');
   });
 
   it('이 결과로 과제 만들기: 미리보기(기본 0%) → 채우기 → 확인창 → 반영, 반영 뒤 검증에 참여율 초과 없음', () => {

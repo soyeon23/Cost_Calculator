@@ -155,6 +155,7 @@ export const projectSchema: z.ZodType<Project> = z.object({
   rulePresetId: id,
   projectType: z.enum(['rnd', 'voucher', 'other']),
   countsTowardLimit: z.boolean(),
+  minRate: percent.optional(),
   laborCostCapByYear: z.record(z.string().regex(/^[1-9]\d*$/, '연차 키는 1 이상의 정수여야 합니다'), won).optional(),
   laborCostAgreedByYear: z
     .record(z.string().regex(/^[1-9]\d*$/, '연차 키는 1 이상의 정수여야 합니다'), z.object({ cash: won.optional(), inKind: won.optional() }))

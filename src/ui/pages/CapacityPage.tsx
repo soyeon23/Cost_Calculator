@@ -14,7 +14,7 @@ import { navStore } from '../nav';
 import { DateTextInput, ErrorList, Field, OptionalMoneyInput, PercentInput, YmInput } from '../components/inputs';
 import { btn, cx, fmtNum, fmtWon, inputCls, newId } from '../util';
 import { NeededRaiseCard } from '../capacity/NeededRaiseCard';
-import { DECIDED_ONLY_LABEL, diffText, fmtBp, newScenario, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags, takeCapsNotice, UNDECIDED_NOTE, UNDECIDED_TAG } from '../capacity/model';
+import { DECIDED_ONLY_LABEL, diffText, fmtBp, newDraft, periodError, reasonTag, savedAtOf, scenarioErrors, scenarioTags, takeCapsNotice, UNDECIDED_NOTE, UNDECIDED_TAG } from '../capacity/model';
 
 type Patch = { [K in keyof CapacityScenario]?: CapacityScenario[K] | undefined };
 /** undefined인 항목은 지워서(선택 항목 없음 = 기본값) 저장 형식을 깔끔하게 */
@@ -40,7 +40,7 @@ const ROUNDING_CHOICES: { unit: 1 | 1000; position: RoundingPosition; label: str
 export function CapacityPage() {
   const dataset = useApp((s) => s.dataset);
   const saved = dataset.capacityScenarios ?? [];
-  const [draft, setDraft] = useState<CapacityScenario>(() => newScenario(newId('cs')));
+  const [draft, setDraft] = useState<CapacityScenario>(() => newDraft(newId('cs'), appStore.getState().settings));
   const [errors, setErrors] = useState<string[]>([]);
   const [msg, setMsg] = useState<string>();
   const set = (patch: Patch) => {
@@ -72,7 +72,7 @@ export function CapacityPage() {
   const remove = (s: CapacityScenario) => {
     if (!window.confirm(`가상 과제 '${s.name}'을(를) 삭제할까요?\n\n- 실제 과제·배정에는 영향 없음`)) return;
     appStore.getState().deleteScenario(s.id);
-    if (draft.id === s.id) setDraft(newScenario(newId('cs')));
+    if (draft.id === s.id) setDraft(newDraft(newId('cs'), appStore.getState().settings));
   };
 
   return (
@@ -81,7 +81,7 @@ export function CapacityPage() {
         <div className="rounded-xl border border-sage-200 bg-white p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">저장한 가상 과제</h2>
-            <button type="button" className={btn.link} onClick={() => open(newScenario(newId('cs')))}>
+            <button type="button" className={btn.link} onClick={() => open(newDraft(newId('cs'), appStore.getState().settings))}>
               + 새 가상 과제
             </button>
           </div>
@@ -268,7 +268,7 @@ function ScenarioForm({ draft, set, persons }: { draft: CapacityScenario; set: (
                 ))}
               </select>
             </Field>
-            <Field label="최소 참여율 (선택)" hint="여유가 이보다 적은 달은 제외">
+            <Field label="최소 참여율 (공고 기준)" hint="여유가 이보다 적은 달은 제외">
               <span className="flex items-center gap-1">
                 <PercentInput ariaLabel="최소 참여율" value={draft.minRate} onChange={(v) => set({ minRate: v })} />
                 <span className="text-[13px] text-slate-500">%</span>

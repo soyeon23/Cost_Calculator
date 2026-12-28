@@ -103,6 +103,8 @@ export interface Project {
   projectType: ProjectType;
   /** 3책5공(동시수행·책임자 과제 수) 산입 여부. false여도 참여율 합계에는 포함 */
   countsTowardLimit: boolean;
+  /** 최소 참여율(%, 사업 공고 기준). 한 사람의 참여율은 0%(불참) 또는 이 값 이상. 없으면 검사 안 함 (D99) */
+  minRate?: number;
   /** 협약 인건비의 기존 합계(원, v7 이전의 연차별 한도). 키 = 연차. 재원별 값을 모두 넣으면 비교하지 않음 (D46) */
   laborCostCapByYear?: Record<number, number>;
   /** 연차별 협약 인건비(원), 재원별로 둘 다 선택. 키 = 연차(ProjectPeriod.year). 같은 재원의 계상액과 비교 (v8, D46) */
@@ -336,7 +338,8 @@ export interface CapacityScenario {
   capsRemoved?: true;
   /** 과제를 만들 때 쓸 끝자리 조정 인원 (D97). '' = 조정 안 함, 없으면 배정 금액이 가장 큰 사람 */
   tailPersons?: { cash?: string; inKind?: string };
-  /** 최소 참여율(%): 여유가 이보다 적은 달은 그 사람 제외 */
+  /** 이 과제의 최소 참여율(%, 사업 공고 기준). 배정은 0% 또는 이 값 이상, 과제를 만들면 과제의 minRate가 됨. 없으면 검사 안 함 (D99).
+   *  '월별 금액·필요 인상률'에서는 여유가 이보다 적은 달에 그 사람을 뺌 */
   minRate?: number;
   /** 목표 인건비(원) */
   targetCash?: number;

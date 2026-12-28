@@ -69,8 +69,8 @@ function addTail(plan: ReviewPlan, c: Change): ReviewPlan {
   };
 }
 
-/** 원인별 부족 금액을 남은 부족에 맞춰 줄임: 인력 부족 → 1인 상한 → 남겨둘 참여율 순. 합 = amount 유지 */
-function cutShort(short: { amount: number; reserve: number; cap: number; people: number }, amount: number) {
+/** 원인별 부족 금액을 남은 부족에 맞춰 줄임: 인력 부족 → 최소 참여율 → 1인 상한 → 남겨둘 참여율 순. 합 = amount 유지 */
+function cutShort(short: NonNullable<ReviewTargetResult['short']>, amount: number) {
   let cut = short.amount - amount;
   const take = (v: number) => {
     const n = Math.min(v, cut);
@@ -78,6 +78,7 @@ function cutShort(short: { amount: number; reserve: number; cap: number; people:
     return v - n;
   };
   const people = take(short.people);
+  const min = take(short.min ?? 0);
   const cap = take(short.cap);
-  return { amount, people, cap, reserve: take(short.reserve) };
+  return { amount, people, ...(min > 0 ? { min } : {}), cap, reserve: take(short.reserve) };
 }

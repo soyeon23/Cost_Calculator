@@ -137,7 +137,7 @@ describe('검토 결과', () => {
     expect(text('review-verdict')).toBe('부족: 참여연구원 3명');
     fireEvent.click(screen.getByLabelText('총 필요 참여율'));
     type('총 필요 참여율(%)', '400');
-    expect(text('review-verdict')).toBe('부족: 참여율 39% (약 0.4명분)');
+    expect(text('review-verdict')).toBe('부족: 참여율 40% (약 0.4명분)'); // 투입 가능 1%인 가상A는 최소 참여율 10%에 못 미쳐 뺌 (D99)
     expect(screen.queryByTestId('review-proposal')).toBeNull();
   });
 
@@ -429,7 +429,7 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     expect(options.find((o) => o.value === 'H')!.textContent).toContain('책임 3/3 · 참여 3/5 · 투입 가능 70% — 책임 과제 4개가 됨');
     expect(options.filter((o) => !o.disabled).map((o) => o.value)).toEqual(['', 'E', 'C', 'B']);
     type('연구책임자 선택', 'C');
-    expect(text('review-proposal')).toBe('배정 제안 가상C(연구책임자 30%), 가상E(참여연구원 0%)'); // 최소 참여율을 비웠으므로
+    expect(text('review-proposal')).toBe('배정 제안 가상C(연구책임자 30%), 가상E(참여연구원 10%)'); // 'n% 이상'을 비우면 과제의 최소 참여율 (D99)
     type('연구책임자 참여율', '40');
     expect(text('review-proposal')).toContain('가상C(연구책임자 40%)');
     // 나중에 조건이 안 맞으면 다른 사람으로 바꾸지 않고 이유
@@ -577,6 +577,13 @@ describe('이 구성으로 과제 만들기', () => {
     click('이 구성으로 과제 만들기');
     const dlg = within(screen.getByRole('dialog', { name: '과제 만들기' }));
     fireEvent.click(dlg.getByLabelText('가상E 배정'));
+    const rate = dlg.getByLabelText('가상E 참여율') as HTMLInputElement;
+    expect(rate.value).toBe('10'); // 과제의 최소 참여율 (D99)
+    fireEvent.change(rate, { target: { value: '9.99' } });
+    expect(dlg.getByRole('alert').textContent).toContain('가상E: 이 과제의 최소 참여율 10% (공고 기준, ① 과제 정보에서 변경)보다 작음 · 넣지 않으려면 0%');
+    fireEvent.change(rate, { target: { value: '0' } });
+    expect(dlg.getByRole('alert').textContent).not.toContain('가상E');
+    fireEvent.change(rate, { target: { value: '' } });
     expect(dlg.getByRole('alert').textContent).toMatch(/과제명을 입력하세요.*가상E: 참여율을 입력하세요/);
     expect((dlg.getByRole('button', { name: '과제 만들기' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(dlg.getByRole('button', { name: '취소' }));

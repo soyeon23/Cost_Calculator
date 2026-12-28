@@ -13,6 +13,11 @@ import { fmtNum, fmtPct } from '../util';
 /** 새 검토안의 1인 상한(배정 후 총 참여율, %). 관리 기준이며 규정 수치가 아님 (D81, D84에서 90 → 100). 저장한 검토안은 저장된 값 그대로 */
 export const DEFAULT_PERSON_CAP = 100;
 
+/** 새 검토안의 최소 참여율 기본값(%). 설정에서 바꿈. 실제 값은 공고마다 달라 검토안에서 정함 (D99) */
+export const DEFAULT_NEW_MIN_RATE = 10;
+/** 설정의 기본값으로 만든 새 검토안 */
+export const newDraft = (id: string, settings: { newMinRate?: number }) => newScenario(id, settings.newMinRate);
+
 export const CAPS_REMOVED_NOTICE = '이전 버전의 사람별 상한 값은 지원하지 않아 지웠습니다';
 /** 검토안을 열 때: 지워진 사람별 상한이 있던 검토안이면 표시를 떼고 안내 (한 번만, D84) */
 export function takeCapsNotice(s: CapacityScenario): { scenario: CapacityScenario; notice?: string } {
@@ -22,7 +27,7 @@ export function takeCapsNotice(s: CapacityScenario): { scenario: CapacityScenari
 }
 
 /** 새 가상 과제 (빈 입력). 월 중 계산·반올림은 비워 두면 새 과제 기본값(일할, 천 원 · 구간 행별). 배정 방식은 목표 맞추기 (D81) */
-export function newScenario(id: string): CapacityScenario {
+export function newScenario(id: string, minRate: number = DEFAULT_NEW_MIN_RATE): CapacityScenario {
   return {
     id,
     name: '',
@@ -32,6 +37,7 @@ export function newScenario(id: string): CapacityScenario {
     rulePresetId: 'default',
     plan: { method: 'target' },
     margin: { personCap: DEFAULT_PERSON_CAP, limitLast: true },
+    ...(minRate > 0 ? { minRate } : {}),
     savedAt: '',
   };
 }

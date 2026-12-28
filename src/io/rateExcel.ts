@@ -7,13 +7,14 @@ import type { CapacityScenario, Dataset } from '../domain/types';
 import { monthRange, ymOf } from '../domain/yearMonth';
 import { computeAmendGain } from '../engine/amendGain';
 import { assumedScenarios, withAssumptions } from '../engine/assumptions';
+import { underMinPairs } from '../engine/minRate';
 import { pairRate } from '../engine/pairRate';
 import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { reviewWithTail } from '../engine/reviewTail';
 import { fmtBp } from '../ui/capacity/model';
-import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
+import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, MIN_RATE_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { employmentOf } from '../ui/cards/employment';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, visibleColumns, type OptionalColumn, type RateColumn, type SheetCol } from '../ui/sheet/model';
@@ -75,6 +76,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   const external = all || [...status.values()].some((s) => s.externalBp > 0);
   const checked = getReport(d);
   const issues = checked.ok ? checked.report.issues : [];
+  const under = underMinPairs(real, o.date);
   const month = ymOf(o.date);
   // 연봉·금액을 뺀 파일에서 줄 순서로 연봉이나 금액을 짐작하지 못하게 기본 순서로
   const secret = (o.sort?.key === 'annual' && !salary) || (o.sort?.key === 'amount' && !amount);
@@ -121,7 +123,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
       ...(tail.includes(GAIN_LABEL) ? [gain ? pct(gain.bp) : null] : []),
       ...(amount ? [absent ? null : (s.amount ?? '연봉 미입력')] : []),
       limitText(s),
-      stateTags(p.id, employmentOf(real, p, { start: month, end: month }), s, issues).join(' · '),
+      stateTags(p.id, employmentOf(real, p, { start: month, end: month }), s, issues, under).join(' · '),
       noteOf(s, byYear),
     ]);
   }
@@ -188,6 +190,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     [`${REVIEW_SHEET} · ${s.name}`],
     ['사업기간', `${s.start}~${s.end}`],
     ['3책5공', s.countsTowardLimit ? '산입' : '미산입'],
+    [MIN_RATE_LABEL, s.minRate ? `${s.minRate}%` : '입력 안 함 · 검사하지 않음'],
     ['필요 인력', staffingText(s.staffing)],
     ['대상 인원', chosen],
     [ANNOUNCE_LABEL, s.announceDate ?? `입력 안 함 · 오늘 ${today} 기준`],

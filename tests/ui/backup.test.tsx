@@ -205,7 +205,7 @@ describe('설정: 근거 조항 (C14)', () => {
 
   it('카드 순서, 규정 참고값은 접힘, 전체 삭제는 맨 아래 빨간 테두리 (D83)', () => {
     render(<SettingsPage />);
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['회사 정보', '화면 표시', '데이터', '규정 참고값 (읽기 전용)', '모든 데이터 삭제']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['회사 정보', '화면 표시', '기본값', '데이터', '규정 참고값 (읽기 전용)', '모든 데이터 삭제']);
     expect(screen.getByTestId('basis-notes').closest('details')!.open).toBe(false);
     expect(screen.getByRole('region', { name: '모든 데이터 삭제' }).className).toContain('border-red');
   });

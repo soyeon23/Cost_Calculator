@@ -16,7 +16,7 @@
  * 금액(D86) = 사람 × 연차마다 반올림(프리셋, 기본 천 원 미만 버림)한 값의 합. 구간이 기간 전체여도 연차마다 나눠 버린다(segAmount).
  */
 import type { ReviewStaffing, RoundingRule } from '../domain/types';
-import { applyRounding, maxRawFor, rateToBp } from './cost';
+import { applyRounding, maxRawFor } from './cost';
 import type { FundKind } from './fundKind';
 
 export interface PlanSeg {
@@ -60,6 +60,8 @@ export interface PlanOptions {
   method: 'min' | 'target' | 'max';
   order: 'room' | 'salary' | 'even';
   staffing?: ReviewStaffing;
+  /** 참여연구원의 최소 참여율(과제의 최소와 필요 인력 'n% 이상' 중 큰 값). 자동 배정은 0% 또는 이 값 이상 (D99) */
+  minBp: number;
   /** 고른 책임자와 시작 참여율. 정할 수 없으면 없음 */
   lead?: { id: string; bp: number };
   raiseLead: boolean;
@@ -127,7 +129,7 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   // 1. 필요 인력: 직접 넣은 사람을 먼저 세고, 모자란 만큼 채움
   const short = { member: 0, rateBp: 0 };
   let required = 0;
-  let minBp = 0;
+  const { minBp } = o;
   /** 직접 넣은 사람 중 필요 인원으로 센 수 */
   let met = 0;
   if (o.start) {
@@ -137,14 +139,20 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
     let left = Math.round(o.staffing.rate * 100) - fixed.reduce((n, p) => n + p.fixedBp!, 0); // 총 필요 참여율은 100%를 넘을 수 있어 rateToBp를 쓰지 않음
     for (const p of pool) {
       if (left <= 0) break;
-      const bp = Math.min(left, p.assignBp);
+      const bp = Math.min(Math.max(left, minBp), p.assignBp);
       fillAll(p, bp);
       left -= bp;
       required++;
     }
+    // 마지막 사람을 최소 참여율까지 올려 넘친 만큼, 앞 사람을 최소 참여율까지만 낮춰 합을 맞춤 (D99)
+    for (const p of pool.slice(0, Math.max(0, required - 1)).reverse()) {
+      if (left >= 0) break;
+      const cut = Math.min(-left, Math.max(0, p.assignBp - minBp));
+      fillAll(p, p.assignBp - cut);
+      left += cut;
+    }
     short.rateBp = Math.max(0, left);
   } else if (o.staffing?.member) {
-    minBp = rateToBp(o.staffing.member.minRate);
     met = Math.min(o.staffing.member.count, fixed.filter((p) => p.fixedBp! >= minBp).length);
     required = Math.min(o.staffing.member.count - met, pool.length);
     pool.slice(0, required).forEach((p) => fillAll(p, minBp));

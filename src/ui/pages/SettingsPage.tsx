@@ -4,6 +4,8 @@ import { appStore, hasUserData, useApp, useSettlement } from '../../store';
 import { downloadBackup } from '../fileActions';
 import { ExcelImport } from './ExcelImport';
 import { createSampleDataset } from '../../sample/sampleData';
+import { DEFAULT_NEW_MIN_RATE } from '../capacity/model';
+import { PercentInput } from '../components/inputs';
 import { More } from '../components/More';
 import { SaveStatus } from '../components/SaveStatus';
 import { HIDE_NOTE, RevealAllButton, useAmountsHidden } from '../components/Secret';
@@ -56,6 +58,8 @@ export function SettingsPage() {
   const setAutoSave = useApp((s) => s.setAutoSave);
   const hideAmounts = useAmountsHidden();
   const setHideAmounts = useApp((s) => s.setHideAmounts);
+  const newMinRate = useApp((s) => s.settings.newMinRate);
+  const setNewMinRate = useApp((s) => s.setNewMinRate);
   const settlement = useSettlement();
   const setSettlement = useApp((s) => s.setSettlement);
   const clearAllData = useApp((s) => s.clearAllData);
@@ -143,6 +147,15 @@ export function SettingsPage() {
           </More>
         </Part>
   );
+  const minRatePart = (
+        <Part title="신규 과제 검토">
+          <label className="flex flex-wrap items-center gap-2">
+            새 검토안의 최소 참여율 기본값
+            <PercentInput ariaLabel="새 검토안의 최소 참여율 기본값" placeholder={String(DEFAULT_NEW_MIN_RATE)} value={newMinRate} onChange={(v) => void setNewMinRate(v)} />%
+          </label>
+          <p className="text-slate-600">비우면 {DEFAULT_NEW_MIN_RATE}% · 과제별 값은 공고에 맞춰 검토안의 '① 과제 정보'에서 정함 · 저장한 검토안과 기존 과제는 바뀌지 않음</p>
+        </Part>
+  );
   const hidePart = (
         <Part title="연봉 가리기">
           <label className="flex items-center gap-2">
@@ -219,6 +232,9 @@ export function SettingsPage() {
       <Card title="화면 표시" desc="무엇을 보이고 가릴지 정합니다 · 데이터는 바뀌지 않음">
         {hidePart}
         {settlementPart}
+      </Card>
+      <Card title="기본값" desc="새로 만들 때 처음 채워지는 값입니다">
+        {minRatePart}
       </Card>
       <Card title="데이터" desc="모든 데이터는 이 브라우저 안에만 있습니다 · 중요한 데이터는 파일로 백업하세요">
         {backupPart}

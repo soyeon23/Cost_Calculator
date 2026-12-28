@@ -25,6 +25,7 @@ import { resolvePreset } from '../rules';
 import { excludedLeave, limitReached, scenarioProject, type LimitReached } from './capacity';
 import { annualTotal, FINE_SCALE, leaveAt, rateToBp, salaryForMonth } from './cost';
 import { reviewFundSource, suggestFundKind, type FundKind } from './fundKind';
+import { directMinRate, scenarioMinRate } from './minRate';
 import { setPairRate } from './pairRate';
 import { asStart } from './periods';
 import { CHECK_YEARS_BP } from './rateStatus';
@@ -49,12 +50,14 @@ export interface MaxWhy {
   span?: { from: YearMonth; to: YearMonth; more?: true };
 }
 
-/** 직접 넣은 배정 참여율을 쓸 수 없는 이유. over = 이번 배정 최대를 넘음 */
+/** 직접 넣은 배정 참여율을 쓸 수 없는 이유. over = 이번 배정 최대를 넘음, under = 최소 참여율보다 작음 (D99) */
 export interface FixedError {
   personId: string;
   rateBp: number;
   maxBp: number;
-  kind: 'over' | 'limit' | 'absent';
+  /** under일 때만: 지켜야 하는 최소 참여율 */
+  minBp?: number;
+  kind: 'over' | 'under' | 'limit' | 'absent';
 }
 
 /** 여유가 늘어난 이유인 기존 과제(외부 과제 포함). reduced = 끝난 것이 아니라 참여율이 줄어듦(연차별로 다른 배정) */
@@ -147,8 +150,8 @@ export interface ReviewTargetResult {
   got: number;
   /** got에 들어 있는 끝자리 조정 금액 (engine/reviewTail.ts, D98) */
   tail?: number;
-  /** 목표를 못 채움. 원인별 금액의 합 = amount (reserve 회사 예비 여유 · cap 1인 상한 · people 인력 부족) */
-  short?: { amount: number; reserve: number; cap: number; people: number };
+  /** 목표를 못 채움. 원인별 금액의 합 = amount (reserve 회사 예비 여유 · cap 1인 상한 · min 과제의 최소 참여율(있을 때만, D99) · people 인력 부족) */
+  short?: { amount: number; reserve: number; cap: number; min?: number; people: number };
   /** 필요 인력과 직접 배정만으로 목표를 넘음 */
   over?: true;
 }
@@ -212,7 +215,7 @@ export interface ReviewPlan {
 }
 
 /** 연구책임자는 한 명 (이전에 저장한 검토안의 2명 이상도 한 명으로 봄, D81) */
-const minOf = (x: { minRate: number } | undefined) => (x ? Math.max(1, rateToBp(x.minRate)) : undefined);
+const minOf = (s: CapacityScenario, role: 'PI' | 'member') => Math.max(1, rateToBp(scenarioMinRate(s, role)));
 
 /** 신청 기준일 (D92): 공고일, 비어 있으면 오늘. 사업기간이 끝난 뒤의 날짜는 기준이 될 수 없어 쓰지 않음 */
 export interface ReviewBase {
@@ -378,15 +381,17 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   }
 
   const roles = s.staffing?.kind === 'roles' ? s.staffing : undefined;
-  const needPI = roles && minOf(roles.pi);
-  const needMember = roles && minOf(roles.member);
+  // 그 역할의 필요 인력이 없어도 과제의 최소 참여율은 지킴 (D99)
+  const [minPI, minMember] = [minOf(s, 'PI'), minOf(s, 'member')];
+  const needPI = roles?.pi && minPI;
+  const needMember = roles?.member && minMember;
   const open = limit.concurrent === undefined;
-  const canPI = open && limit.pi === undefined && assignBp >= (needPI ?? 1);
+  const canPI = open && limit.pi === undefined && assignBp >= minPI;
   // '최소로 배정'에서 연구책임자만 필요하면 참여연구원 자리가 없음. 목표 맞추기(인원 추가 허용)·최대로 배정은 필요 인원보다 더 넣을 수 있음
   const onlyLead = !!roles?.pi && !roles.member;
   const more = s.plan?.method === 'max' || (s.plan?.method === 'target' && !s.plan.noExtra);
-  const canMember = open && (more || !onlyLead) && assignBp >= (needMember ?? 1);
-  const lowest = Math.min(...[needPI, needMember].filter((x) => x !== undefined), (needPI === undefined && needMember === undefined) || (onlyLead && more) ? 1 : Infinity);
+  const canMember = open && (more || !onlyLead) && assignBp >= minMember;
+  const lowest = Math.min(...[needPI, needMember].filter((x) => x !== undefined), (needPI === undefined && needMember === undefined) || (onlyLead && more) ? minMember : Infinity);
   const reason: ReviewReason | undefined = !mine
     ? p.resignDate && p.resignDate < startDateOf(whole.start)
       ? 'afterResign'
@@ -499,14 +504,15 @@ export function leadProblem(p: ReviewPerson | undefined, minBp: number, rateBp =
   return rateBp < minBp ? 'rateLow' : rateBp > p.assignBp ? 'rateHigh' : undefined;
 }
 
-/** 직접 넣은 배정 참여율 중 쓸 수 없는 것 (D84). 0%는 '넣지 않음'이라 늘 쓸 수 있음 */
-function fixedErrorsOf(persons: readonly ReviewPerson[], fixed: ReadonlyMap<string, number>): FixedError[] {
+/** 직접 넣은 배정 참여율 중 쓸 수 없는 것 (D84). 0%는 '넣지 않음'이라 늘 쓸 수 있음. minOfPerson = 그 사람이 지켜야 하는 최소 참여율(bp, D99) */
+function fixedErrorsOf(persons: readonly ReviewPerson[], fixed: ReadonlyMap<string, number>, minOfPerson: (id: string) => number): FixedError[] {
   return persons.flatMap((p): FixedError[] => {
     const rateBp = fixed.get(p.personId);
     if (!rateBp) return [];
     const absent = p.reason === 'beforeHire' || p.reason === 'afterResign' || p.reason === 'leave';
-    const kind = absent ? 'absent' : p.limit?.concurrent !== undefined ? 'limit' : rateBp > p.assignBp ? 'over' : undefined;
-    return kind ? [{ personId: p.personId, rateBp, maxBp: p.assignBp, kind }] : [];
+    const minBp = minOfPerson(p.personId);
+    const kind = absent ? 'absent' : p.limit?.concurrent !== undefined ? 'limit' : rateBp > p.assignBp ? 'over' : rateBp < minBp ? 'under' : undefined;
+    return kind ? [{ personId: p.personId, rateBp, maxBp: p.assignBp, ...(kind === 'under' ? { minBp } : {}), kind }] : [];
   });
 }
 
@@ -521,14 +527,15 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
   const listed = new Set(persons.map((p) => p.personId));
   /** 직접 넣은 배정 참여율. 대상 인원에서 뺀 사람의 값은 쓰지 않음 */
   const fixed = new Map(Object.entries(s.fixedRates ?? {}).flatMap(([id, rate]) => (listed.has(id) ? [[id, Math.round(rate * 100)] as const] : [])));
-  const errors = fixedErrorsOf(persons, fixed);
+  const errors = fixedErrorsOf(persons, fixed, (id) => rateToBp(directMinRate(s, roles?.pi && id === s.piPersonId ? 'PI' : 'member')));
   const wrong = errors.length > 0 ? { fixedErrors: errors } : {};
   const direct = [...fixed.values()].some((bp) => bp > 0);
   if (!staffed && !direct && (method === 'min' || (method === 'target' && targets.length === 0))) return {};
 
   // 책임자: 고른 사람만
-  const minBp = roles?.pi ? rateToBp(roles.pi.minRate) : 0;
-  const leadBp = roles?.pi ? Math.round(leadRate(s, roles.pi.minRate) * 100) : 0;
+  const leadMin = roles?.pi ? scenarioMinRate(s, 'PI') : 0;
+  const minBp = rateToBp(leadMin);
+  const leadBp = roles?.pi ? Math.round(leadRate(s, leadMin) * 100) : 0;
   const problem = !roles?.pi ? undefined : s.piPersonId === undefined ? 'unset' : leadProblem(persons.find((p) => p.personId === s.piPersonId), minBp, leadBp);
 
   const toPlan = (list: readonly Look[], cash: ReadonlySet<string> = new Set()): PlanPerson[] =>
@@ -545,6 +552,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
     method,
     order: s.plan?.order ?? 'room',
     ...(s.staffing ? { staffing: s.staffing } : {}),
+    minBp: rateToBp(scenarioMinRate(s, 'member')),
     ...(roles?.pi && !problem ? { lead: { id: s.piPersonId!, bp: leadBp } } : {}),
     raiseLead: s.plan?.raisePI === true,
     noExtra: s.plan?.noExtra === true,
@@ -590,6 +598,9 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
     const free = gaps && options.reserveBp > 0 ? runPlan(people, { ...options, reserveBp: 0 }) : run;
     const limited = gaps && (s.margin?.personCap ?? 100) < 100;
     const loose = limited ? runPlan(toPlan(uncapped()), { ...options, reserveBp: 0 }) : free;
+    // 남은 금액이 최소 참여율만큼도 안 돼 사람을 더 넣지 못한 몫: 필요 인력의 'n% 이상'만 남기고 과제의 최소를 풀어 봄 (D99)
+    const floored = gaps && !!s.minRate;
+    const open = floored ? runPlan(toPlan(limited ? uncapped() : looks), { ...options, reserveBp: 0, minBp: rateToBp(scenarioMinRate({ ...s, minRate: undefined }, 'member')) }) : loose;
     const list = run.targets.map((t, i): ReviewTargetResult => {
       const base = { ...(byYear ? { year: project.periods[t.seg]!.year } : {}), kind: t.kind, target: t.amount, got: t.got };
       if (t.over) return { ...base, over: true };
@@ -598,7 +609,8 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
       const upTo = (r: PlanRun) => (r.targets[i]!.done ? t.amount : Math.max(t.got, r.targets[i]!.got));
       const a = free === run ? t.got : upTo(free);
       const b = loose === free ? a : Math.max(a, upTo(loose));
-      return { ...base, short: { amount: t.amount - t.got, reserve: a - t.got, cap: b - a, people: t.amount - b } };
+      const c = open === loose ? b : Math.max(b, upTo(open));
+      return { ...base, short: { amount: t.amount - t.got, reserve: a - t.got, cap: b - a, ...(c > b ? { min: c - b } : {}), people: t.amount - c } };
     });
     return { targets: list, ...toCash(list) };
   }

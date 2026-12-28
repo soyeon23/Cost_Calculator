@@ -1,6 +1,7 @@
 /** '신규 과제 검토' 화면용 순수 함수 (개편 4차 G3, D68). 계산은 engine/projectReview.ts가 하고, 여기서는 입력 읽기와 문구만. 엑셀 시트도 같은 문구를 쓴다 */
-import type { CapacityScenario, CompanySettings, ReviewPick, ReviewStaffing } from '../../domain/types';
+import type { CapacityScenario, CompanySettings, ReviewPick, ReviewStaffing, Role } from '../../domain/types';
 import type { AssumptionProblem } from '../../engine/assumptions';
+import { scenarioMinRate } from '../../engine/minRate';
 import { leadProblem, type FixedError, type LaterProject, type LeadProblem, type MaxWhy, type ReviewPerson, type ReviewPlan, type ReviewResult, type ReviewTargetResult } from '../../engine/projectReview';
 import { ROLE_LABEL } from '../sheet/model';
 import { fmtNum } from '../util';
@@ -72,6 +73,18 @@ export function staffingText(s: ReviewStaffing | undefined): string {
   return [...one('연구책임자', s.pi && { ...s.pi, count: 1 }), ...one('참여연구원', s.member)].join(' + ') || '입력 안 함';
 }
 
+// ───────── 과제의 최소 참여율 (D99) ─────────
+type MinRates = Pick<CapacityScenario, 'staffing' | 'minRate'>;
+export const MIN_RATE_LABEL = '최소 참여율 (공고 기준)';
+export const MIN_RATE_HINT = '공고에서 정한 과제별 최소 참여율';
+export const MIN_RATE_RULE = '한 사람의 참여율은 0%(불참) 또는 최소 참여율 이상 · 비우면 검사 안 함';
+/** 툴팁·안내에 쓰는 한 줄. 필요 인력의 'n% 이상'이 더 크면 그 값과 이유. 최소를 정하지 않았으면 빈 글자 */
+export function minRateText(s: MinRates, role: Role = 'member'): string {
+  if (!s.minRate) return '';
+  const min = scenarioMinRate(s, role);
+  return min > s.minRate ? `최소 참여율 ${min}% (② 필요 인력 기준, 이 과제의 최소 ${s.minRate}%보다 커서 우선)` : `이 과제의 최소 참여율 ${s.minRate}% (공고 기준, ① 과제 정보에서 변경)`;
+}
+
 /** 인원 환산: 36000bp → '약 3.6명분' (소수 첫째 자리 반올림). 반올림하면 0이 되는 값은 '0.1명분 미만' */
 export const headcount = (bp: number) => {
   const tenths = Math.round(bp / 1000);
@@ -94,13 +107,13 @@ export const canCashText = (p: Pick<ReviewPerson, 'canCash' | 'specialist'>) => 
 const piOver = (p: ReviewPerson) => `책임 과제 ${p.limit!.pi! + 1}개가 됨`;
 
 /** 이름 아래 판정 칩 (D95): '가능'이면 없음. 제외 = 빨강, 조건부·직접 배정 = 주황 */
-export function judgeChip(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>, direct = false): { text: string; tone: 'red' | 'orange' } | undefined {
+export function judgeChip(p: ReviewPerson, s: MinRates, direct = false): { text: string; tone: 'red' | 'orange' } | undefined {
   const text = judgeText(p, s, direct);
   return text === '가능' ? undefined : { text, tone: p.reason && !direct ? 'red' : 'orange' };
 }
 
 /** 판정 글자(엑셀은 열, 화면은 칩): '가능' / '참여연구원만 가능 (…)' / '제외: …'. direct = 최소 참여율에 못 미쳐도 직접 넣어 배정한 사람 (D84) */
-export function judgeText(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>, direct = false): string {
+export function judgeText(p: ReviewPerson, s: MinRates, direct = false): string {
   const need = s.staffing?.kind === 'roles' ? s.staffing : undefined;
   if (direct && p.reason) return '직접 배정 (최소 참여율에 못 미침)';
   switch (p.reason) {
@@ -113,15 +126,15 @@ export function judgeText(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>
     case 'limit':
       return `제외: 3책5공 (${p.limit?.concurrent !== undefined ? `동시수행 ${p.limit.concurrent + 1}개가 됨` : piOver(p)})`;
     case 'low': {
-      const mins = [need?.pi?.minRate, need?.member?.minRate].filter((x) => x !== undefined);
-      const min = mins.length > 0 ? Math.min(...mins) : 0;
+      const roles = (['PI', 'member'] as const).filter((x) => (x === 'PI' ? need?.pi : need?.member));
+      const min = Math.min(...(roles.length > 0 ? roles : (['member'] as const)).map((x) => scenarioMinRate(s, x)));
       return min > 0 ? `제외: 여유 부족 (${min}% 미만)` : '제외: 여유 없음';
     }
     case 'cap':
       return `제외: 1인 상한 (이번 배정 최대 ${fmtBp(p.assignBp)})`;
   }
-  if (!p.canPI && (!need || need.pi)) return `참여연구원만 가능 (연구책임자: ${p.limit?.pi !== undefined ? piOver(p) : `${need!.pi!.minRate}% 미만`})`;
-  if (!p.canMember && need?.member) return `연구책임자만 가능 (참여연구원: ${need.member.minRate}% 미만)`;
+  if (!p.canPI && (!need || need.pi)) return `참여연구원만 가능 (연구책임자: ${p.limit?.pi !== undefined ? piOver(p) : `${scenarioMinRate(s, 'PI')}% 미만`})`;
+  if (!p.canMember && need?.member) return `연구책임자만 가능 (참여연구원: ${scenarioMinRate(s, 'member')}% 미만)`;
   return '가능';
 }
 
@@ -198,7 +211,7 @@ export function amendParts(plan: ReviewPlan | undefined, personId: string): stri
 }
 
 /** 직접 넣은 배정 참여율의 오류: 칸 아래 문구 */
-export const fixedErrorText = (e: FixedError) => (e.kind === 'over' ? `최대 ${fmtBp(e.maxBp)}` : e.kind === 'limit' ? '3책5공 상한이라 배정할 수 없음' : '사업기간에 재직하지 않거나 휴직');
+export const fixedErrorText = (e: FixedError) => (e.kind === 'over' ? `최대 ${fmtBp(e.maxBp)}` : e.kind === 'under' ? `최소 ${fmtBp(e.minBp!)}` : e.kind === 'limit' ? '3책5공 상한이라 배정할 수 없음' : '사업기간에 재직하지 않거나 휴직');
 
 /** 배정 요약 한 줄 (현금·현물 각각, D84). target·left가 없으면 목표를 넣지 않은 것 */
 export interface FundLine {
@@ -248,11 +261,11 @@ export function targetTexts(t: ReviewTargetResult): { text: string; why?: string
   const got = `목표 ${fmtNum(t.target)}원 · 배정 ${fmtNum(t.got)}원${t.tail ? ` · 끝자리 조정 ${fmtNum(t.tail)}원 포함` : ''}`;
   if (t.over) return { state: 'over', text: `${targetName(t)}보다 ${fmtNum(t.got - t.target)}원 많음 (${got})`, why: '필요 인력(최소 참여율)과 직접 배정만으로 목표를 넘음' };
   if (!t.short) return { state: 'ok', text: `${targetName(t)} 채움 · ${t.got === t.target ? '잔액 없음' : `잔액 ${fmtNum(t.target - t.got)}원`} (${got})` };
-  const { reserve, cap, people } = t.short;
+  const { reserve, cap, min = 0, people } = t.short;
   return {
     state: 'short',
     text: `${targetName(t)} 대비 ${fmtNum(t.short.amount)}원 부족 (${got})`,
-    why: [reserve > 0 ? `남겨둘 참여율 때문에 ${fmtNum(reserve)}원 덜 채움` : '', cap > 0 ? `1인 상한 때문에 ${fmtNum(cap)}원 덜 채움` : '', people > 0 ? `인력 부족 ${fmtNum(people)}원` : ''].filter(Boolean).join(' · '),
+    why: [reserve > 0 ? `남겨둘 참여율 때문에 ${fmtNum(reserve)}원 덜 채움` : '', cap > 0 ? `1인 상한 때문에 ${fmtNum(cap)}원 덜 채움` : '', min > 0 ? `최소 참여율 때문에 ${fmtNum(min)}원 덜 채움` : '', people > 0 ? `인력 부족 ${fmtNum(people)}원` : ''].filter(Boolean).join(' · '),
   };
 }
 
@@ -293,7 +306,7 @@ export const FIXED_ERROR_TEXT = '배정 참여율 확인 필요';
 export const assumeBlock = (r: Pick<ReviewResult, 'verdict' | 'proposal' | 'fixedErrors'>): string | undefined =>
   r.proposal && r.proposal.length > 0 ? undefined : r.fixedErrors ? FIXED_ERROR_TEXT : r.verdict && !r.verdict.ok ? verdictText(r.verdict) : '배정 제안 없음 · 필요 인력을 넣고 저장하세요';
 
-const PROBLEM: Record<AssumptionProblem['kind'], string> = { missing: '지운 사람', absent: '기간에 재직하지 않거나 휴직', limit: '3책5공 상한', over: '투입 가능 참여율을 넘음', fund: '현금 근거 없음' };
+const PROBLEM: Record<AssumptionProblem['kind'], string> = { missing: '지운 사람', absent: '기간에 재직하지 않거나 휴직', limit: '3책5공 상한', over: '투입 가능 참여율을 넘음', under: '이 과제의 최소 참여율보다 작음', fund: '현금 근거 없음' };
 export const problemText = (list: readonly AssumptionProblem[], nameOf: (id: string) => string | undefined) =>
   list.map((x) => (x.kind === 'missing' ? PROBLEM.missing : `${nameOf(x.personId) ?? ''} ${PROBLEM[x.kind]}`)).join(', ');
 

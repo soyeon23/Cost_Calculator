@@ -186,6 +186,7 @@ export function scenarioProject(s: CapacityScenario): Project {
     rulePresetId: s.rulePresetId,
     projectType: 'rnd',
     countsTowardLimit: s.countsTowardLimit,
+    ...(s.minRate ? { minRate: s.minRate } : {}),
     ...(s.announceDate ? { announceDate: s.announceDate } : {}),
     partialMonth: s.partialMonth ?? CAPACITY_DEFAULTS.partialMonth,
     roundingOverride: s.roundingOverride ?? { ...CAPACITY_DEFAULTS.roundingOverride },

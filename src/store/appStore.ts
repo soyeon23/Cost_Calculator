@@ -58,6 +58,8 @@ export interface AppState {
   setAutoSave(on: boolean): Promise<void>;
   /** 화면에서 인건비 금액도 가리기 (D60). 표시 설정만, 데이터는 그대로 */
   setHideAmounts(on: boolean): Promise<void>;
+  /** 새 검토안의 최소 참여율 기본값. undefined = 앱 기본값(10%)으로 (D99) */
+  setNewMinRate(rate: number | undefined): Promise<void>;
   /** 급여 정산 기능 사용 (D70). 표시 설정만, 데이터는 그대로 */
   setSettlement(on: boolean): Promise<void>;
   /** 메모리·IndexedDB의 모든 데이터 삭제, 설정 초기화 */
@@ -207,6 +209,13 @@ export function createAppStore(storage: AppStorage): StoreApi<AppState> {
       async setSettlement(on) {
         const { settlement: _old, ...rest } = get().settings;
         const settings: Settings = on ? { ...rest, settlement: true } : rest;
+        set({ settings });
+        await storage.saveSettings(settings);
+      },
+
+      async setNewMinRate(rate) {
+        const { newMinRate: _old, ...rest } = get().settings;
+        const settings: Settings = rate === undefined ? rest : { ...rest, newMinRate: rate };
         set({ settings });
         await storage.saveSettings(settings);
       },

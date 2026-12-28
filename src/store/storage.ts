@@ -20,6 +20,8 @@ export interface Settings {
   hideAmounts?: true;
   /** 급여 정산 기능 사용 (개편 4차 G4, D70). 기본 꺼짐, 켰을 때만 있음. 꺼도 데이터는 지우지 않음 */
   settlement?: true;
+  /** 새 검토안의 최소 참여율 기본값(%, 0~100). 없으면 10, 0 = 비워 둠 (D99) */
+  newMinRate?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = { autoSave: true };
@@ -72,7 +74,13 @@ export function createIdbStorage(dbName: string = DB_NAME): AppStorage {
 export function parseSettings(value: unknown): Settings {
   if (typeof value === 'object' && value !== null && typeof (value as Settings).autoSave === 'boolean') {
     const v = value as Settings;
-    return { autoSave: v.autoSave, ...(v.hideAmounts === true ? { hideAmounts: true } : {}), ...(v.settlement === true ? { settlement: true } : {}) };
+    const min = v.newMinRate;
+    return {
+      autoSave: v.autoSave,
+      ...(v.hideAmounts === true ? { hideAmounts: true } : {}),
+      ...(v.settlement === true ? { settlement: true } : {}),
+      ...(typeof min === 'number' && min >= 0 && min <= 100 ? { newMinRate: min } : {}),
+    };
   }
   return { ...DEFAULT_SETTINGS };
 }
