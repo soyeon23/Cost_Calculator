@@ -503,6 +503,9 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
       )}
       {r.plan && <FundSummary plan={r.plan} />}
       {r.plan && <YearCostTable result={r} />}
+      <p className="flex flex-wrap items-center gap-2 text-[13px] text-slate-500">
+        <RevealAllButton /> {PERSON_AMOUNT_NOTE}
+      </p>
       <div className="rounded-xl border border-sage-200 bg-white p-3">
         {r.verdict && !r.fixedErrors && (
           <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
@@ -677,9 +680,6 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
           </tbody>
         </table>
       </div>
-      <p className="flex flex-wrap items-center gap-2 text-[13px] text-slate-500">
-        <RevealAllButton /> {PERSON_AMOUNT_NOTE}
-      </p>
     </>
   );
 }
