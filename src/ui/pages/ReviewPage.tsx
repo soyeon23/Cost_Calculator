@@ -2,7 +2,7 @@
  * 신규 과제 검토 (개편 4차 G3, D68): 왼쪽 입력, 오른쪽 결과. 입력을 바꾸면 바로 다시 계산하고 실제 과제·배정은 바꾸지 않는다.
  * 저장은 가상 과제(capacityScenarios)를 그대로 쓴다. 급여 정산 기능을 켜면 월별 금액·필요 인상률을 보는 '월별 상세'로 바꿔 볼 수 있다.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
 import { monthRange, ymOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
@@ -13,7 +13,7 @@ import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
 import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
-import { AfterCell, FundSummary, LeadPicker, MarginFields, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
+import { AfterCell, FundSummary, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult, YearCostTable } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
 import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
 import { HintText, InfoTip } from '../components/HintTag';
@@ -466,6 +466,10 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
   const maxCost = maxCostHint(monthRange(ymOf(scenario.start), ymOf(scenario.end)).length);
   const errorOf = (id: string) => r.fixedErrors?.find((x) => x.personId === id);
   const byYear = scenario.plan?.method === 'target' && scenario.targetByYear !== undefined;
+  /** 연차별 참여율·금액을 펼친 사람 (D86) */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const flip = (id: string) => setOpened((now) => new Set(now.has(id) ? [...now].filter((x) => x !== id) : [...now, id]));
+  const direct = r.persons.some((p) => (scenario.fixedRates?.[p.personId] ?? 0) > 0);
   const th = 'px-2 py-1.5 font-medium whitespace-nowrap';
   const td = 'px-2 py-1.5 align-top';
   return (
@@ -476,6 +480,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
         </p>
       )}
       {r.plan && <FundSummary plan={r.plan} />}
+      {r.plan && <YearCostTable result={r} />}
       <div className="rounded-xl border border-sage-200 bg-white p-3">
         {r.verdict && !r.fixedErrors && (
           <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
@@ -521,7 +526,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
 
       {r.plan && <PlanResult scenario={scenario} plan={r.plan} nameOf={nameOf} />}
 
-      {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && (
+      {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && (
         <p data-testid="review-no-target" className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
           목표 금액을 넣으면 사람별 배정이 채워집니다
         </p>
@@ -555,9 +560,16 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               const fixed = scenario.fixedRates?.[p.personId];
               const error = errorOf(p.personId);
               const amount = r.plan?.people[p.personId]?.amount;
+              const open = pick !== undefined && opened.has(p.personId);
               return (
-              <tr key={p.personId} data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
+              <Fragment key={p.personId}>
+              <tr data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
                 <td className={cx(td, 'whitespace-nowrap')}>
+                  {pick && (
+                    <button type="button" aria-expanded={open} aria-label={`${p.name} 연차별 배정 ${open ? '접기' : '펼치기'}`} title="연차별 참여율과 금액" className="mr-1 text-slate-500 hover:text-slate-800" onClick={() => flip(p.personId)}>
+                      {open ? '▾' : '▸'}
+                    </button>
+                  )}
                   <span className="font-medium">{p.name}</span> {p.position && <span className="text-[13px] text-slate-500">{p.position}</span>}
                   {p.span && (
                     <span className="block text-[13px] text-slate-500">
@@ -619,6 +631,14 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                   <AfterCell plan={r.plan} person={p} limitBp={limitBp} />
                 </td>
               </tr>
+              {open && r.plan && (
+                <tr className="bg-sage-50/60">
+                  <td colSpan={10} className="px-6 pb-2">
+                    <PersonYears plan={r.plan} person={p} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
               );
             })}
             {r.persons.length === 0 && (

@@ -92,6 +92,41 @@ describe('배정 참여율', () => {
   });
 });
 
+describe('연차별 배정 금액 (D86)', () => {
+  const five = (over: Partial<CapacityScenario> = {}) => {
+    const s: CapacityScenario = { ...saved(), start: '2027-04-01', end: '2031-12-31', funds: { A: 'inKind' }, fixedRates: { A: 30 }, ...over };
+    delete s.targetCash;
+    const d = data(s);
+    return { ...d, persons: d.persons.map((p) => (p.id === 'A' ? { ...p, salaryHistory: pay(70_000_000) } : p)) };
+  };
+  it('연차별 합계 표는 늘 보이고, 펼친 사람의 연차별 금액은 가림. 직접 배정이 있으면 목표 안내 없음', () => {
+    open(five());
+    expect(text('year-cost-1')).toBe('1차2027-04~2027-12 (9개월)0원15,750,000원15,750,000원');
+    expect(text('year-cost-5')).toBe('5차2031-01~2031-12 (12개월)0원21,000,000원21,000,000원');
+    expect(text('year-cost-total')).toBe('총합57개월0원99,750,000원99,750,000원');
+    expect(text('year-cost-note')).toBe('연봉은 연차마다 같다고 보고 계산');
+    expect(screen.queryByTestId('review-no-target')).toBeNull();
+    expect(screen.queryByRole('button', { name: '가상B 연차별 배정 펼치기' })).toBeNull();
+    click('가상A 연차별 배정 펼치기');
+    expect(text('person-year-A-1')).toBe('1차2027-04~2027-129개월30%금액 가림●●●●●●');
+    click('가상A 연차별 금액 보기');
+    expect([text('person-year-A-1'), text('person-year-A-2'), text('person-year-A-total')]).toEqual(['1차2027-04~2027-129개월30%15,750,000원', '2차2028-01~2028-1212개월30%21,000,000원', '합계99,750,000원']);
+    click('연봉 모두 가리기');
+    expect(text('person-year-A-total')).toBe('합계금액 가림●●●●●●');
+    click('가상A 연차별 배정 접기');
+    expect(screen.queryByTestId('person-year-A-1')).toBeNull();
+    type('가상A 배정 참여율', '');
+    expect(screen.getByTestId('review-no-target')).toBeTruthy();
+  });
+  it("'연차별' 목표: 펼치면 연차마다 다른 참여율", () => {
+    open(five({ fixedRates: {}, end: '2028-12-31', personIds: ['A'], targetInKind: 29_750_000, targetByYear: { 1: { inKind: 15_750_000 }, 2: { inKind: 14_000_000 } } }));
+    click('가상A 연차별 배정 펼치기');
+    click('연봉 모두 보기');
+    expect([text('person-year-A-1'), text('person-year-A-2'), text('person-year-A-total')]).toEqual(['1차2027-04~2027-129개월30%15,750,000원', '2차2028-01~2028-1212개월20%14,000,000원', '합계29,750,000원']);
+    expect(text('year-cost-total')).toContain('29,750,000원');
+  });
+});
+
 describe('이전 검토안', () => {
   const v8 = () => {
     const { ...old } = data({ ...saved({ margin: { personCap: 90 } }), maxRates: { A: 30 } } as CapacityScenario);

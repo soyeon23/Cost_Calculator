@@ -13,6 +13,7 @@
  * - 회사 예비 여유 = 배정 후 '쓸 수 있는 잔여'(동시수행 상한에 닿는 사람의 잔여는 뺌)가 이 값 아래로 내려가지 않게.
  *   목표를 채울 때만 멈추고, 필요 인력만으로 넘으면 알리기만 함
  * 구간(seg) = 기간 전체 하나, 연차별 목표면 연차마다 하나.
+ * 금액(D86) = 사람 × 연차마다 반올림(프리셋, 기본 천 원 미만 버림)한 값의 합. 구간이 기간 전체여도 연차마다 나눠 버린다(segAmount).
  */
 import type { ReviewStaffing, RoundingRule } from '../domain/types';
 import { applyRounding, maxRawFor, rateToBp } from './cost';
@@ -29,6 +30,8 @@ export interface PlanSeg {
   usedBp: number;
   /** 참여율 1bp의 금액(정확값). 없으면 연봉 미입력 */
   perBp?: bigint;
+  /** perBp를 연차마다 나눈 값. 합 = perBp. 금액은 이 칸마다 반올림 (D86) */
+  parts: readonly bigint[];
   /** 이미 동시수행 상한 / 이번 과제를 더하면 상한에 닿음 */
   limited: boolean;
   wouldLimit: boolean;
@@ -80,6 +83,9 @@ export interface PlanRun {
 }
 
 const TUNE_BP = 100;
+
+/** 참여율 bp의 금액: 연차마다 반올림한 값의 합 (D86) */
+export const segAmount = (x: Pick<PlanSeg, 'parts'>, bp: number, rounding: RoundingRule): number => x.parts.reduce((n, raw) => n + applyRounding(raw * BigInt(bp), rounding), 0);
 
 const seg = (p: PlanPerson, i: number) => p.segs[i]!;
 const rateOf = (rates: ReadonlyMap<string, number[]>, p: PlanPerson, i: number) => rates.get(p.id)?.[i] ?? 0;
@@ -154,7 +160,7 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   };
 
   function reach({ seg: i, kind, amount: goal }: PlanTarget): { got: number; done: boolean; over: boolean } {
-    const won = (p: PlanPerson, bp: number) => applyRounding((seg(p, i).perBp ?? 0n) * BigInt(bp), o.rounding);
+    const won = (p: PlanPerson, bp: number) => segAmount(seg(p, i), bp, o.rounding);
     const own = all.filter((p) => p.fund === kind);
     const sum = () => own.reduce((n, p) => n + won(p, rateOf(rates, p, i)), 0);
     /** 더 올릴 수 있는 폭: 이번 배정 최대와 회사 예비 여유 */
@@ -166,8 +172,18 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
       return Math.min(cap, slack + Math.max(0, freeAfter(all, rates) - o.reserveBp));
     };
     const ok = (p: PlanPerson) => p.fund === kind && seg(p, i).active && (seg(p, i).perBp ?? 0n) > 0n;
-    /** 금액이 limit 이하인 가장 큰 참여율 */
-    const maxBp = (p: PlanPerson, limit: number) => Number(maxRawFor(limit, o.rounding) / seg(p, i).perBp!);
+    /** 금액이 limit 이하인 가장 큰 참여율. 연차가 여럿이면 연차마다 버린 합이라 식으로 구할 수 없어 이분 탐색(이번 배정 최대까지) */
+    const maxBp = (p: PlanPerson, limit: number) => {
+      const x = seg(p, i);
+      if (x.parts.length === 1) return Number(maxRawFor(limit, o.rounding) / x.perBp!);
+      let [low, high] = [0, x.assignBp];
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (won(p, mid) <= limit) low = mid;
+        else high = mid - 1;
+      }
+      return low;
+    };
     const greedy = (people: readonly PlanPerson[]) => {
       for (const p of people) {
         const now = rateOf(rates, p, i);
@@ -275,7 +291,8 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
 
     /** 잔액 줄이기: 다 올리지 못한 사람과 다른 한 사람이 조금 주고받음 */
     function tune() {
-      let rest = goal - sum();
+      const total = sum();
+      let rest = goal - total;
       const partial = people.filter((p) => rateOf(rates, p, i) < seg(p, i).assignBp);
       let best: { a: PlanPerson; b: PlanPerson; x: number; y: number } | undefined;
       const start = freeAfter(all, rates);
@@ -284,7 +301,7 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
         for (const [a, b] of pairs) {
           const [ra, rb] = [rateOf(rates, a, i), rateOf(rates, b, i)];
           if (ra - x < floors.get(a.id)!) continue;
-          const others = sum() - won(a, ra) - won(b, rb);
+          const others = total - won(a, ra) - won(b, rb);
           const y = Math.min(seg(b, i).assignBp, maxBp(b, goal - others - won(a, ra - x))) - rb;
           if (y <= 0) continue;
           const left = goal - others - won(a, ra - x) - won(b, rb + y);

@@ -5,7 +5,7 @@
  * - 가린 값은 화면 요소(글자·설명·입력값)에도 넣지 않는다.
  * - 참여율 현황은 칸별 눈 버튼 없이 연봉·사람별 금액 열을 통째로 숨긴다 (D82).
  */
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useApp } from '../../store';
 import { navStore, useNav } from '../nav';
 import { btn, cx, inputCls } from '../util';
@@ -94,6 +94,21 @@ export function Secret(props: { text: string; label: string; kind?: SecretKind; 
       <EyeButton shown={shown} label={props.label} onClick={toggle} />
     </span>
   );
+}
+
+/** 한 사람의 금액 여러 개를 눈 버튼 하나로 함께 보고 가림 (연차별 금액, D86) */
+export function SecretGroup({ label, children }: { label: string; children: (money: (text: string) => ReactNode, eye: ReactNode) => ReactNode }) {
+  const { shown, toggle } = useReveal('personAmount');
+  const money = (text: string) =>
+    shown ? (
+      text
+    ) : (
+      <>
+        <span className="sr-only">금액 가림</span>
+        <span aria-hidden>{MASK}</span>
+      </>
+    );
+  return <>{children(money, <EyeButton shown={shown} label={label} onClick={toggle} />)}</>;
 }
 
 /**

@@ -182,6 +182,14 @@ export function fundLines(plan: ReviewPlan): FundLine[] {
 export const fundLineText = (x: FundLine) =>
   [`목표 ${x.target === undefined ? '없음' : `${fmtNum(x.target)}원`}`, `직접 배정 ${fmtNum(x.direct)}원`, `자동 배정 ${fmtNum(x.auto)}원`, ...(x.left === undefined ? [] : [`남은 금액 ${fmtNum(x.left)}원`])].join(' · ');
 
+// ───────── 연차별 배정 금액 (D86) ─────────
+export const YEAR_COST_TITLE = '연차별 배정 금액';
+/** 표 아래 한 줄. 급여 이력에 기간 중 연봉 변경이 있는 배정 인원은 예외라 이름을 적음 */
+export function yearCostNote(r: Pick<ReviewResult, 'persons' | 'proposal'>): string {
+  const changed = r.persons.filter((p) => p.salaryChanges && r.proposal?.some((x) => x.personId === p.personId)).map((p) => p.name);
+  return `연봉은 연차마다 같다고 보고 계산${changed.length > 0 ? ` · 급여 이력에 연봉 변경이 있는 ${changed.join(', ')}은(는) 그 달부터 바뀐 연봉으로 계산` : ''}`;
+}
+
 /** 한 사람의 이번 참여율: '30%' · 연차마다 다르면 '1차 20% · 2차 30%' */
 export const pickRate = (x: Pick<ReviewPick, 'rate' | 'years'>) => (x.years ? Object.entries(x.years).map(([y, r]) => `${y}차 ${r}%`).join(' · ') : `${x.rate}%`);
 /** 배정 제안 한 줄 */

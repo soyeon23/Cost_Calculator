@@ -199,7 +199,12 @@ try {
       await shot('fixed-30-even', true);
       await click('연봉 모두 보기');
       await shot('fixed-30-even-shown', true);
+      // 첫 사람의 연차별 참여율·금액을 펼침 (D86)
+      await click('▸');
+      await shot('years-shown', true);
       await click('연봉 모두 가리기');
+      await shot('years-hidden', true);
+      await click('▾');
       const hover = (type) => ev(`[...document.querySelectorAll('[data-testid^="max-"]')][2]?.dispatchEvent(new MouseEvent('${type}', { bubbles: true }))`);
       await hover('mouseover');
       await sleep(200);

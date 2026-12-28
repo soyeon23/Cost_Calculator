@@ -7,7 +7,7 @@
  * - 투입 가능 참여율 = 상한 − (그 기간에 겹치는 기존 과제 참여율 합이 가장 높은 날의 값). 외부 과제 포함, 미정은 0%
  * - 늘어나는 시점 = 그날부터 끝까지는 더 많이 넣을 수 있는 날
  * - 3책5공 = 달마다 센 과제 수의 최댓값. 검증(CONCURRENT_OVER·PI_OVER)·기존 여력과 같은 함수로 세고 판정
- * - 최대 인건비 =달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할), 사람마다 프리셋 반올림 1회
+ * - 최대 인건비 =달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할). 사람 × 연차마다 프리셋 반올림 1회 후 더함(D86, 이번 배정 금액도 같음)
  * - 재원: 회사가 전문연구사업자로 신고했으면 과제 기간에 재직하는 전원 현금 가능(제65조④제2호, 입사일·공고일이 없어도, D76).
  *   아니면 공고일 기준 신규채용 요건에 맞는 사람만 현금 가능 (engine/suggest.ts). 현금 가능이 아니면 현물 고정
  * - 지급구분 = 검토안에서 고른 값, 없으면 제안값(engine/fundKind.ts, D77). 요약의 현물·현금 합계는 이 값으로 나누고, 과제를 만들 때 배정의 재원이 된다
@@ -22,12 +22,12 @@ import type { Assignment, CapacityScenario, Dataset, Person, Project, ReviewPick
 import { daysInMonth, endDateOf, isYmOrDate, monthRange, startDateOf, ymOf } from '../domain/yearMonth';
 import { resolvePreset } from '../rules';
 import { excludedLeave, limitReached, scenarioProject, type LimitReached } from './capacity';
-import { annualTotal, applyRounding, FINE_SCALE, leaveAt, rateToBp, salaryForMonth } from './cost';
+import { annualTotal, FINE_SCALE, leaveAt, rateToBp, salaryForMonth } from './cost';
 import { reviewFundSource, suggestFundKind, type FundKind } from './fundKind';
 import { setPairRate } from './pairRate';
 import { asStart } from './periods';
 import { CHECK_YEARS_BP } from './rateStatus';
-import { blockedAfter, leftAfter, present, runPlan, type PlanOptions, type PlanPerson, type PlanRun, type PlanSeg } from './reviewPlan';
+import { blockedAfter, leftAfter, present, runPlan, segAmount, type PlanOptions, type PlanPerson, type PlanRun, type PlanSeg } from './reviewPlan';
 import { dayAfter } from './split';
 import { FUND_SOURCE_BASIS, suggestFundSource } from './suggest';
 import { computePersonMonthRates, countLimitedProjects, strictestLimits } from './validate';
@@ -96,6 +96,8 @@ export interface ReviewPerson {
   suggested?: { kind: FundKind; why: string };
   /** 최대 인건비(원): 투입 가능 참여율을 모두 넣었을 때. 없으면 연봉 미입력 */
   amount?: number;
+  /** 과제 기간 중에 급여 이력의 연봉이 바뀜 (그 달부터 바뀐 연봉으로 계산) */
+  salaryChanges?: true;
   /** 제외 사유 */
   reason?: ReviewReason;
   canPI: boolean;
@@ -141,6 +143,18 @@ export interface ReviewTargetResult {
   over?: true;
 }
 
+export interface ReviewPlanYear {
+  year: number;
+  start: string;
+  end: string;
+  /** 연차의 개월 수 (월 중 시작·종료도 한 달로 셈, 표시용) */
+  months: number;
+  cash: number;
+  inKind: number;
+  /** 배정한 사람마다: 참여율, 참여하는 달 수, 금액(연봉 미입력이면 없음). 참여하지 않는 연차는 0%·0원 */
+  people: Record<string, { rateBp: number; months: number; amount?: number }>;
+}
+
 export interface ReviewPlan {
   method: PlanOptions['method'];
   targets: ReviewTargetResult[];
@@ -156,6 +170,8 @@ export interface ReviewPlan {
   noSalary: number;
   /** 사람별 배정 후 총 참여율(기간 중 최고)과 잔여, 이번 금액 */
   people: Record<string, { totalBp: number; leftBp: number; amount?: number }>;
+  /** 연차별 배정 금액 (D86). 세로 합 = cash·inKind, 사람마다 연차 금액의 합 = people의 amount */
+  years: ReviewPlanYear[];
   after: {
     /** 과제 기간에 재직하는 전원의 배정 후 잔여 합 */
     leftBp: number;
@@ -212,9 +228,11 @@ type Items = ReturnType<typeof computePersonMonthRates>[number]['items'];
 interface Look {
   review: ReviewPerson;
   whole: PlanSeg;
-  years: PlanSeg[];
+  years: YearSeg[];
   annual: number;
 }
+/** months = 그 연차에 참여할 수 있는 달 수 (재직 중이고 휴직이 아닌 달) */
+type YearSeg = PlanSeg & { months: number };
 
 function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: Span, months: YearMonth[], items: ReadonlyMap<string, Items>, p: Person): Look {
   const mine = autoSpan(project, p); // 재직 기간과 겹치지 않으면 null
@@ -319,11 +337,14 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const canCash = specialist || fund.source === 'cashNewHire';
   const suggested = suggestFundKind(d, p);
   const partial = mine && (startDateOf(mine.start) !== startDateOf(whole.start) || endDateOf(mine.end) !== endDateOf(whole.end));
-  const segment = (a: string, b: string): PlanSeg => {
+  const segment = (a: string, b: string): YearSeg => {
     const inside = steps.filter((x) => x.from >= a && x.from <= b);
     const load = loads.filter((x) => x.month >= ymOf(a) && x.month <= ymOf(b));
-    const perBp = unitRaw(p, active.filter((m) => m >= ymOf(a) && m <= ymOf(b)), a > from ? a : from, b < to ? b : to);
+    const own = active.filter((m) => m >= ymOf(a) && m <= ymOf(b));
+    const perBp = unitRaw(p, own, a > from ? a : from, b < to ? b : to);
     return {
+      months: own.length,
+      parts: perBp === undefined ? [] : [perBp],
       active: inside.length > 0,
       usableBp: inside.length === 0 ? 0 : Math.min(...inside.map((x) => x.bp)),
       assignBp: assignOf(inside),
@@ -333,10 +354,12 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
       wouldLimit: load.some((x) => x.concurrent + (s.countsTowardLimit ? 1 : 0) >= x.max),
     };
   };
-  const all = segment(startDateOf(whole.start), endDateOf(whole.end));
   const years = project.periods.map((x) => segment(startDateOf(x.start), endDateOf(x.end)));
-  const amount = all.perBp === undefined ? undefined : applyRounding(all.perBp * BigInt(usableBp), resolvePreset(d.presets, undefined).rounding);
-  const salary = active.map((m) => salaryForMonth(p, m)).find((x) => x !== undefined);
+  // 기간 전체의 금액도 연차마다 버린 값의 합 (D86)
+  const all: PlanSeg = { ...segment(startDateOf(whole.start), endDateOf(whole.end)), parts: years.flatMap((x) => x.parts) };
+  const amount = all.perBp === undefined ? undefined : segAmount(all, usableBp, resolvePreset(d.presets, undefined).rounding);
+  const salaries = active.map((m) => salaryForMonth(p, m)).filter((x) => x !== undefined);
+  const salary = salaries[0];
   const review: ReviewPerson = {
     personId: p.id,
     name: p.name,
@@ -360,6 +383,7 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     ...(specialist ? { specialist } : {}),
     ...(reasons.length > 0 ? { fundReason: reasons.join('\n') } : {}),
     ...(amount !== undefined ? { amount } : {}),
+    ...(new Set(salaries.map((x) => annualTotal(x.components))).size > 1 ? { salaryChanges: true } : {}),
     ...(reason ? { reason } : {}),
     canPI: !reason && canPI,
     canMember: !reason && canMember,
@@ -463,7 +487,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
     if (!byYear || rates.every((bp, i) => !segs[i]!.active || bp / 100 === rate)) return { personId, role, rate };
     return { personId, role, rate, years: Object.fromEntries(rates.flatMap((bp, i) => (bp > 0 ? [[project.periods[i]!.year, bp / 100]] : []))) };
   });
-  return { ...verdict, ...(picks.length > 0 ? { proposal: picks } : {}), plan: { ...describe(people, run, options), ...explain() } };
+  return { ...verdict, ...(picks.length > 0 ? { proposal: picks } : {}), plan: { ...describe(people, run, options, project, new Map(looks.map((x) => [x.review.personId, x.years]))), ...explain() } };
 
   /** 목표마다 채운 금액·부족 원인, 현물 → 현금 참고 */
   function explain(): Pick<ReviewPlan, 'targets' | 'toCash'> {
@@ -506,8 +530,9 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
 }
 
 /** 제안대로 배정했을 때의 금액과 배정 후 상태 */
-function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions): Omit<ReviewPlan, 'targets' | 'toCash'> {
+function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions, project: Project, yearsOf: ReadonlyMap<string, YearSeg[]>): Omit<ReviewPlan, 'targets' | 'toCash'> {
   const out: ReviewPlan['people'] = {};
+  const years = project.periods.map((x): ReviewPlanYear => ({ year: x.year, start: x.start, end: x.end, months: monthRange(ymOf(x.start), ymOf(x.end)).length, cash: 0, inKind: 0, people: {} }));
   const sums = { cash: 0, inKind: 0 };
   const direct = { cash: 0, inKind: 0 };
   const none = new Map<string, number[]>();
@@ -532,14 +557,22 @@ function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions): 
     let amount: number | undefined;
     if (rates) {
       const known = p.segs.some((x) => x.active && x.perBp !== undefined);
-      if (known) amount = p.segs.reduce((n, x, i) => n + applyRounding((x.perBp ?? 0n) * BigInt(rates[i]!), o.rounding), 0);
+      if (known) amount = 0;
       else noSalary++;
+      yearsOf.get(p.id)!.forEach((x, i) => {
+        // 구간이 하나면 기간 전체에 같은 참여율, 아니면 연차마다 (rates[i])
+        const rateBp = x.active ? (rates.length === 1 ? rates[0]! : rates[i]!) : 0;
+        const won = x.perBp === undefined ? undefined : segAmount(x, rateBp, o.rounding);
+        years[i]!.people[p.id] = { rateBp, months: x.months, ...(won !== undefined ? { amount: won } : {}) };
+        years[i]![p.fund] += won ?? 0;
+        if (amount !== undefined) amount += won ?? 0;
+      });
       sums[p.fund] += amount ?? 0;
       if (p.fixedBp !== undefined) direct[p.fund] += amount ?? 0;
     }
     out[p.id] = { totalBp, leftBp: left, ...(amount !== undefined ? { amount } : {}) };
   }
-  return { method: o.method, ...sums, direct, extra: o.staffing ? run.extra : 0, noSalary, people: out, after: { leftBp, blockedBp, reserveBp: o.reserveBp, reserveShortBp: Math.max(0, o.reserveBp - (leftBp - blockedBp)), ...tally } };
+  return { method: o.method, ...sums, direct, extra: o.staffing ? run.extra : 0, noSalary, people: out, years, after: { leftBp, blockedBp, reserveBp: o.reserveBp, reserveShortBp: Math.max(0, o.reserveBp - (leftBp - blockedBp)), ...tally } };
 }
 
 /** [이 구성으로 과제 만들기]: 과제 1개 + 사람마다 총 사업기간 참여율 배정 한 줄(과제 기간 ∩ 재직 기간), 연차마다 다르면 연차별 배정. 재원은 고른 지급구분에 맞는 값 (D77) */

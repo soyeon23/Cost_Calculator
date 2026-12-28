@@ -5,11 +5,11 @@ import { scenarioProject } from '../../engine/capacity';
 import { leadProblem, leadRate, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
 import { FundChip, FundWords } from '../components/Fund';
 import { Field, OptionalMoneyInput, PercentInput } from '../components/inputs';
-import { Secret } from '../components/Secret';
+import { Secret, SecretGroup } from '../components/Secret';
 import { InfoTip } from '../components/HintTag';
 import { cx, fmtNum, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
 import { fmtBp, withYearTargets } from './model';
-import { afterLeftText, fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts } from './review';
+import { afterLeftText, fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts, YEAR_COST_TITLE, yearCostNote } from './review';
 
 type Edit = (fn: (s: CapacityScenario) => CapacityScenario) => void;
 /** 값이 undefined인 항목은 뺌 */
@@ -201,6 +201,97 @@ export function FundSummary({ plan }: { plan: NonNullable<ReviewResult['plan']> 
         </li>
       ))}
     </ul>
+  );
+}
+
+const cellTh = 'px-2 py-1 font-medium whitespace-nowrap';
+const cellTd = 'px-2 py-1 whitespace-nowrap';
+
+/** 연차별 배정 금액 (D86): 연차마다 현금 / 현물 / 합계. 합계라 연봉을 가려도 보임 */
+export function YearCostTable({ result }: { result: ReviewResult }) {
+  const plan = result.plan!;
+  const row = (cash: number, inKind: number) => [cash, inKind, cash + inKind].map((v, i) => <td key={i} className={cx(cellTd, 'text-right')}>{fmtWon(v)}</td>);
+  return (
+    <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white p-3 text-sm">
+      <h3 className="mb-1 font-semibold">{YEAR_COST_TITLE}</h3>
+      <table className="w-full tabular-nums" aria-label={YEAR_COST_TITLE}>
+        <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
+          <tr>
+            <th className={cellTh}>연차</th>
+            <th className={cellTh}>기간</th>
+            {(['cash', 'inKind'] as const).map((k) => (
+              <th key={k} className={cx(cellTh, 'text-right')}>
+                <FundChip kind={k} />
+              </th>
+            ))}
+            <th className={cx(cellTh, 'text-right')}>합계</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.years.map((y) => (
+            <tr key={y.year} data-testid={`year-cost-${y.year}`} className="border-t border-sage-100">
+              <td className={cellTd}>{y.year}차</td>
+              <td className={cellTd}>
+                {y.start}~{y.end} <span className="text-[13px] text-slate-500">({y.months}개월)</span>
+              </td>
+              {row(y.cash, y.inKind)}
+            </tr>
+          ))}
+          <tr data-testid="year-cost-total" className="border-t border-sage-300 font-semibold">
+            <td className={cellTd}>총합</td>
+            <td className={cellTd}>{result.months}개월</td>
+            {row(plan.cash, plan.inKind)}
+          </tr>
+        </tbody>
+      </table>
+      <p className="mt-1 text-[13px] text-slate-500" data-testid="year-cost-note">
+        {yearCostNote(result)}
+      </p>
+    </div>
+  );
+}
+
+/** 사람별 표에서 펼친 줄: 그 사람의 연차별 참여율과 금액 (D86) */
+export function PersonYears({ plan, person }: { plan: NonNullable<ReviewResult['plan']>; person: ReviewPerson }) {
+  const total = plan.people[person.personId]?.amount;
+  return (
+    <SecretGroup label={`${person.name} 연차별 금액`}>
+      {(money, eye) => (
+        <table className="text-[13px] tabular-nums" aria-label={`${person.name} 연차별 배정`}>
+          <thead className="text-left text-slate-600">
+            <tr>
+              <th className={cellTh}>연차</th>
+              <th className={cellTh}>기간</th>
+              <th className={cx(cellTh, 'text-right')}>참여 개월</th>
+              <th className={cx(cellTh, 'text-right')}>참여율</th>
+              <th className={cx(cellTh, 'text-right')}>금액 {eye}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.years.map((y) => {
+              const x = y.people[person.personId]!;
+              return (
+                <tr key={y.year} className="border-t border-sage-100" data-testid={`person-year-${person.personId}-${y.year}`}>
+                  <td className={cellTd}>{y.year}차</td>
+                  <td className={cellTd}>
+                    {y.start}~{y.end}
+                  </td>
+                  <td className={cx(cellTd, 'text-right')}>{x.rateBp > 0 ? `${x.months}개월` : '-'}</td>
+                  <td className={cx(cellTd, 'text-right')}>{x.rateBp > 0 ? fmtBp(x.rateBp) : '-'}</td>
+                  <td className={cx(cellTd, 'text-right')}>{x.rateBp === 0 ? '-' : x.amount === undefined ? '연봉 미입력' : money(fmtWon(x.amount))}</td>
+                </tr>
+              );
+            })}
+            <tr className="border-t border-sage-300 font-semibold" data-testid={`person-year-${person.personId}-total`}>
+              <td className={cellTd} colSpan={4}>
+                합계
+              </td>
+              <td className={cx(cellTd, 'text-right')}>{total === undefined ? '연봉 미입력' : money(fmtWon(total))}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </SecretGroup>
   );
 }
 

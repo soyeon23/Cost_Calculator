@@ -11,7 +11,7 @@ import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/p
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText } from '../ui/capacity/review';
+import { afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { assumedColumns, fundKindText, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { fmtWon } from '../ui/util';
@@ -180,12 +180,27 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   }
   rows.push(['연봉 미입력 인원', r.summary.noSalary]);
   if (r.summary.undecided > 0) rows.push(['참여율 미정 인원', r.summary.undecided, '미정은 0%로 보고 계산']);
+  const years = r.plan?.years ?? [];
+  if (r.plan) {
+    // 연차마다 참여율이 다르면 연차 합계 여러 개로 사람별 연봉을 풀 수 있어, 사람별 금액을 뺄 때는 이 표도 뺌
+    if (!amount) rows.push([], [YEAR_COST_TITLE, '사람별 금액을 짐작할 수 있어 제외']);
+    else {
+      rows.push([], [YEAR_COST_TITLE, '기간', '개월 수', '현금', '현물', '합계']);
+      const money = (label: string, span: string, months: number, x: { cash: number; inKind: number }) => {
+        formats.push(...[3, 4, 5].map((c) => ({ r: rows.length, c, z: WON })));
+        rows.push([label, span, months, x.cash, x.inKind, x.cash + x.inKind]);
+      };
+      for (const y of years) money(`${y.year}차`, `${y.start}~${y.end}`, y.months, y);
+      money('총합', `${s.start}~${s.end}`, r.months, r.plan);
+      rows.push([yearCostNote(r)]);
+    }
+  }
   rows.push([]);
   const headerRow = rows.length;
   const position = r.persons.some((p) => p.position.trim() !== '');
-  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액'] : [])]);
+  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액', ...years.map((y) => `${y.year}차 금액`)] : [])]);
   for (const p of sortReview(r.persons)) {
-    if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON }, { r: rows.length, c: position ? 15 : 14, z: WON });
+    if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON }, ...[0, ...years.map((_, i) => i + 1)].map((i) => ({ r: rows.length, c: (position ? 15 : 14) + i, z: WON })));
     const pick = r.proposal?.find((x) => x.personId === p.personId);
     const after = r.plan?.people[p.personId];
     rows.push([
@@ -204,12 +219,12 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
       pick ? (pick.years ? pickRate(pick) : pick.rate) : null,
       after ? pct(after.totalBp) : null,
       after ? pct(after.leftBp) : null,
-      ...(amount ? [after?.amount ?? (pick ? '연봉 미입력' : null)] : []),
+      ...(amount ? [after?.amount ?? (pick ? '연봉 미입력' : null), ...years.map((y) => (pick ? (y.people[p.personId]?.amount ?? '연봉 미입력') : null))] : []),
     ]);
   }
   const specialist = r.persons.some((p) => p.specialist);
   rows.push([], [PLAN_NOTICE], [REVIEW_NOTICE], [fundNote(d.company)], ...(specialist ? [[SPECIALIST_CAUTION]] : []));
-  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 10, 26, 44, 52, 15, 18, 22, 16, 16, ...(amount ? [18] : [])] };
+  return { name, headerRow, rows, amountCols: [], formats, colWidths: [28, ...(position ? [16] : []), 16, 42, 26, ...(amount ? [18] : []), 10, 26, 44, 52, 15, 18, 22, 16, 16, ...(amount ? [18, ...years.map(() => 16)] : [])] };
 }
 
 /** 배정 방식·목표 결과·배정 후 상태 (D81). 사람별 금액을 뺄 때는 한 사람의 금액이 드러나는 줄도 뺌 */
