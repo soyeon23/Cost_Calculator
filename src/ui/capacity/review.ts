@@ -80,8 +80,9 @@ export const headcount = (bp: number) => {
 
 /** 기존 과제 종료 시점 (D88·D92): 시점마다 한 줄 '2027-09~ 협약변경 시 최대 89% (A과제·B과제)' */
 export const LATER_TITLE = '기존 과제 종료 시점';
-export const LATER_HINT = '수행 중인 과제가 끝나면 협약변경으로 이 과제 참여율을 늘릴 수 있는 시점과 최대치';
 export const LATER_MAX = '협약변경 시 최대';
+/** '투입 가능' 열 머리의 설명: 큰 숫자와 그 아래 종료 시점 줄 (D95) */
+export const USABLE_HINT = `큰 숫자 = 신청할 때 넣을 수 있는 참여율\n아래 줄 = ${LATER_TITLE}과 ${LATER_MAX}(1인 상한까지)\n수행 중인 과제가 끝나면 협약변경으로 이 과제 참여율을 늘릴 수 있음`;
 export const laterName = (x: LaterProject) => (x.reduced ? `${x.name} 참여율 감소` : x.name);
 export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}~ ${LATER_MAX} ${fmtBp(x.bp)} (${x.projects.map(laterName).join('·')})`).join('\n');
 export type LimitCounts = Pick<ReviewPerson, 'concurrent' | 'maxConcurrent' | 'pi' | 'maxPI'>;
@@ -92,7 +93,13 @@ export const canCashText = (p: Pick<ReviewPerson, 'canCash' | 'specialist'>) => 
 
 const piOver = (p: ReviewPerson) => `책임 과제 ${p.limit!.pi! + 1}개가 됨`;
 
-/** 판정 칸: '가능' / '참여연구원만 가능 (…)' / '제외: …'. direct = 최소 참여율에 못 미쳐도 직접 넣어 배정한 사람 (D84) */
+/** 이름 아래 판정 칩 (D95): '가능'이면 없음. 제외 = 빨강, 조건부·직접 배정 = 주황 */
+export function judgeChip(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>, direct = false): { text: string; tone: 'red' | 'orange' } | undefined {
+  const text = judgeText(p, s, direct);
+  return text === '가능' ? undefined : { text, tone: p.reason && !direct ? 'red' : 'orange' };
+}
+
+/** 판정 글자(엑셀은 열, 화면은 칩): '가능' / '참여연구원만 가능 (…)' / '제외: …'. direct = 최소 참여율에 못 미쳐도 직접 넣어 배정한 사람 (D84) */
 export function judgeText(p: ReviewPerson, s: Pick<CapacityScenario, 'staffing'>, direct = false): string {
   const need = s.staffing?.kind === 'roles' ? s.staffing : undefined;
   if (direct && p.reason) return '직접 배정 (최소 참여율에 못 미침)';

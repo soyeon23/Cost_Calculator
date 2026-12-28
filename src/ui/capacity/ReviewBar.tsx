@@ -20,7 +20,8 @@ function Flash({ text, testId, className }: { text: string; testId: string; clas
   );
 }
 
-export function ReviewBar({ result, open, onToggle }: { result: ReviewResult; open: boolean; onToggle: (open: boolean) => void }) {
+/** folded = 왼쪽 입력을 접음: 접힌 막대 폭만큼만 띄움 (D95) */
+export function ReviewBar({ result, open, folded, onToggle }: { result: ReviewResult; open: boolean; folded: boolean; onToggle: (open: boolean) => void }) {
   const { plan } = result;
   const shown = open && plan !== undefined;
   useEffect(() => {
@@ -36,7 +37,7 @@ export function ReviewBar({ result, open, onToggle }: { result: ReviewResult; op
   const lines = plan && fundLines(plan);
   const goals = lines?.filter((x) => x.target !== undefined) ?? [];
   return (
-    <section aria-label="배정 금액 요약 바" data-review-bar className="sticky bottom-0 z-20 mt-auto pt-3 lg:ml-[356px]">
+    <section aria-label="배정 금액 요약 바" data-review-bar className={cx('sticky bottom-0 z-20 mt-auto pt-3', folded ? 'min-[1100px]:ml-[72px]' : 'min-[1100px]:ml-[356px]')}>
       <div className="rounded-t-xl border border-b-0 border-sage-300 bg-white shadow-[0_-4px_12px_rgb(15_23_42/0.10)]">
         {shown && (
           <div id="review-bar-years" className="max-h-[55vh] space-y-2 overflow-y-auto border-b border-sage-200 p-3">

@@ -10,6 +10,7 @@
 //   --specialist 를 붙이면 회사 설정의 '전문연구사업자 신고'를 켜고 캡처
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 //   --open-review <검토안 이름>[,<이전 검토안 이름>] 을 붙이면 저장한 검토안을 열어 배정 참여율을 바꿔 가며 캡처
+//   --widths <검토안 이름> 을 붙이면 신규 과제 검토를 폭 1440·1280·1100·700으로 바꿔 가며 가로 넘침을 재고 캡처
 //   --amend <검토안 이름> 을 붙이면 공고일 기준 최대와 협약변경 반영 계획, 참여율 현황의 '협약변경 시 +n%'를 캡처
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
@@ -218,6 +219,40 @@ try {
     await sleep(300);
     await ev(`document.querySelector('[aria-label$=" 열기"]')?.click()`);
     await shot('lead-review', true);
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
+    ws.close();
+  } else if (opt('widths')) {
+    // --widths "검토안 이름": 폭마다 입력을 펼치고 접어 가로 넘침을 잼 (D95). 연봉을 보인 상태와 연차별로 펼친 줄도 함께. 이전 화면이면 접기는 건너뜀
+    await click('신규 과제 검토');
+    await sleep(300);
+    if (!(await ev(`(() => { const b = document.querySelector('button[aria-label=${JSON.stringify(`${opt('widths')} 열기`)}]'); b?.click(); return !!b; })()`))) problems.push('검토안 없음');
+    const measure = async (where) => {
+      await sleep(300);
+      const m = JSON.parse(await ev(`JSON.stringify((() => { const t = document.querySelector('[aria-label="사람별 검토 결과"]'), b = t.parentElement, r = document.documentElement; return { page: r.scrollWidth - r.clientWidth, table: b.scrollWidth - b.clientWidth, box: b.clientWidth, view: r.clientWidth }; })())`));
+      console.log(`${where}: 표 상자 ${m.box} · 페이지 넘침 ${m.page} · 표 넘침 ${m.table}`);
+      if (m.page > 0 || m.table > 0) problems.push(`${where}: 가로 스크롤`);
+    };
+    const toTable = () => ev(`(() => { const t = document.querySelector('[aria-label="사람별 검토 결과"]'); window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 120); })()`);
+    for (const width of [1440, 1280, 1100, 1099, 700]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1.25, mobile: false });
+      for (const folded of [false, true]) {
+        const name = `${width}-${folded ? 'folded' : 'open'}`;
+        if (folded && !(await click('« 입력 접기'))) continue;
+        await measure(name);
+        await ev('window.scrollTo(0, 0)');
+        await shot(name);
+        await toTable();
+        await shot(`${name}-table`);
+        await click('연봉 모두 보기');
+        await click('▸');
+        await measure(`${name} 연봉·연차 펼침`);
+        await toTable();
+        await shot(`${name}-shown`);
+        await click('▾');
+        await click('연봉 모두 가리기');
+      }
+      await click('입력 펼치기 »');
+    }
     console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
     ws.close();
   } else if (opt('amend')) {

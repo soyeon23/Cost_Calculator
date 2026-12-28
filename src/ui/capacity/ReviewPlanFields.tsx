@@ -411,17 +411,20 @@ export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScena
   );
 }
 
-/** 사람별 표의 '배정 후' 칸 */
+/** 사람별 표 '배정 결과'의 둘째 줄: '합계 30% · 잔여 70%' */
 export function AfterCell({ plan, person, limitBp }: { plan: ReviewResult['plan']; person: ReviewPerson; /** 참여율 상한 (상태 색 기준) */ limitBp: number }) {
   const x = plan?.people[person.personId];
-  if (!x) return <span className="text-slate-400">-</span>;
+  if (!x) return null;
   const tone = rateTone(x.totalBp, limitBp);
   return (
-    <>
-      <span className={RATE_TONE_TEXT[tone]} data-tone={tone}>
-        {fmtBp(x.totalBp)}
-      </span>
-      <span className="block text-[13px] text-slate-500">잔여 {fmtBp(x.leftBp)}</span>
-    </>
+    <span className="block text-[13px] text-slate-600">
+      <span className="whitespace-nowrap">
+        합계{' '}
+        <span className={RATE_TONE_TEXT[tone]} data-tone={tone}>
+          {fmtBp(x.totalBp)}
+        </span>
+      </span>{' '}
+      · <span className="whitespace-nowrap">잔여 {fmtBp(x.leftBp)}</span>
+    </span>
   );
 }

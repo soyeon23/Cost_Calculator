@@ -2,7 +2,7 @@
  * 신규 과제 검토 (개편 4차 G3, D68): 왼쪽 입력, 오른쪽 결과. 입력을 바꾸면 바로 다시 계산하고 실제 과제·배정은 바꾸지 않는다.
  * 저장은 가상 과제(capacityScenarios)를 그대로 쓴다. 급여 정산 기능을 켜면 월별 금액·필요 인상률을 보는 '월별 상세'로 바꿔 볼 수 있다.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
 import { monthRange, ymOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
@@ -11,7 +11,7 @@ import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
-import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, LATER_MAX, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_HINT, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeChip, KIND_LABEL, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, USABLE_HINT, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ReviewBar } from '../capacity/ReviewBar';
 import { AfterCell, AmendTag, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
@@ -20,7 +20,7 @@ import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fun
 import { HintText, InfoTip } from '../components/HintTag';
 import { LimitCount, LimitTip } from '../components/LimitCount';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
-import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretScope } from '../components/Secret';
+import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretGroup, SecretScope } from '../components/Secret';
 import { navStore } from '../nav';
 import { btn, cx, fmtWon, inputCls, newId, todayDate } from '../util';
 import { CapacityPage } from './CapacityPage';
@@ -71,6 +71,8 @@ function Review() {
   const [creating, setCreating] = useState(false);
   /** 하단 바의 연차별 표를 펼쳤는지. 저장하지 않고 이 화면을 떠나면 접힘 (D89) */
   const [barOpen, setBarOpen] = useState(false);
+  /** 왼쪽 입력을 접었는지. 저장하지 않음. 접어도 입력 중인 값과 펼친 칸이 남도록 지우지 않고 숨김 (D95) */
+  const [folded, setFolded] = useState(false);
   /** 가정으로 켜려는 검토안 (확인 창) */
   const [assuming, setAssuming] = useState<{ scenario: CapacityScenario; result: ReviewResult }>();
   // 지금 보는 검토안을 뺀 나머지 가정을 더한 데이터 (계산에만 씀, D80)
@@ -135,8 +137,14 @@ function Review() {
   return (
     // 내용이 짧아도 요약 바가 화면 아래에 닿도록 높이를 채움 (상단 4rem + main 위 여백, 아래 여백은 -mb로 상쇄)
     <div className="mx-auto -mb-6 flex min-h-[calc(100vh-4.75rem)] max-w-[1520px] flex-col">
-    <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-      <section aria-label="검토 입력" className="space-y-3">
+    <div className={cx('grid grid-cols-1 gap-4', folded ? 'min-[1100px]:grid-cols-[56px_minmax(0,1fr)]' : 'min-[1100px]:grid-cols-[340px_minmax(0,1fr)]')}>
+      {folded && <FoldedInput onOpen={() => setFolded(false)} />}
+      <section aria-label="검토 입력" className="min-w-0 space-y-3" hidden={folded}>
+        <div className="flex justify-end">
+          <button type="button" aria-expanded className={btn.link} onClick={() => setFolded(true)}>
+            « 입력 접기
+          </button>
+        </div>
         <div className="rounded-xl border border-sage-200 bg-white p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">저장한 검토안</h2>
@@ -198,6 +206,13 @@ function Review() {
       </section>
 
       <section aria-label="검토 결과" className="min-w-0 space-y-3">
+        {/* 접은 동안에도 입력 쪽의 오류와 저장 안내를 볼 수 있게 */}
+        {folded && <ErrorList errors={errors.length > 0 ? errors : need.errors} />}
+        {folded && msg && (
+          <p role="status" className="text-[13px] text-slate-600">
+            {msg}
+          </p>
+        )}
         {notice && (
           <p role="status" data-testid="caps-removed" className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
             {notice}
@@ -246,7 +261,25 @@ function Review() {
         />
       )}
     </div>
-    {result && <ReviewBar key={draft.id} result={result} open={barOpen} onToggle={setBarOpen} />}
+    {result && <ReviewBar key={draft.id} result={result} open={barOpen} folded={folded} onToggle={setBarOpen} />}
+    </div>
+  );
+}
+
+const STEP_TITLES = ['과제 정보', '필요 인력 (선택)', '배정 방식과 목표 금액', `${MARGIN_TITLE} (선택)`] as const;
+
+/** 접은 입력 (D95): 단계 번호만 보이는 얇은 막대. 1100px 미만에서는 표 위에 가로로 */
+function FoldedInput({ onOpen }: { onOpen: () => void }) {
+  return (
+    <div className="flex items-center gap-2 rounded-xl border border-sage-200 bg-white p-2 min-[1100px]:flex-col min-[1100px]:self-start min-[1100px]:px-1 min-[1100px]:py-3" data-testid="folded-input">
+      <button type="button" aria-expanded={false} className={cx(btn.link, 'text-center text-[13px]')} onClick={onOpen}>
+        입력 <span className="whitespace-nowrap">펼치기 »</span>
+      </button>
+      {STEP_TITLES.map((title, i) => (
+        <button key={title} type="button" title={title} aria-label={`${i + 1}단계 ${title} 펼치기`} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand-700 text-[13px] font-semibold text-white hover:bg-brand-800" onClick={onOpen}>
+          {i + 1}
+        </button>
+      ))}
     </div>
   );
 }
@@ -303,7 +336,7 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
   );
   return (
     <>
-      <Step n={1} title="과제 정보">
+      <Step n={1} title={STEP_TITLES[0]}>
       <Field label="과제명">
         <input aria-label="과제명" className={cx(inputCls, 'w-full')} placeholder="예: 2027 신규 과제(검토)" value={draft.name} onChange={(e) => edit((s) => ({ ...s, name: e.target.value }))} />
       </Field>
@@ -343,7 +376,7 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
       </div>
       </Step>
 
-      <Step n={2} title="필요 인력 (선택)">
+      <Step n={2} title={STEP_TITLES[1]}>
       <fieldset className="space-y-1.5 text-sm">
         <legend className="sr-only">필요 인력 (선택)</legend>
         <div className="flex gap-4">
@@ -420,13 +453,13 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
       </details>
       </Step>
 
-      <Step n={3} title="배정 방식과 목표 금액">
+      <Step n={3} title={STEP_TITLES[2]}>
         <PlanFields draft={draft} edit={edit} withLead={lead} staffed={staffing !== undefined} />
       </Step>
 
       <details className="rounded-xl border border-sage-200 bg-white p-3">
         <summary className="cursor-pointer text-sm">
-          <StepTitle n={4} title={`${MARGIN_TITLE} (선택)`} /> <span className="block pl-7 text-[13px] text-slate-600 tabular-nums" data-testid="margin-summary">{marginText(draft.margin)}</span>
+          <StepTitle n={4} title={STEP_TITLES[3]} /> <span className="block pl-7 text-[13px] text-slate-600 tabular-nums" data-testid="margin-summary">{marginText(draft.margin)}</span>
         </summary>
         <div className="mt-3">
           <MarginFields draft={draft} edit={edit} />
@@ -468,52 +501,73 @@ function Stat({ label, testId, hint, children }: { label: string; testId: string
   );
 }
 
-/** 연봉 칸 (D87): 사업기간에 적용되는 연봉과 연필(인력 정보 수정). 미입력이면 글자를 눌러 수정 창으로 */
-function SalaryCell({ person: p }: { person: ReviewResult['persons'][number] }) {
+/** 금액 칸 (D87·D95): 사업기간에 적용되는 연봉과 최대 인건비를 두 줄로, 눈 버튼과 연필은 한 번만. 연봉 미입력이면 글자를 눌러 수정 창으로 */
+function MoneyCell({ person: p }: { person: ReviewResult['persons'][number] }) {
   const edit = () => navStore.getState().openPanel({ kind: 'person', id: p.personId, section: 'salary' });
   if (p.salaries.length === 0)
     return (
-      <button type="button" className="text-[13px] whitespace-nowrap text-brand-700 hover:underline" aria-label={`${p.name} 연봉 미입력 · 인력 정보 수정`} onClick={edit}>
+      <button type="button" data-testid={`salary-${p.personId}`} className="text-[13px] whitespace-nowrap text-brand-700 hover:underline" aria-label={`${p.name} 연봉 미입력 · 인력 정보 수정`} onClick={edit}>
         연봉 미입력
       </button>
     );
+  const label = 'text-[13px] text-slate-500';
   return (
-    <span className="inline-flex items-center gap-0.5">
-      <Secret text={salaryText(p)} label={`${p.name} 연봉`} />
-      <button type="button" title="인력 정보 수정" aria-label={`${p.name} 인력 정보 수정`} className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-sage-100 hover:text-slate-700" onClick={edit}>
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
-        </svg>
-      </button>
-    </span>
+    <SecretGroup label={`${p.name} 연봉·최대 인건비`}>
+      {(money, eye) => (
+        <span className="inline-flex items-start gap-1">
+          <span className="text-left whitespace-pre">
+            <span className="block">
+              <span className={label}>연봉 </span>
+              <span data-testid={`salary-${p.personId}`}>{money(salaryText(p))}</span>
+            </span>
+            <span className="block">
+              <span className={label}>최대 </span>
+              <span data-testid={`cost-${p.personId}`}>{p.amount === undefined ? '-' : money(fmtWon(p.amount))}</span>
+            </span>
+          </span>
+          <span className="flex flex-col">
+            {eye}
+            <button type="button" title="인력 정보 수정" aria-label={`${p.name} 인력 정보 수정`} className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-sage-100 hover:text-slate-700" onClick={edit}>
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
+              </svg>
+            </button>
+          </span>
+        </span>
+      )}
+    </SecretGroup>
   );
 }
 
-/** 기존 과제 종료 시점 칸 (D88): 시점마다 한 줄, 날짜·참여율·과제 이름의 열을 맞춤. 긴 이름은 줄이고 전체 이름은 설명으로 */
-function LaterCell({ person: p }: { person: ReviewResult['persons'][number] }) {
+/** 투입 가능 참여율 아래의 기존 과제 종료 시점 (D88·D95): 시점마다 한 줄 '2027-09~ 100% (A과제)'. 줄 가운데에서 넘어가지 않고, 긴 이름은 줄이고 전체 이름은 설명으로 */
+function LaterLines({ person: p }: { person: ReviewResult['persons'][number] }) {
   if (p.later.length === 0) return null;
   return (
-    <ul className="grid w-max grid-cols-[auto_auto_auto_auto] items-baseline gap-x-1 text-[13px]" aria-label={`${p.name} ${LATER_TITLE}`}>
+    <ul className="text-xs font-normal text-slate-500" aria-label={`${p.name} ${LATER_TITLE}`}>
       {p.later.map((x) => (
-        <li key={x.from} className="contents">
-          <span className="whitespace-nowrap">{x.from}~ </span>
-          <span className="whitespace-nowrap text-slate-600">{LATER_MAX} </span>
-          <span className="min-w-9 text-right whitespace-nowrap">{fmtBp(x.bp)} </span>
-          <HintText hint={x.projects.map(laterName).join('\n')} className="flex text-left whitespace-nowrap text-slate-600">
-            (
-            {x.projects.map((y, i) => (
-              <span key={i} className="flex">
-                {i > 0 && '·'}
-                <span className="max-w-24 truncate">{laterName(y)}</span>
-              </span>
-            ))}
-            )
+        <li key={x.from} className="flex justify-end gap-1 whitespace-nowrap">
+          <span>
+            {x.from}~ {fmtBp(x.bp)}{' '}
+          </span>
+          <HintText hint={x.projects.map(laterName).join('\n')} className="max-w-20 truncate">
+            ({x.projects.map(laterName).join('·')})
           </HintText>
         </li>
       ))}
     </ul>
   );
 }
+
+/** '1차 20% · 2차 30%': 항목 가운데에서는 줄이 넘어가지 않게 */
+const Unbroken = ({ text }: { text: string }) =>
+  text.split(' · ').map((x, i) => (
+    <Fragment key={i}>
+      {i > 0 && ' · '}
+      <span className="whitespace-nowrap">{x}</span>
+    </Fragment>
+  ));
+
+const CHIP_TONE = { red: 'bg-red-50 text-red-800', orange: 'bg-orange-50 text-orange-800' } as const;
 
 interface ResultsProps {
   scenario: CapacityScenario;
@@ -536,8 +590,9 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const flip = (id: string) => setOpened((now) => new Set(now.has(id) ? [...now].filter((x) => x !== id) : [...now, id]));
   const direct = r.persons.some((p) => (scenario.fixedRates?.[p.personId] ?? 0) > 0);
-  const th = 'px-2 py-1.5 font-medium whitespace-nowrap';
-  const td = 'px-2 py-1.5 align-top';
+  // 표 상자가 좁으면(1010px 미만, 연봉을 모두 펼친 7열이 들어가는 폭) 줄마다 12칸 격자로 접고 칸 위에 열 이름을 적음 (D95)
+  const th = 'px-2 py-1.5 font-medium whitespace-nowrap @max-[1010px]:py-0.5';
+  const td = 'px-2 py-1.5 align-top @max-[1010px]:text-left @max-[1010px]:before:block @max-[1010px]:before:text-xs @max-[1010px]:before:font-normal @max-[1010px]:before:text-slate-500 @max-[1010px]:before:content-[attr(data-label)]';
   return (
     <>
       {r.fixedErrors && (
@@ -604,34 +659,30 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
       </div>
 
       {/* relative: 표 안의 낭독용 글자(absolute)가 상자 밖으로 나가 페이지에 가로 스크롤을 만들지 않게 */}
-      <div className="relative overflow-x-auto rounded-xl border border-sage-200 bg-white">
-        <table className="w-full text-sm" aria-label="사람별 검토 결과">
-          <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
-            <tr>
+      <div className="@container relative overflow-x-auto rounded-xl border border-sage-200 bg-white" data-review-table>
+        <table className="w-full text-sm @max-[1010px]:block" aria-label="사람별 검토 결과">
+          <thead className="bg-sage-50 text-left text-[13px] text-slate-600 @max-[1010px]:block">
+            <tr className="@max-[1010px]:flex @max-[1010px]:flex-wrap">
               <th className={th}>이름</th>
-              <th className={cx(th, 'text-right')}>연봉</th>
-              <th className={cx(th, 'text-right')}>투입 가능</th>
               <th className={th}>
-                {LATER_TITLE} <InfoTip label={`${LATER_TITLE} 설명`} hint={LATER_HINT} />
+                금액 <InfoTip label="금액 설명" hint={`연봉 = 사업기간에 적용되는 연봉\n최대 = 최대 인건비: ${maxCost}`} />
+              </th>
+              <th className={cx(th, 'text-right')}>
+                투입 가능 <InfoTip label="투입 가능 설명" hint={USABLE_HINT} />
               </th>
               <th className={th}>
                 3책5공 <LimitTip presets={presets} />
               </th>
-              <th className={cx(th, 'text-right')}>
-                최대 인건비 <InfoTip label="최대 인건비 설명" hint={maxCost} />
-              </th>
               <th className={th}>지급구분</th>
-              <th className={th}>판정</th>
               <th className={th}>
                 배정 참여율 <InfoTip label="배정 참여율 설명" hint={'직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음'} />
               </th>
-              <th className={cx(th, 'text-right')}>이번 배정</th>
               <th className={cx(th, 'text-right')}>
-                배정 후 합계 <InfoTip label="배정 후 합계 설명" hint={'기존 참여율 + 이번 배정 · 신청 계획 기준\n기존 참여율은 공고일과 사업기간 중 더 높은 쪽이라, 그 뒤 기존 과제가 끝나면 실제 합계는 더 낮음'} />
+                배정 결과 <InfoTip label="배정 결과 설명" hint={'첫 줄 = 이번 배정 참여율과 금액\n합계 = 기존 참여율 + 이번 배정 · 신청 계획 기준\n기존 참여율은 공고일과 사업기간 중 더 높은 쪽이라, 그 뒤 기존 과제가 끝나면 실제 합계는 더 낮음'} />
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="@max-[1010px]:block">
             {sortReview(r.persons).map((p) => {
               const pick = pickOf(p.personId);
               const fixed = scenario.fixedRates?.[p.personId];
@@ -640,39 +691,48 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               const amended = amendParts(r.plan, p.personId);
               const canOpen = pick !== undefined || amended.length > 0;
               const open = canOpen && opened.has(p.personId);
+              const chip = judgeChip(p, scenario, pick !== undefined);
               return (
               <SecretScope key={p.personId}>
-              <tr data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
-                <td className={cx(td, 'whitespace-nowrap')}>
+              <tr data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100 @max-[1010px]:grid @max-[1010px]:grid-cols-12 @max-[1010px]:py-1', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
+                <td className={cx(td, '@max-[1010px]:col-span-4 @max-[1010px]:before:hidden')}>
                   {canOpen && (
                     <button type="button" aria-expanded={open} aria-label={`${p.name} 연차별 배정 ${open ? '접기' : '펼치기'}`} title="연차별 참여율과 금액" className="mr-1 text-slate-500 hover:text-slate-800" onClick={() => flip(p.personId)}>
                       {open ? '▾' : '▸'}
                     </button>
                   )}
-                  <span className="font-medium">{p.name}</span> {p.position && <span className="text-[13px] text-slate-500">{p.position}</span>}
+                  <span className="font-medium whitespace-nowrap">{p.name}</span> {p.position && <span className="text-[13px] break-keep text-slate-500">{p.position}</span>}
                   {p.span && (
-                    <span className="block text-[13px] text-slate-500">
-                      참여 {p.span.start}~{p.span.end}
+                    <span className="block text-xs text-slate-500">
+                      참여 <span className="whitespace-nowrap">{p.span.start}~</span>
+                      <wbr />
+                      <span className="whitespace-nowrap">{p.span.end}</span>
+                    </span>
+                  )}
+                  {chip && (
+                    <span className="block">
+                      <span data-testid={`judge-${p.personId}`} className={cx('inline-block max-w-44 rounded-md px-1.5 text-xs break-keep', CHIP_TONE[chip.tone])}>
+                        {chip.text}
+                      </span>
                     </span>
                   )}
                 </td>
-                <td className={cx(td, 'text-right whitespace-pre tabular-nums')} data-testid={`salary-${p.personId}`}>
-                  <SalaryCell person={p} />
+                <td data-label="금액" className={cx(td, 'w-px tabular-nums @max-[1010px]:col-span-4 @max-[1010px]:w-auto')}>
+                  <MoneyCell person={p} />
                 </td>
-                <td className={cx(td, 'text-right font-semibold whitespace-nowrap tabular-nums')}>
-                  {fmtBp(p.usableBp)}
-                  {p.undecided && <span className="block text-xs font-normal text-slate-500">미정 포함</span>}
+                <td data-label="투입 가능" className={cx(td, 'w-px text-right tabular-nums @max-[1010px]:col-span-4 @max-[1010px]:w-auto @max-[1010px]:[&_li]:justify-start')}>
+                  <span className="text-lg leading-tight font-semibold" data-testid={`usable-${p.personId}`}>
+                    {fmtBp(p.usableBp)}
+                  </span>
+                  {p.undecided && <span className="block text-xs whitespace-nowrap text-slate-500">미정 포함</span>}
+                  <div data-testid={`later-${p.personId}`}>
+                    <LaterLines person={p} />
+                  </div>
                 </td>
-                <td className={cx(td, 'tabular-nums')} data-testid={`later-${p.personId}`}>
-                  <LaterCell person={p} />
+                <td data-label="3책5공" className={cx(td, 'w-px text-[13px] whitespace-nowrap text-slate-500 tabular-nums @max-[1010px]:col-span-2 @max-[1010px]:w-auto')} title={limitText(p)}>
+                  <LimitCount s={p} stacked />
                 </td>
-                <td className={cx(td, 'text-[13px] whitespace-nowrap text-slate-500 tabular-nums')} title={limitText(p)}>
-                  <LimitCount s={p} />
-                </td>
-                <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
-                  {p.amount === undefined ? <span className="text-[13px] text-slate-500">연봉 미입력</span> : <Secret kind="personAmount" text={fmtWon(p.amount)} label={`${p.name} 최대 인건비`} />}
-                </td>
-                <td className={td}>
+                <td data-label="지급구분" className={cx(td, 'w-px @max-[1010px]:col-span-3 @max-[1010px]:w-auto')}>
                   <span className="flex items-center gap-1.5 whitespace-nowrap">
                   {p.canCash && !p.reason ? (
                     <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, 'h-7 py-0', fundSelectCls(p.fund))} value={p.fund} onChange={(e) => onFund(p.personId, e.target.value as FundKind)}>
@@ -689,8 +749,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                   <InfoTip label={`${p.name} 지급구분 이유`} hint={[fundWhy(p), ...(p.fundReason ? [canCashText(p), p.fundReason] : [])].join('\n')} />
                   </span>
                 </td>
-                <td className={cx(td, 'min-w-20')}>{judgeText(p, scenario, pick !== undefined)}</td>
-                <td className={cx(td, 'whitespace-nowrap')}>
+                <td data-label="배정 참여율" className={cx(td, 'w-px whitespace-nowrap @max-[1010px]:col-span-3 @max-[1010px]:w-auto')}>
                   <PercentInput ariaLabel={`${p.name} 배정 참여율`} className="h-7 w-16 py-0" placeholder="자동" max={1000} invalid={error !== undefined} value={fixed} onChange={(v) => onFixed(p.personId, v)} /> %
                   {error && (
                     <span className="block max-w-32 text-[13px] whitespace-normal text-red-700" data-testid={`fixed-error-${p.personId}`}>
@@ -698,10 +757,10 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                     </span>
                   )}
                 </td>
-                <td className={cx(td, 'min-w-28 text-right tabular-nums')}>
-                  <span data-testid={`pick-${p.personId}`}>
+                <td data-label="배정 결과" className={cx(td, 'text-right tabular-nums @max-[1010px]:col-span-4')}>
+                  <span data-testid={`pick-${p.personId}`} className={cx(!pick?.years && 'whitespace-nowrap')}>
                     {fixed !== undefined && !error && r.plan && <span className="mr-1 rounded bg-slate-200 px-1 text-xs text-slate-700">직접</span>}
-                    {pick ? <span className="font-semibold text-brand-800">{pickRate(pick)}</span> : fixed === 0 && r.plan ? '0%' : <span className="text-slate-400">-</span>}
+                    {pick ? <span className="font-semibold text-brand-800"><Unbroken text={pickRate(pick)} /></span> : fixed === 0 && r.plan ? '0%' : <span className="text-slate-400">-</span>}
                     {pick && ' '}
                     {pick && (amount === undefined ? <span className="text-[13px] text-slate-500">· 연봉 미입력</span> : <span className="whitespace-nowrap"><Secret kind="personAmount" text={`· ${fmtWon(amount)}`} maskedText="" label={`${p.name} 이번 배정 금액`} /></span>)}
                   </span>
@@ -715,19 +774,17 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                       ))}
                     </span>
                   )}
+                  <AfterCell plan={r.plan} person={p} limitBp={limitBp} />
                   <span className="block text-[13px]">
                     <HintText hint={maxHint(p, byYear)} testId={`max-${p.personId}`} className="text-slate-500 underline decoration-dotted underline-offset-2">
-                      최대 {byYear && new Set(p.byYear.map((y) => y.assignBp)).size > 1 ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}
+                      최대 {byYear && new Set(p.byYear.map((y) => y.assignBp)).size > 1 ? <Unbroken text={p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ')} /> : fmtBp(p.assignBp)}
                     </HintText>
                   </span>
                 </td>
-                <td className={cx(td, 'text-right whitespace-nowrap tabular-nums')}>
-                  <AfterCell plan={r.plan} person={p} limitBp={limitBp} />
-                </td>
               </tr>
               {open && r.plan && (
-                <tr className="bg-sage-50/60">
-                  <td colSpan={11} className="px-6 pb-2">
+                <tr className="bg-sage-50/60 @max-[1010px]:block">
+                  <td colSpan={7} className="px-6 pb-2 @max-[1010px]:block @max-[1010px]:overflow-x-auto @max-[1010px]:px-2">
                     <PersonYears plan={r.plan} person={p} />
                   </td>
                 </tr>
@@ -737,7 +794,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
             })}
             {r.persons.length === 0 && (
               <tr>
-                <td colSpan={11} className="px-2 py-3 text-slate-500">
+                <td colSpan={7} className="px-2 py-3 text-slate-500">
                   대상 인원 없음
                 </td>
               </tr>

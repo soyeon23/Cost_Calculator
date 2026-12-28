@@ -12,9 +12,19 @@ const Part = ({ label, n, max }: { label: string; n: number; max: number }) => (
   </span>
 );
 
-export const LimitCount = ({ s }: { s: LimitCounts }) => (
+/** stacked = 좁은 열: 두 줄로 (낭독은 같은 문구) */
+export const LimitCount = ({ s, stacked }: { s: LimitCounts; stacked?: boolean }) => (
   <>
-    <Part label="책임" n={s.pi} max={s.maxPI} /> · <Part label="참여" n={s.concurrent} max={s.maxConcurrent} />
+    <Part label="책임" n={s.pi} max={s.maxPI} />
+    {stacked ? (
+      <>
+        <span className="sr-only"> · </span>
+        <br />
+      </>
+    ) : (
+      ' · '
+    )}
+    <Part label="참여" n={s.concurrent} max={s.maxConcurrent} />
   </>
 );
 

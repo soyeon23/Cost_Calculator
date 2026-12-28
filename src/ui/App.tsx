@@ -39,14 +39,15 @@ export function App() {
     <div className="min-h-screen bg-sage-50 font-sans text-slate-900">
       {/* 상단 64px: 패널 위치(top-16)와 맞춤 */}
       <header className="sticky top-0 z-30 h-16 border-b border-sage-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-full max-w-[1240px] items-center gap-4 px-5">
+        <div className="mx-auto flex h-full max-w-[1240px] items-center gap-4 px-5 max-[900px]:gap-2">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white" aria-hidden>
             <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="4" y="3" width="16" height="18" rx="2" />
               <path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M8 18h2M12 18h4" strokeLinecap="round" />
             </svg>
           </span>
-          <h1 className="shrink-0 text-lg font-bold">인건비 계산기</h1>
+          {/* 좁은 화면: 탭과 버튼이 한 줄에 들어가게 제목은 낭독만 (D95) */}
+          <h1 className="shrink-0 text-lg font-bold max-[900px]:sr-only">인건비 계산기</h1>
           <nav className="flex shrink-0 gap-1 rounded-full border border-sage-200 bg-sage-100 p-1" aria-label="화면">
             {tabs.map((t) => (
               <button

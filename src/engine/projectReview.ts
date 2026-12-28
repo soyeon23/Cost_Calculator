@@ -77,7 +77,7 @@ export interface ReviewPerson {
   byYear: { year: number; usableBp: number; assignBp: number; maxWhy?: MaxWhy; /** 협약변경을 하면 늘어나는 이번 배정 최대. 늘어나는 연차(2차부터)만 (D92) */ amendBp?: number }[];
   /** 인력 정보에서 '연구책임자 가능'으로 체크 */
   piCapable?: true;
-  /** 기존 과제가 끝나 협약변경으로 늘릴 수 있는 시점들: 그날부터 끝까지 넣을 수 있는 참여율과 늘어난 이유인 과제. 같은 달에 끝나면 하나로 묶음.
+  /** 기존 과제가 끝나 협약변경으로 늘릴 수 있는 시점들: 그날부터 끝까지 넣을 수 있는 참여율(1인 상한까지, D95)과 늘어난 이유인 과제. 같은 달에 끝나면 하나로 묶음.
    *  공고일 뒤 새 과제가 시작하기 전에 끝나는 과제도 들어감 (D88·D92) */
   later: { from: string; bp: number; projects: LaterProject[] }[];
   /** 재직 기간이 과제 기간의 일부일 때만: 참여할 수 있는 기간 */
@@ -334,15 +334,15 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     const less = all.filter((x) => x.less);
     return (less.length > 0 ? less : all.filter((x) => x.ended)).map((x) => ({ name: x.name, ...(x.ended ? {} : { reduced: true as const }) }));
   };
-  // 그날부터 끝까지의 최솟값이 커지는 날. 끝나는 달이 같으면 마지막 날 기준으로 한 줄
+  // 그날부터 끝까지의 이번 배정 최대(1인 상한까지 적용, D95)가 커지는 날. 끝나는 달이 같으면 마지막 날 기준으로 한 줄
   const later: ReviewPerson['later'] = [];
   let endMonth = '';
-  let lastBp = usableBp;
+  let lastBp = assignBp;
   // 신청 기준일부터 사업기간 시작 전까지 바뀌는 날도 봄 (신청 때는 못 쓰지만 협약변경으로 늘릴 수 있음, D92)
   const before = basis && steps.length > 0 && basis.date < from ? [...new Set([basis.date, ...changes])].filter((x) => x >= basis.date && x < from).sort().map(stepAt) : [];
   const line = [...before, ...steps];
   line.forEach((x, i) => {
-    const bp = Math.min(...line.slice(i).map((y) => y.bp));
+    const bp = assignOf(line.slice(i));
     if (bp <= lastBp) return;
     lastBp = bp;
     const month = ymOf(dayBefore(x.from));

@@ -73,7 +73,7 @@ it("눈 버튼으로 한 사람만 펼친 상태면 버튼이 '모두 가리기'
   render(<App />);
   tab('capacity');
   click('신규 열기');
-  click('가상A 최대 인건비 보기');
+  click('가상A 연봉·최대 인건비 보기');
   expect(html()).toContain('24,000,000');
   expect(screen.getByTestId('review-b').textContent).not.toContain('36,000,000');
   click('금액 모두 가리기');
@@ -81,12 +81,12 @@ it("눈 버튼으로 한 사람만 펼친 상태면 버튼이 '모두 가리기'
   expect(button('금액 모두 보기')).toBeTruthy();
   // 모두 본 뒤 한 사람만 가렸다가 다시 펼쳐도 '모두 가리기'면 전부 가림
   click('금액 모두 보기');
-  click('가상A 최대 인건비 가리기');
-  click('가상A 최대 인건비 보기');
+  click('가상A 연봉·최대 인건비 가리기');
+  click('가상A 연봉·최대 인건비 보기');
   click('금액 모두 가리기');
   expect(html()).not.toMatch(/24,000,000|36,000,000/);
   // 펼친 칸이 있는 화면을 떠나면 세지 않음
-  click('가상A 최대 인건비 보기');
+  click('가상A 연봉·최대 인건비 보기');
   tab('settings');
   expect(button('금액 모두 보기')).toBeTruthy();
 });
@@ -145,17 +145,17 @@ describe('신규 과제 검토의 연봉 열 (D87)', () => {
 
   it('눈 버튼 하나로 그 사람의 연봉·최대 인건비·배정 금액·연차별 금액이 함께 보이고, 다른 사람은 그대로', async () => {
     await start(70_000_000);
-    expect(screen.getAllByRole('columnheader').map((x) => x.textContent!.trim())).toEqual(expect.arrayContaining(['이름', '연봉', '투입 가능']));
-    expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    expect(screen.getAllByRole('columnheader').map((x) => x.textContent!.trim())).toEqual(expect.arrayContaining(['이름', '금액 ?', '투입 가능 ?']));
+    expect([text('salary-a'), text('cost-a')]).toEqual(['금액 가림●●●●●●', '금액 가림●●●●●●']);
     expect(html()).not.toMatch(/70,000,000|332,500,000/);
-    click('가상A 연봉 보기');
+    click('가상A 연봉·최대 인건비 보기');
     expect(text('salary-a')).toBe('70,000,000');
     expect(text('review-a')).toContain('332,500,000원');
     expect(text('pick-a')).toContain('99,750,000원');
     expect(years()).toEqual(['15,750,000원', ...Array(4).fill('21,000,000원')]);
     expect(text('review-b')).not.toMatch(/36,000,000|171,000,000/);
-    click('가상A 최대 인건비 가리기');
-    expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    click('가상A 연봉·최대 인건비 가리기');
+    expect(text('salary-a')).toBe('금액 가림●●●●●●');
     click('가상A 연차별 금액 보기');
     click('금액 모두 가리기');
     expect(html()).not.toMatch(/70,000,000|332,500,000/);
@@ -199,7 +199,7 @@ describe('신규 과제 검토의 연봉 열 (D87)', () => {
     click('+ 연봉 입력');
     fireEvent.change(screen.getByLabelText(/기본급$/), { target: { value: '70,000,000' } });
     save();
-    expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    expect(text('salary-a')).toBe('금액 가림●●●●●●');
     click('연차별 보기 ▴');
     expect(text('year-cost-1')).toContain('15,750,000원');
   });

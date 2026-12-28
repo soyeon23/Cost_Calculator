@@ -67,7 +67,7 @@ describe('신규 과제 검토', () => {
     open();
     const box = () => screen.getByLabelText(/협약변경 반영 계획 보기/, { selector: 'input' }) as HTMLInputElement;
     expect([box().checked, screen.queryByTestId('bar-amended'), screen.queryByText('협약변경 필요')]).toEqual([false, null, null]);
-    expect(text('later-B')).toBe('2027-09~ 협약변경 시 최대 100% (A과제)');
+    expect(text('later-B')).toBe('2027-09~ 100% (A과제)');
     fireEvent.click(box());
     expect(text('bar-amounts')).toMatch(/^신청 계획.*32,400,000원/);
     expect([text('bar-amended-cash'), text('bar-amended-total')]).toEqual(['99,600,000원', '99,600,000원']);
