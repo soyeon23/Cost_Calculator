@@ -136,6 +136,7 @@ describe('신규 과제 검토의 연봉 열 (D87)', () => {
     tab('capacity');
     click('신규 열기');
     click('가상A 연차별 배정 펼치기');
+    if (annual !== undefined) click('연차별 보기 ▴');
   };
   const years = () => [1, 2, 3, 4, 5].map((n) => text(`person-year-a-${n}`).split('30%')[1]);
   const save = () => click('저장');
@@ -197,6 +198,7 @@ describe('신규 과제 검토의 연봉 열 (D87)', () => {
     fireEvent.change(screen.getByLabelText(/기본급$/), { target: { value: '70,000,000' } });
     save();
     expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    click('연차별 보기 ▴');
     expect(text('year-cost-1')).toContain('15,750,000원');
   });
 });

@@ -217,6 +217,32 @@ try {
       await type(second, '95');
       await shot('fixed-over-max', true);
     }
+    // 하단 요약 바 (D89): 보이는 화면 그대로 캡처하고, 끝까지 내렸을 때 표의 마지막 행이 바에 가려지지 않는지 잼
+    if (await ev(`!!document.querySelector('[data-review-bar]')`)) {
+      await open(names[0]);
+      await type(first, '30');
+      const covered = async (where) => {
+        await ev('window.scrollTo(0, document.documentElement.scrollHeight)');
+        await sleep(200);
+        const m = JSON.parse(await ev(`JSON.stringify({ row: [...document.querySelectorAll('[aria-label="사람별 검토 결과"] tbody tr')].at(-1).getBoundingClientRect().bottom, bar: document.querySelector('[data-review-bar]').getBoundingClientRect(), view: document.documentElement.clientHeight, over: document.documentElement.scrollWidth - document.documentElement.clientWidth })`));
+        console.log(`${where}: 마지막 행 아래 ${Math.round(m.row)} · 바 위 ${Math.round(m.bar.top)} · 바 아래 ${Math.round(m.bar.bottom)} · 화면 ${m.view} · 가로 넘침 ${m.over}`);
+        if (m.row > m.bar.top || Math.abs(m.bar.bottom - m.view) > 1) problems.push(`${where}: 마지막 행이 가려지거나 바가 아래에 붙지 않음`);
+      };
+      await ev('window.scrollTo(0, 0)');
+      await shot('bar-top');
+      await covered('접힘');
+      await shot('bar-bottom');
+      await click('연차별 보기 ▴');
+      await covered('펼침');
+      await shot('bar-open');
+      await click('연차별 접기 ▾');
+      for (const width of [1100, 700]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1.25, mobile: false });
+        await covered(`폭 ${width}`);
+        await shot(`bar-${width}`);
+      }
+      await send('Emulation.setDeviceMetricsOverride', { width: 1536, height: 740, deviceScaleFactor: 1.25, mobile: false });
+    }
     if (names[1]) {
       if (!(await open(names[1]))) problems.push(`검토안 없음: ${names[1]}`);
       await shot('open-old', true);

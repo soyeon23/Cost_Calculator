@@ -351,10 +351,10 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     type('참여연구원 최소 참여율', '10');
     type('현금 목표 금액', '50000000');
     expect([box().checked, box().disabled]).toEqual([true, false]);
-    expect(text('plan-sums')).toContain('필요 인원보다 참여연구원 1명 더 배정');
+    expect(text('plan-notes')).toContain('필요 인원보다 참여연구원 1명 더 배정');
     fireEvent.click(box());
     expect(text('plan-targets')).toBe('현금 목표 대비 20,480,000원 부족 (목표 50,000,000원 · 배정 29,520,000원)인력 부족 20,480,000원');
-    expect(text('plan-sums')).not.toContain('더 배정');
+    expect(screen.queryByTestId('plan-notes')).toBeNull();
     click('검토안 저장');
     expect(current().capacityScenarios![0]!.plan).toEqual({ method: 'target', noExtra: true });
     fireEvent.click(box());

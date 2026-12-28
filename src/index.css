@@ -37,6 +37,21 @@ input[inputmode="numeric"] {
   -moz-appearance: textfield;
 }
 
+/* 신규 과제 검토의 하단 요약 바 (D89): 바뀐 금액 강조, Tab으로 옮긴 칸이 바 뒤에 숨지 않게 */
+.flash {
+  animation: flash 1.2s ease-out;
+}
+@keyframes flash {
+  from { background-color: #fde68a; }
+  to { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash { animation: none; }
+}
+html:has([data-review-bar]) {
+  scroll-padding-bottom: 7rem;
+}
+
 /* 참여율 현황: 퇴사 후·휴직 달 회색 빗금 · 카드 막대의 외부 과제 */
 .hatch {
   background-image: repeating-linear-gradient(135deg, rgb(148 163 184 / 0.75) 0 2px, transparent 2px 6px);

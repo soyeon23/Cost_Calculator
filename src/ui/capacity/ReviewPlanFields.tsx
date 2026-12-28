@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { CapacityScenario, ReviewMargin, ReviewPlanInput } from '../../domain/types';
 import { scenarioProject } from '../../engine/capacity';
 import { leadProblem, leadRate, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
-import { FundChip, FundWords } from '../components/Fund';
+import { FundChip } from '../components/Fund';
 import { Field, OptionalMoneyInput, PercentInput } from '../components/inputs';
 import { Secret, SecretGroup } from '../components/Secret';
 import { InfoTip } from '../components/HintTag';
@@ -190,14 +190,13 @@ function Item({ label, testId, warn, children }: { label: string; testId: string
   );
 }
 
-/** 결과 맨 위의 배정 요약: 현금·현물 각각 목표 / 직접 배정 / 자동 배정 / 남은 금액 (D84) */
+/** 하단 바를 펼쳤을 때의 배정 요약: 현금·현물 각각 목표 / 직접 배정 / 자동 배정 (D84). 남은 금액은 바에 있어 뺌 (D89) */
 export function FundSummary({ plan }: { plan: NonNullable<ReviewResult['plan']> }) {
   return (
-    <ul aria-label="배정 요약" className="space-y-1 rounded-xl border border-sage-200 bg-white px-3 py-2 text-sm">
-      {fundLines(plan).map((x) => (
+    <ul aria-label="배정 요약" className="flex flex-wrap gap-x-6 gap-y-1 px-1 text-sm">
+      {fundLines(plan).map(({ left: _left, ...x }) => (
         <li key={x.kind} data-testid={`fund-line-${x.kind}`} className="tabular-nums">
-          <FundChip kind={x.kind} /> <span className={cx(x.over && 'font-semibold text-orange-700')}>{fundLineText(x)}</span>
-          {x.over && <span className="ml-1.5 rounded-full bg-orange-50 px-1.5 text-[13px] text-orange-800">목표 초과</span>}
+          <FundChip kind={x.kind} /> {fundLineText(x)}
         </li>
       ))}
     </ul>
@@ -331,10 +330,12 @@ export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScena
           {toCash.inKindLoss > 0 && ` · 현물 배정은 ${fmtWon(toCash.inKindLoss)} 줄어듦`}
         </p>
       )}
-      <p className="text-[13px] text-slate-600 tabular-nums" data-testid="plan-sums">
-        <FundWords text={`배정 금액: 현금 ${fmtWon(plan.cash)} · 현물 ${fmtWon(plan.inKind)}`} />
-        {notes.length > 0 && ` · ${notes.join(' · ')}`}
-      </p>
+      {/* 배정 금액 합계는 하단 바에 (D89) */}
+      {notes.length > 0 && (
+        <p className="text-[13px] text-slate-600 tabular-nums" data-testid="plan-notes">
+          {notes.join(' · ')}
+        </p>
+      )}
       <dl className="grid grid-cols-1 gap-2 md:grid-cols-[2fr_1fr_1fr]" aria-label="배정 후 상태">
         <Item label="배정 후 회사 전체 잔여 (사업기간 재직 전원)" testId="after-left" warn={after.reserveShortBp > 0}>
           {afterLeftText(after)}

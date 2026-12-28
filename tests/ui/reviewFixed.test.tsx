@@ -27,6 +27,8 @@ const data = (...capacityScenarios: CapacityScenario[]): Dataset => ({
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const text = (id: string) => screen.getByTestId(id).textContent;
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const YEARS_OPEN = '연차별 보기 ▴';
+const YEARS_CLOSE = '연차별 접기 ▾';
 const stored = () => appStore.getState().dataset.capacityScenarios!;
 const open = (d: Dataset, name = '신규') => {
   act(() => appStore.getState().replaceDataset(d));
@@ -44,7 +46,8 @@ describe('배정 참여율', () => {
   it("가상A 30%: 요약 한 줄, '직접' 표시, 금액은 가린 동안 참여율만", () => {
     open(data(saved()));
     type('가상A 배정 참여율', '30');
-    expect(text('fund-line-cash')).toContain('목표 50,000,000원 · 직접 배정 18,000,000원 · 자동 배정 ');
+    click(YEARS_OPEN);
+    expect(text('fund-line-cash')).toMatch(/목표 50,000,000원 · 직접 배정 18,000,000원 · 자동 배정 3[12],\d{3},000원$/);
     const a = () => text('pick-A')!.replace(/\s+/g, ' ');
     expect(a()).toContain('직접30%');
     expect(document.body.innerHTML).not.toMatch(/30%[^<]*18,000,000/);
@@ -79,16 +82,66 @@ describe('배정 참여율', () => {
 
   it("목표를 넘으면 남은 금액 음수와 '목표 초과'", () => {
     open(data(saved()));
-    expect(text('fund-line-cash')).not.toContain('목표 초과');
+    expect(text('bar-left')).not.toContain('목표 초과');
     type('가상A 배정 참여율', '100');
-    expect(text('fund-line-cash')).toContain('남은 금액 -10,000,000원');
-    expect(text('fund-line-cash')).toContain('목표 초과');
+    expect(text('bar-left')).toBe('남은 금액현금 -10,000,000원목표 초과현물 목표 없음');
   });
 
   it("'최대 n%'에 근거", () => {
     open(data(saved()));
     fireEvent.mouseEnter(screen.getByTestId('max-B'));
     expect(screen.getByRole('tooltip').textContent).toContain('1인 상한 100% − 기존 참여율 10% (2027-04~2027-08 겹침)');
+  });
+});
+
+describe('하단 요약 바 (D89)', () => {
+  const bar = () => ['bar-cash', 'bar-inKind', 'bar-total'].map(text);
+  it('참여율을 넣으면 금액이 갱신되고 바뀐 숫자만 강조. 연봉을 가려도 합계는 보임', () => {
+    open(data(saved({ targetCash: undefined, funds: { A: 'cash', B: 'inKind', C: 'cash' }, fixedRates: { A: 30 } })));
+    expect(bar()).toEqual(['18,000,000원', '0원', '18,000,000원']);
+    expect(text('bar-left')).toBe('목표 없음');
+    const lit = () => ['bar-cash', 'bar-inKind', 'bar-total'].map((id) => screen.getByTestId(id).classList.contains('flash'));
+    expect(lit()).toEqual([false, false, false]);
+    type('가상B 배정 참여율', '50');
+    expect(bar()).toEqual(['18,000,000원', '24,000,000원', '42,000,000원']);
+    expect(lit()).toEqual([false, true, true]);
+    type('현금 목표 금액', '20000000');
+    expect(text('bar-left')).toMatch(/^남은 금액현금 [\d,]+원현물 목표 없음$/);
+    // 넣을 수 없는 값이면 금액 대신 안내
+    type('가상B 배정 참여율', '95');
+    expect(bar()).toEqual(['-', '-', '-']);
+    expect(text('bar-left')).toBe('배정 참여율을 고치면 다시 계산');
+    expect((screen.getByRole('button', { name: YEARS_OPEN }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('기본은 접힘, 누르면 펼치고 다시 누르거나 Esc로 접음. 저장하지 않음', () => {
+    open(data(saved()));
+    expect(screen.queryByTestId('year-cost-total')).toBeNull();
+    click(YEARS_OPEN);
+    expect(screen.getByRole('button', { name: YEARS_CLOSE }).getAttribute('aria-expanded')).toBe('true');
+    expect(text('year-cost-total')).toContain(text('bar-total')!);
+    click(YEARS_CLOSE);
+    expect(screen.queryByTestId('year-cost-total')).toBeNull();
+    click(YEARS_OPEN);
+    // 창이 떠 있으면 Esc는 창에만
+    click('이 구성으로 과제 만들기');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('year-cost-total')).toBeTruthy();
+    if (screen.queryByRole('dialog')) click('취소');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('year-cost-total')).toBeNull();
+    click(YEARS_OPEN);
+    cleanup();
+    render(<ReviewPage />);
+    click('신규 열기');
+    expect(screen.queryByTestId('year-cost-total')).toBeNull();
+  });
+
+  it('바는 표 뒤에 자리를 차지하고(sticky) 최대 인건비 → 배정 결과 → 사람별 표 순서', () => {
+    open(data(saved()));
+    const order = [screen.getByTestId('review-cash'), screen.getByTestId('plan-result'), screen.getByRole('table', { name: '사람별 검토 결과' }), screen.getByRole('region', { name: '배정 금액 요약 바' })];
+    order.slice(1).forEach((el, i) => expect(order[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+    expect(order[3]!.className).toContain('sticky');
   });
 });
 
@@ -99,8 +152,9 @@ describe('연차별 배정 금액 (D86)', () => {
     const d = data(s);
     return { ...d, persons: d.persons.map((p) => (p.id === 'A' ? { ...p, salaryHistory: pay(70_000_000) } : p)) };
   };
-  it('연차별 합계 표는 늘 보이고, 펼친 사람의 연차별 금액은 가림. 직접 배정이 있으면 목표 안내 없음', () => {
+  it('연차별 합계 표는 연봉을 가려도 보이고, 펼친 사람의 연차별 금액은 가림. 직접 배정이 있으면 목표 안내 없음', () => {
     open(five());
+    click(YEARS_OPEN);
     expect(text('year-cost-1')).toBe('1차2027-04~2027-12 (9개월)0원15,750,000원15,750,000원');
     expect(text('year-cost-5')).toBe('5차2031-01~2031-12 (12개월)0원21,000,000원21,000,000원');
     expect(text('year-cost-total')).toBe('총합57개월0원99,750,000원99,750,000원');
@@ -123,6 +177,7 @@ describe('연차별 배정 금액 (D86)', () => {
     click('가상A 연차별 배정 펼치기');
     click('연봉 모두 보기');
     expect([text('person-year-A-1'), text('person-year-A-2'), text('person-year-A-total')]).toEqual(['1차2027-04~2027-129개월30%15,750,000원', '2차2028-01~2028-1212개월20%14,000,000원', '합계29,750,000원']);
+    click(YEARS_OPEN);
     expect(text('year-cost-total')).toContain('29,750,000원');
   });
 });

@@ -13,7 +13,8 @@ import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
 import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_HINT, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
-import { AfterCell, FundSummary, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult, YearCostTable } from '../capacity/ReviewPlanFields';
+import { ReviewBar } from '../capacity/ReviewBar';
+import { AfterCell, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
 import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
 import { HintText, InfoTip } from '../components/HintTag';
@@ -68,6 +69,8 @@ function Review() {
   /** 이전 버전의 사람별 상한을 지웠다는 안내. 그 검토안을 처음 열 때 한 번 (D84) */
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
+  /** 하단 바의 연차별 표를 펼쳤는지. 저장하지 않고 이 화면을 떠나면 접힘 (D89) */
+  const [barOpen, setBarOpen] = useState(false);
   /** 가정으로 켜려는 검토안 (확인 창) */
   const [assuming, setAssuming] = useState<{ scenario: CapacityScenario; result: ReviewResult }>();
   // 지금 보는 검토안을 뺀 나머지 가정을 더한 데이터 (계산에만 씀, D80)
@@ -128,7 +131,9 @@ function Review() {
     });
 
   return (
-    <div className="mx-auto grid max-w-[1520px] gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
+    // 내용이 짧아도 요약 바가 화면 아래에 닿도록 높이를 채움 (상단 4rem + main 위 여백, 아래 여백은 -mb로 상쇄)
+    <div className="mx-auto -mb-6 flex min-h-[calc(100vh-4.75rem)] max-w-[1520px] flex-col">
+    <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
       <section aria-label="검토 입력" className="space-y-3">
         <div className="rounded-xl border border-sage-200 bg-white p-3">
           <div className="flex items-center justify-between">
@@ -238,6 +243,8 @@ function Review() {
           }}
         />
       )}
+    </div>
+    {result && <ReviewBar key={draft.id} result={result} open={barOpen} onToggle={setBarOpen} />}
     </div>
   );
 }
@@ -526,8 +533,6 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
           <span className="font-semibold">{FIXED_ERROR_TEXT}</span> {r.fixedErrors.map((e) => `${nameOf(e.personId)} ${fmtBp(e.rateBp)} (${fixedErrorText(e)})`).join(', ')} · 고치면 다시 배정함
         </p>
       )}
-      {r.plan && <FundSummary plan={r.plan} />}
-      {r.plan && <YearCostTable result={r} />}
       <div className="rounded-xl border border-sage-200 bg-white p-3">
         {r.verdict && !r.fixedErrors && (
           <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
@@ -586,7 +591,8 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
         </span>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white">
+      {/* relative: 표 안의 낭독용 글자(absolute)가 상자 밖으로 나가 페이지에 가로 스크롤을 만들지 않게 */}
+      <div className="relative overflow-x-auto rounded-xl border border-sage-200 bg-white">
         <table className="w-full text-sm" aria-label="사람별 검토 결과">
           <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
             <tr>
