@@ -19,7 +19,7 @@ import { tailState, type TailPersons } from '../../engine/reviewTail';
 import { TAIL_HINT, TAIL_TITLE, TailRow } from './TailPicker';
 import { btn, cx, inputCls, newId } from '../util';
 import { fmtBp } from './model';
-import { fundWhy, judgeText, KIND_LABEL, minRateText, sortReview, verdictText } from './review';
+import { fundWhy, judgeText, KIND_LABEL, minRateText, MORE_LABEL, moreBasis, sortReview, verdictText } from './review';
 
 interface Row {
   on: boolean;
@@ -61,7 +61,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
     if (!x.on) continue;
     const over = (rate: number, max: { usableBp: number; assignBp: number }, label: string) => {
       const bp = Math.round(rate * 100);
-      if (bp > max.usableBp) warnings.push(`${label}: 투입 가능 ${fmtBp(max.usableBp)}를 넘음`);
+      if (bp > max.usableBp) warnings.push(`${label}: ${MORE_LABEL} ${fmtBp(max.usableBp)}를 넘음`);
       else if (bp > max.assignBp) warnings.push(`${label}: 이번 배정 최대 ${fmtBp(max.assignBp)}를 넘음`);
     };
     const texts = x.years ? p.byYear.map((y) => ({ y, text: x.years![y.year] ?? '' })).filter((t) => t.text.trim() !== '') : [];
@@ -126,7 +126,9 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
                 <th className="px-3 py-1.5 font-medium">역할</th>
                 <th className="px-3 py-1.5 font-medium">참여율</th>
                 <th className="px-3 py-1.5 font-medium">지급구분</th>
-                <th className="px-3 py-1.5 font-medium">투입 가능</th>
+                <th className="px-3 py-1.5 font-medium">
+                  {MORE_LABEL} <span className="font-normal text-slate-500">({moreBasis(scenario)})</span>
+                </th>
                 <th className="px-3 py-1.5 font-medium">판정</th>
               </tr>
             </thead>

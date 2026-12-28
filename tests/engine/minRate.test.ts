@@ -51,6 +51,12 @@ describe('자동 배정', () => {
     const { minRate: _none, ...blank } = s;
     expect(rates(data(), blank)).toEqual({ E: 100, C: 5 });
   });
+  it("'고르게 나눠서': 1인당 최소에 못 미치면 인원을 줄이고 여유가 큰 사람부터", () => {
+    // 연봉 4,800만 × 10% = 4,800,000 → 목표 15,000,000은 7명이 아니라 3명까지. 여유 큰 순 = 가상E 100%, 가상C 82%, 가상H 70%
+    const r = rates(data(), scenario({ targetCash: 15_000_000, plan: { method: 'target', order: 'even' } }));
+    expect(Object.keys(r).sort()).toEqual(['C', 'E', 'H']);
+    expect(Object.values(r).every((x) => x >= 10)).toBe(true);
+  });
   it('남은 금액이 최소 참여율만큼도 안 되면 사람을 더 넣지 않고, 부족 원인에 최소 참여율', () => {
     // 가상E 4,800만: 10% = 4,800,000 > 목표 3,000,000
     const s = scenario({ personIds: ['E'], targetCash: 3_000_000 });

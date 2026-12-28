@@ -1,15 +1,15 @@
-/** 신규 과제 검토의 배정 방식·연구책임자·여유 남기기 입력과 배정 결과 (D81). 계산은 engine/reviewPlan.ts */
+/** 신규 과제 검토의 배정 방식·연구책임자·여유 남기기 입력과 연차별 금액 표 (D81·D86). 계산은 engine/reviewPlan.ts, 결과 화면은 ReviewResults.tsx */
 import { Fragment, type ReactNode } from 'react';
 import type { CapacityScenario, ReviewMargin, ReviewPlanInput } from '../../domain/types';
 import { scenarioProject } from '../../engine/capacity';
 import { leadProblem, leadRate, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
 import { FundChip } from '../components/Fund';
 import { Field, OptionalMoneyInput, PercentInput } from '../components/inputs';
-import { Secret, SecretGroup } from '../components/Secret';
+import { SecretGroup } from '../components/Secret';
 import { InfoTip } from '../components/HintTag';
-import { cx, fmtNum, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
+import { cx, fmtNum, fmtWon, inputCls } from '../util';
 import { fmtBp, withYearTargets } from './model';
-import { AMEND_HINT, AMEND_OPTION, AMEND_PLAN, AMEND_TAG, APPLY_PLAN, afterLeftText,fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts, YEAR_COST_TITLE, yearCostNote } from './review';
+import { AMEND_HINT, AMEND_OPTION, AMEND_PLAN, AMEND_TAG, APPLY_PLAN, fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, YEAR_COST_TITLE, yearCostNote } from './review';
 
 type Edit = (fn: (s: CapacityScenario) => CapacityScenario) => void;
 /** 값이 undefined인 항목은 뺌 */
@@ -186,17 +186,6 @@ export function MarginFields({ draft, edit }: { draft: CapacityScenario; edit: E
   );
 }
 
-function Item({ label, testId, warn, children }: { label: string; testId: string; warn?: boolean; children: ReactNode }) {
-  return (
-    <div className="rounded-lg bg-sage-50 p-2">
-      <dt className="text-[13px] text-slate-600">{label}</dt>
-      <dd className={cx('font-semibold tabular-nums', warn && 'text-orange-700')} data-testid={testId}>
-        {children}
-      </dd>
-    </div>
-  );
-}
-
 /** 하단 바를 펼쳤을 때의 배정 요약: 현금·현물 각각 목표 / 직접 배정 / 자동 배정 (D84). 남은 금액은 바에 있어 뺌 (D89) */
 export function FundSummary({ plan }: { plan: NonNullable<ReviewResult['plan']> }) {
   return (
@@ -350,81 +339,5 @@ export function PersonYears({ plan, person }: { plan: NonNullable<ReviewResult['
         </table>
       )}
     </SecretGroup>
-  );
-}
-
-/** 배정 결과: 목표 대비, 부족 원인, 배정 후 상태 */
-export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScenario; plan: NonNullable<ReviewResult['plan']>; nameOf: (id: string) => string }) {
-  const { after, toCash } = plan;
-  const notes = [
-    plan.extra > 0 ? `필요 인원보다 참여연구원 ${plan.extra}명 더 배정` : '',
-    plan.noSalary > 0 ? `연봉 미입력 ${plan.noSalary}명은 금액에서 빠짐` : '',
-    plan.method === 'target' && plan.targets.length === 0 ? `목표 금액이 없어 ${scenario.staffing ? '최소 참여율만' : '직접 넣은 사람만'} 넣음` : '',
-  ].filter(Boolean);
-  const reserve = reserveText(after);
-  return (
-    <div className="space-y-2 rounded-xl border border-sage-200 bg-white p-3 text-sm" data-testid="plan-result">
-      <h3 className="font-semibold">
-        배정 결과{plan.amended && ` · ${APPLY_PLAN}`} · {METHOD_LABEL[plan.method]}
-        {plan.method === 'target' && plan.targets.length > 0 && <span className="text-[13px] font-normal text-slate-600"> ({ORDER_LABEL[scenario.plan?.order ?? 'room']})</span>}
-      </h3>
-      {plan.targets.length > 0 && (
-        <ul className="space-y-1" data-testid="plan-targets">
-          {plan.targets.map((t) => {
-            const x = targetTexts(t);
-            return (
-              <li key={`${t.year ?? 0}-${t.kind}`} className="tabular-nums">
-                <span className={cx('font-semibold', x.state === 'ok' ? 'text-brand-800' : 'text-orange-700')}>{x.text}</span>
-                {x.why && <span className="block text-[13px] text-slate-600">{x.why}</span>}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {toCash && (
-        <p className="text-[13px] text-slate-600" data-testid="plan-to-cash">
-          참고: {toCash.personIds.map(nameOf).join(', ')} {toCash.personIds.length}명을 현물에서 현금으로 바꾸면 현금{' '}
-          {toCash.personIds.length === 1 ? <Secret kind="personAmount" text={fmtWon(toCash.gain)} label={`${nameOf(toCash.personIds[0]!)} 현금 전환 금액`} /> : fmtWon(toCash.gain)} 더 채움 ·{' '}
-          {toCash.short > 0 ? `그래도 ${fmtWon(toCash.short)} 부족` : '부족 해소'}
-          {toCash.inKindLoss > 0 && ` · 현물 배정은 ${fmtWon(toCash.inKindLoss)} 줄어듦`}
-        </p>
-      )}
-      {/* 배정 금액 합계는 하단 바에 (D89) */}
-      {notes.length > 0 && (
-        <p className="text-[13px] text-slate-600 tabular-nums" data-testid="plan-notes">
-          {notes.join(' · ')}
-        </p>
-      )}
-      <dl className="grid grid-cols-1 gap-2 md:grid-cols-[2fr_1fr_1fr]" aria-label="배정 후 상태">
-        <Item label="배정 후 회사 전체 잔여 (사업기간 재직 전원)" testId="after-left" warn={after.reserveShortBp > 0}>
-          {afterLeftText(after)}
-          {reserve && <span className="block text-[13px] font-medium">{reserve}</span>}
-        </Item>
-        <Item label="배정 후 95% 이상" testId="after-busy">
-          {tallyText(after.busy)}
-        </Item>
-        <Item label="배정 후 동시수행 상한" testId="after-full">
-          {tallyText(after.full)}
-        </Item>
-      </dl>
-    </div>
-  );
-}
-
-/** 사람별 표 '배정 결과'의 둘째 줄: '합계 30% · 잔여 70%' */
-export function AfterCell({ plan, person, limitBp }: { plan: ReviewResult['plan']; person: ReviewPerson; /** 참여율 상한 (상태 색 기준) */ limitBp: number }) {
-  const x = plan?.people[person.personId];
-  if (!x) return null;
-  const tone = rateTone(x.totalBp, limitBp);
-  return (
-    <span className="block text-[13px] text-slate-600">
-      <span className="whitespace-nowrap">
-        합계{' '}
-        <span className={RATE_TONE_TEXT[tone]} data-tone={tone}>
-          {fmtBp(x.totalBp)}
-        </span>
-      </span>{' '}
-      · <span className="whitespace-nowrap">잔여 {fmtBp(x.leftBp)}</span>
-    </span>
   );
 }

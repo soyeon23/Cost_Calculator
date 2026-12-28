@@ -1,12 +1,12 @@
 /**
- * 지급구분 표시 (D82): 현금과 현물은 같은 모양의 채운 칩, 색만 다름(현금 파랑 · 현물 주황 바탕). 표·드롭다운·요약 카드·툴팁이 모두 이 색을 쓴다.
- * 초록은 앱 기본색이라 쓰지 않는다. 상태의 주의(주황 글씨)와는 채운 바탕 + 진한 글씨로 구분한다.
+ * 지급구분 표시 (D82·D100): 현금과 현물은 같은 모양의 채운 칩, 색만 다름(현금 파랑 · 현물 보라 바탕). 표·드롭다운·요약 카드·툴팁이 모두 이 색을 쓴다.
+ * 초록은 앱 기본색, 주황은 주의, 빨강은 오류 전용이라 쓰지 않는다.
  */
 import type { FundKind } from '../../engine/fundKind';
 import { cx } from '../util';
 
 const LABEL: Record<FundKind, string> = { cash: '현금', inKind: '현물' };
-export const FUND_TONE: Record<FundKind, string> = { cash: 'bg-blue-100 text-blue-800', inKind: 'bg-orange-200 text-orange-950' };
+export const FUND_TONE: Record<FundKind, string> = { cash: 'bg-blue-100 text-blue-800', inKind: 'bg-purple-100 text-purple-900' };
 
 export function FundChip({ kind, title, className }: { kind: FundKind; title?: string; className?: string }) {
   return (
@@ -34,4 +34,4 @@ export function FundWords({ text }: { text: string }) {
 }
 
 /** 지급구분을 고르는 칸(select): 고른 값의 색. 다르게 섞여 있으면 색 없음 */
-export const fundSelectCls = (kind: FundKind | undefined) => (kind === 'cash' ? 'bg-blue-100! text-blue-800! border-blue-200!' : kind === 'inKind' ? 'bg-orange-200! text-orange-950! border-orange-300!' : undefined);
+export const fundSelectCls = (kind: FundKind | undefined) => (kind === 'cash' ? 'bg-blue-100! text-blue-800! border-blue-200!' : kind === 'inKind' ? 'bg-purple-100! text-purple-900! border-purple-200!' : undefined);

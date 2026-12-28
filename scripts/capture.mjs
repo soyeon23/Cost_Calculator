@@ -10,7 +10,7 @@
 //   --specialist 를 붙이면 회사 설정의 '전문연구사업자 신고'를 켜고 캡처
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 //   --open-review <검토안 이름>[,<이전 검토안 이름>] 을 붙이면 저장한 검토안을 열어 배정 참여율을 바꿔 가며 캡처
-//   --widths <검토안 이름> 을 붙이면 신규 과제 검토를 폭 1440·1280·1100·700으로 바꿔 가며 가로 넘침을 재고 캡처
+//   --widths <검토안 이름> 을 붙이면 신규 과제 검토를 폭 1440·1280·1100·700으로 바꿔 가며 가로 넘침을 재고 캡처 (--at 1440,1280 이면 그 폭만)
 //   --create <검토안 이름> 을 붙이면 과제 만들기 창의 끝자리 조정 인원과 만든 과제의 정보 화면을 캡처
 //   --amend <검토안 이름> 을 붙이면 공고일 기준 최대와 협약변경 반영 계획, 참여율 현황의 '협약변경 시 +n%'를 캡처
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
@@ -79,7 +79,8 @@ try {
   });
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const ev = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
-  const click = (label) => ev(`(() => { const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}); if(!b) return false; b.click(); return true; })()`);
+  /** 글자로 단추를 누름. '▸'·'▾'는 신규 과제 검토의 첫 사람 줄을 펼치고 접음 */
+  const click = (label) => ev(`(() => { const b=${label === '▸' || label === '▾' ? "document.querySelector('[data-expand]') ?? " : ''}[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}); if(!b) return false; b.click(); return true; })()`);
   const shot = async (name, full = false) => {
     await sleep(500);
     const params = { format: 'png', captureBeyondViewport: full };
@@ -251,7 +252,7 @@ try {
       if (m.page > 0 || m.table > 0) problems.push(`${where}: 가로 스크롤`);
     };
     const toTable = () => ev(`(() => { const t = document.querySelector('[aria-label="사람별 검토 결과"]'); window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 120); })()`);
-    for (const width of [1440, 1280, 1100, 1099, 700]) {
+    for (const width of opt('at', '1440,1280,1100,1099,700').split(',').map(Number)) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1.25, mobile: false });
       for (const folded of [false, true]) {
         const name = `${width}-${folded ? 'folded' : 'open'}`;

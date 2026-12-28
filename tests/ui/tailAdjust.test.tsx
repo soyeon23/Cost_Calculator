@@ -94,7 +94,7 @@ describe('급여 정산 기능을 끈 상태', () => {
     const bar = () => ['bar-cash', 'bar-total', 'bar-left-cash'].map((id) => screen.getByTestId(id).textContent);
     const choose = (value: string) => fireEvent.change(screen.getByLabelText('현금 끝자리 조정 인원'), { target: { value } });
     expect(bar()).toEqual(['55,221,000원', '55,221,000원', '0원']);
-    expect(screen.getByTestId('plan-targets').textContent).toBe('현금 목표 채움 · 잔액 없음 (목표 55,221,000원 · 배정 55,221,000원 · 끝자리 조정 21,000원 포함)');
+    expect(screen.getByTestId('plan-targets').textContent).toBe('현금 100% 목표 55,221,000원');
     click('연차별 보기 ▴');
     expect(screen.getByTestId('year-cost-1').textContent).toContain('27,600,000원');
     expect(screen.getByTestId('year-cost-2').textContent).toContain('27,621,000원');
@@ -105,8 +105,8 @@ describe('급여 정산 기능을 끈 상태', () => {
     choose('B');
     expect(bar()).toEqual(['55,221,000원', '55,221,000원', '0원']);
     click('연봉 모두 보기');
-    expect(screen.getByTestId('pick-A').textContent).toContain('36,000,000원');
-    expect(screen.getByTestId('pick-B').textContent).toContain('19,221,000원');
+    expect(screen.getByTestId('amount-A').textContent).toContain('36,000,000원');
+    expect(screen.getByTestId('amount-B').textContent).toContain('19,221,000원');
   });
 
   it('금액 줄: 남은 금액이 없으면 맞출 금액 없음, 목표가 없으면 줄이 없음', () => {

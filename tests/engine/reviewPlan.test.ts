@@ -219,7 +219,7 @@ describe('여유 남기기', () => {
   });
   it('배정 후 상태: 회사 전체 잔여 401% → 311%, 그중 3책5공 상한 가상G 40%', () => {
     const { after, people } = computeReview(data(), s).plan!;
-    expect(after).toEqual({ leftBp: 31_100, blockedBp: 4000, reserveBp: 0, reserveShortBp: 0, busy: { people: 1, added: 0 }, full: { people: 1, added: 0 } });
+    expect(after).toEqual({ beforeBp: 40_100, leftBp: 31_100, blockedBp: 4000, reserveBp: 0, reserveShortBp: 0, busy: { people: 1, added: 0, ids: ['A'] }, full: { people: 1, added: 0, ids: ['G'] } });
     expect([people.B, people.G]).toEqual([{ totalBp: 6000, leftBp: 4000, amount: 9_600_000 }, { totalBp: 6000, leftBp: 4000 }]);
   });
   it('예비 여유는 쓸 수 있는 잔여로 판단. 필요 인력만으로 넘으면 막지 않고 모자란 만큼 알림', () => {
@@ -230,7 +230,7 @@ describe('여유 남기기', () => {
     // 쓸 수 있는 잔여 361%, 최소 20%를 넣으면 341%, 41%만 더 올릴 수 있음
     const t = scenario({ margin: { reserve: 300 }, targetCash: 100_000_000 });
     const r = review(data(), t);
-    expect([r.rate('B'), r.rate('C'), r.plan!.after]).toEqual([10, 51, { leftBp: 34_000, blockedBp: 4000, reserveBp: 30_000, reserveShortBp: 0, busy: { people: 1, added: 0 }, full: { people: 1, added: 0 } }]);
+    expect([r.rate('B'), r.rate('C'), r.plan!.after]).toEqual([10, 51, { beforeBp: 40_100, leftBp: 34_000, blockedBp: 4000, reserveBp: 30_000, reserveShortBp: 0, busy: { people: 1, added: 0, ids: ['A'] }, full: { people: 1, added: 0, ids: ['G'] } }]);
     expect(r.target).toEqual({ kind: 'cash', target: 100_000_000, got: 23_160_000, short: { amount: 76_840_000, reserve: 35_160_000, cap: 0, people: 41_680_000 } });
     // 채울 수 있는 목표면 모두 예비 여유 때문
     expect(review(data(), { ...t, targetCash: 30_000_000 }).target!.short).toEqual({ amount: 6_840_000, reserve: 6_840_000, cap: 0, people: 0 });

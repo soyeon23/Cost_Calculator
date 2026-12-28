@@ -56,18 +56,20 @@ describe('신규 과제 검토', () => {
     expect(screen.getByText('공고일 (신청 기준일)')).toBeTruthy();
     expect(text('announce-empty')).toBe('공고일을 넣으면 그 날짜 기준으로 계산 (지금은 오늘 2027-02-15 기준)');
     expect(tip(screen.getByTestId('max-B'))).toContain('1차: 최대 30% = 1인 상한 100% − 기존 참여율 70% (오늘 2027-02-15 기준: A과제 70%)');
+    expect(text('more-basis')).toBe('오늘 기준');
     type('공고일', '2027-09-10');
     fireEvent.blur(screen.getByLabelText('공고일'));
     expect(screen.queryByTestId('announce-empty')).toBeNull();
-    expect(text('max-B')).toBe('최대 100%');
-    expect(text('later-B')).toBe('');
+    expect(text('max-B')).toBe('100%');
+    expect(text('more-basis')).toBe('공고일 기준');
+    expect(screen.queryByTestId('later-B')).toBeNull();
   });
 
   it("'협약변경 반영 계획 보기'는 기본 끔. 켜면 신청 계획과 나눠 보이고 '협약변경 필요'", () => {
     open();
     const box = () => screen.getByLabelText(/협약변경 반영 계획 보기/, { selector: 'input' }) as HTMLInputElement;
     expect([box().checked, screen.queryByTestId('bar-amended'), screen.queryByText('협약변경 필요')]).toEqual([false, null, null]);
-    expect(text('later-B')).toBe('2027-09~ 100% (A과제)');
+    expect(text('later-B')).toBe('협약변경 시2027-09~ 100%');
     fireEvent.click(box());
     expect(text('bar-amounts')).toMatch(/^신청 계획.*32,400,000원/);
     expect([text('bar-amended-cash'), text('bar-amended-total')]).toEqual(['99,600,000원', '99,600,000원']);
@@ -80,7 +82,7 @@ describe('신규 과제 검토', () => {
     const cells = (name: RegExp) => within(table.getByRole('row', { name })).getAllByRole('cell').map((x) => x.textContent);
     expect(cells(/^1차/).slice(-7)).toEqual(['3,600,000원', '0원', '3,600,000원', '3,600,000원', '0원', '3,600,000원', '']);
     expect(cells(/^2차/).slice(-7)).toEqual(['14,400,000원', '0원', '14,400,000원', '48,000,000원', '0원', '48,000,000원', '협약변경 필요']);
-    click('가상B 연차별 배정 펼치기');
+    click('가상B 자세히 펼치기');
     expect(text('person-year-B-2')).toMatch(/30%.*100%.*협약변경 필요$/);
     expect(text('person-year-B-1')).not.toContain('협약변경');
     expect(document.body.innerHTML).not.toMatch(/person-year-B-2[^]*?48,000,000[^]*?person-year-B-3/); // 사람별 금액은 가린 채

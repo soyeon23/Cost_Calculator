@@ -179,6 +179,13 @@ export interface AmendedPlan {
   changed: { year: number; personIds: string[] }[];
 }
 
+/** 주의 인원: 수, 이번 배정으로 늘어난 수, 사람 */
+export interface Tally {
+  people: number;
+  added: number;
+  ids: string[];
+}
+
 export interface ReviewPlan {
   method: PlanOptions['method'];
   targets: ReviewTargetResult[];
@@ -201,6 +208,8 @@ export interface ReviewPlan {
   /** 연차별 목표에서 '협약변경 반영 계획 보기'를 켰을 때만. 위의 값들은 늘 신청 계획 */
   amended?: AmendedPlan;
   after: {
+    /** 과제 기간에 재직하는 전원의 배정 전 잔여 합 (이번 배정이 없을 때, D100) */
+    beforeBp: number;
     /** 과제 기간에 재직하는 전원의 배정 후 잔여 합 */
     leftBp: number;
     /** 그중 동시수행 상한이라 새 과제에 쓸 수 없는 잔여 */
@@ -209,8 +218,8 @@ export interface ReviewPlan {
     /** 쓸 수 있는 잔여가 예비 여유보다 모자란 만큼 */
     reserveShortBp: number;
     /** 총 참여율 95% 이상 / 동시수행 상한에 닿은 인원과 그중 이번 배정으로 늘어난 인원 */
-    busy: { people: number; added: number };
-    full: { people: number; added: number };
+    busy: Tally;
+    full: Tally;
   };
 }
 
@@ -643,11 +652,14 @@ function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions, p
   const sums = { cash: 0, inKind: 0 };
   const direct = { cash: 0, inKind: 0 };
   const none = new Map<string, number[]>();
-  const tally = { busy: { people: 0, added: 0 }, full: { people: 0, added: 0 } };
-  const count = (x: { people: number; added: number }, now: boolean, before: boolean) => {
-    if (now) x.people++;
-    if (now && !before) x.added++;
+  const tally: { busy: Tally; full: Tally } = { busy: { people: 0, added: 0, ids: [] }, full: { people: 0, added: 0, ids: [] } };
+  const count = (x: Tally, id: string, now: boolean, before: boolean) => {
+    if (!now) return;
+    x.people++;
+    x.ids.push(id);
+    if (!before) x.added++;
   };
+  let beforeBp = 0;
   let leftBp = 0;
   let blockedBp = 0;
   let noSalary = 0;
@@ -657,10 +669,11 @@ function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions, p
     const totalBp = Math.max(...p.segs.map((x, i) => (x.active ? x.usedBp + (rates?.[i] ?? 0) : 0)));
     const left = leftAfter(p, run.rates);
     const blocked = blockedAfter(p, run.rates);
+    beforeBp += leftAfter(p, none);
     leftBp += left;
     if (blocked) blockedBp += left;
-    count(tally.busy, totalBp >= CHECK_YEARS_BP, used >= CHECK_YEARS_BP);
-    count(tally.full, blocked, blockedAfter(p, none));
+    count(tally.busy, p.id, totalBp >= CHECK_YEARS_BP, used >= CHECK_YEARS_BP);
+    count(tally.full, p.id, blocked, blockedAfter(p, none));
     let amount: number | undefined;
     if (rates) {
       const known = p.segs.some((x) => x.active && x.perBp !== undefined);
@@ -679,7 +692,7 @@ function describe(people: readonly PlanPerson[], run: PlanRun, o: PlanOptions, p
     }
     out[p.id] = { totalBp, leftBp: left, ...(amount !== undefined ? { amount } : {}) };
   }
-  return { method: o.method, ...sums, direct, extra: o.staffing ? run.extra : 0, noSalary, people: out, years, after: { leftBp, blockedBp, reserveBp: o.reserveBp, reserveShortBp: Math.max(0, o.reserveBp - (leftBp - blockedBp)), ...tally } };
+  return { method: o.method, ...sums, direct, extra: o.staffing ? run.extra : 0, noSalary, people: out, years, after: { beforeBp, leftBp, blockedBp, reserveBp: o.reserveBp, reserveShortBp: Math.max(0, o.reserveBp - (leftBp - blockedBp)), ...tally } };
 }
 
 /** [이 구성으로 과제 만들기]: 과제 1개 + 사람마다 총 사업기간 참여율 배정 한 줄(과제 기간 ∩ 재직 기간), 연차마다 다르면 연차별 배정. 재원은 고른 지급구분에 맞는 값 (D77) */

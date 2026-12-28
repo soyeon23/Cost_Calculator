@@ -2,29 +2,22 @@
  * 신규 과제 검토 (개편 4차 G3, D68): 왼쪽 입력, 오른쪽 결과. 입력을 바꾸면 바로 다시 계산하고 실제 과제·배정은 바꾸지 않는다.
  * 저장은 가상 과제(capacityScenarios)를 그대로 쓴다. 급여 정산 기능을 켜면 월별 금액·필요 인상률을 보는 '월별 상세'로 바꿔 볼 수 있다.
  */
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
-import { monthRange, ymOf } from '../../domain/yearMonth';
-import { resolvePreset } from '../../rules';
 import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
-import type { FundKind } from '../../engine/fundKind';
 import { scenarioMinRate } from '../../engine/minRate';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { reviewWithTail, type TailState } from '../../engine/reviewTail';
 import { appStore, useApp, useSettlement } from '../../store';
-import { fmtBp, newDraft, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
-import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeChip, KIND_LABEL, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, MIN_RATE_HINT, MIN_RATE_LABEL, MIN_RATE_RULE, minRateText, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, USABLE_HINT, verdictText, type StaffingForm } from '../capacity/review';
+import { newDraft, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
+import { ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText, fundNote, MARGIN_TITLE, marginText, MIN_RATE_HINT, MIN_RATE_LABEL, MIN_RATE_RULE, minRateText, MORE_LABEL, picksText, PLAN_NOTICE, problemText, readStaffing, REVIEW_NOTICE, staffingForm, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ReviewBar } from '../capacity/ReviewBar';
-import { AfterCell, AmendTag, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
-import { ExportButton } from '../components/ExportDialog';
-import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
-import { HintText, InfoTip } from '../components/HintTag';
-import { LimitCount, LimitTip } from '../components/LimitCount';
+import { LeadPicker, MarginFields, PlanFields } from '../capacity/ReviewPlanFields';
+import { Results } from '../capacity/ReviewResults';
+import { InfoTip } from '../components/HintTag';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
-import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretGroup, SecretScope } from '../components/Secret';
-import { navStore } from '../nav';
-import { btn, cx, fmtWon, inputCls, newId, todayDate } from '../util';
+import { btn, cx, inputCls, newId, todayDate } from '../util';
 import { CapacityPage } from './CapacityPage';
 
 export function ReviewPage() {
@@ -101,6 +94,7 @@ function Review() {
   const { result, tail } = useMemo((): { result?: ReviewResult; tail?: TailState } => (pe ? {} : reviewWithTail(dataset, scenario, computeReview(basis, scenario, today))), [dataset, basis, scenario, pe, today]);
 
   const edit = (fn: (s: CapacityScenario) => CapacityScenario) => {
+    setErrors([]);
     setDraft(fn);
     setMsg(undefined);
   };
@@ -193,29 +187,14 @@ function Review() {
             </ul>
           )}
         </div>
-        <ReviewForm dataset={dataset} draft={draft} result={result} staffing={need.staffing} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); }} />
-        <ErrorList errors={errors.length > 0 ? errors : need.errors} />
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={cx(btn.base, btn.primary)} onClick={save}>
-            {saved.some((x) => x.id === draft.id) ? '변경 저장' : '검토안 저장'}
-          </button>
-          <ExportButton />
-          {msg && (
-            <span role="status" className="text-[13px] text-slate-600">
-              {msg}
-            </span>
-          )}
-        </div>
+        <ReviewForm dataset={dataset} draft={draft} result={result} staffing={need.staffing} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); setErrors([]); }} />
+        {/* 저장을 눌렀으면 같은 오류가 하단 바에 다른 오류와 함께 나옴 */}
+        {errors.length === 0 && <ErrorList errors={need.errors} />}
       </section>
 
       <section aria-label="검토 결과" className="min-w-0 space-y-3">
-        {/* 접은 동안에도 입력 쪽의 오류와 저장 안내를 볼 수 있게 */}
-        {folded && <ErrorList errors={errors.length > 0 ? errors : need.errors} />}
-        {folded && msg && (
-          <p role="status" className="text-[13px] text-slate-600">
-            {msg}
-          </p>
-        )}
+        {/* 접은 동안에도 입력 쪽의 오류를 볼 수 있게 */}
+        {folded && errors.length === 0 && <ErrorList errors={need.errors} />}
         {notice && (
           <p role="status" data-testid="caps-removed" className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
             {notice}
@@ -229,14 +208,14 @@ function Review() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
-          <Results scenario={scenario} result={result} onCreate={() => setCreating(true)} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} onFixed={setFixed} />
+          <Results scenario={scenario} result={result} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} onFixed={setFixed} />
         )}
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}
         </p>
         <p role="note" className="flex items-center gap-1 text-[13px] text-slate-600">
-          투입 가능 참여율은 남은 참여율을 모두 쓴다고 가정한 상한
-          <InfoTip label="투입 가능 참여율과 지급구분 기준" hint={`${REVIEW_NOTICE}\n${fundNote(dataset.company)}`} />
+          '{MORE_LABEL}'은 남은 참여율을 모두 쓴다고 가정한 상한
+          <InfoTip label="참여율과 지급구분 기준" hint={`${REVIEW_NOTICE}\n${fundNote(dataset.company)}`} />
         </p>
       </section>
       {assuming && (
@@ -264,7 +243,20 @@ function Review() {
         />
       )}
     </div>
-    {result && <ReviewBar key={draft.id} result={result} tail={tail} open={barOpen} folded={folded} onToggle={setBarOpen} onTail={(kind, id) => edit((s) => ({ ...s, tailPersons: { ...s.tailPersons, [kind]: id } }))} />}
+    <ReviewBar
+      key={draft.id}
+      result={result}
+      tail={tail}
+      open={barOpen}
+      folded={folded}
+      saveLabel={saved.some((x) => x.id === draft.id) ? '변경 저장' : '검토안 저장'}
+      message={msg}
+      errors={errors}
+      onToggle={setBarOpen}
+      onTail={(kind, id) => edit((s) => ({ ...s, tailPersons: { ...s.tailPersons, [kind]: id } }))}
+      onSave={save}
+      onCreate={() => setCreating(true)}
+    />
     </div>
   );
 }
@@ -512,319 +504,3 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-function Stat({ label, testId, hint, children }: { label: string; testId: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="rounded-lg bg-sage-50 p-2">
-      <dt className="text-[13px] text-slate-600">
-        <FundWords text={label} /> {hint && <InfoTip label={`${label} 설명`} hint={hint} />}
-      </dt>
-      <dd className="text-lg font-semibold tabular-nums" data-testid={testId}>
-        {children}
-      </dd>
-    </div>
-  );
-}
-
-/** 금액 칸 (D87·D95): 사업기간에 적용되는 연봉과 최대 인건비를 두 줄로, 눈 버튼과 연필은 한 번만. 연봉 미입력이면 글자를 눌러 수정 창으로 */
-function MoneyCell({ person: p }: { person: ReviewResult['persons'][number] }) {
-  const edit = () => navStore.getState().openPanel({ kind: 'person', id: p.personId, section: 'salary' });
-  if (p.salaries.length === 0)
-    return (
-      <button type="button" data-testid={`salary-${p.personId}`} className="text-[13px] whitespace-nowrap text-brand-700 hover:underline" aria-label={`${p.name} 연봉 미입력 · 인력 정보 수정`} onClick={edit}>
-        연봉 미입력
-      </button>
-    );
-  const label = 'text-[13px] text-slate-500';
-  return (
-    <SecretGroup label={`${p.name} 연봉·최대 인건비`}>
-      {(money, eye) => (
-        <span className="inline-flex items-start gap-1">
-          <span className="text-left whitespace-pre">
-            <span className="block">
-              <span className={label}>연봉 </span>
-              <span data-testid={`salary-${p.personId}`}>{money(salaryText(p))}</span>
-            </span>
-            <span className="block">
-              <span className={label}>최대 </span>
-              <span data-testid={`cost-${p.personId}`}>{p.amount === undefined ? '-' : money(fmtWon(p.amount))}</span>
-            </span>
-          </span>
-          <span className="flex flex-col">
-            {eye}
-            <button type="button" title="인력 정보 수정" aria-label={`${p.name} 인력 정보 수정`} className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-sage-100 hover:text-slate-700" onClick={edit}>
-              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
-              </svg>
-            </button>
-          </span>
-        </span>
-      )}
-    </SecretGroup>
-  );
-}
-
-/** 투입 가능 참여율 아래의 기존 과제 종료 시점 (D88·D95): 시점마다 한 줄 '2027-09~ 100% (A과제)'. 줄 가운데에서 넘어가지 않고, 긴 이름은 줄이고 전체 이름은 설명으로 */
-function LaterLines({ person: p }: { person: ReviewResult['persons'][number] }) {
-  if (p.later.length === 0) return null;
-  return (
-    <ul className="text-xs font-normal text-slate-500" aria-label={`${p.name} ${LATER_TITLE}`}>
-      {p.later.map((x) => (
-        <li key={x.from} className="flex justify-end gap-1 whitespace-nowrap">
-          <span>
-            {x.from}~ {fmtBp(x.bp)}{' '}
-          </span>
-          <HintText hint={x.projects.map(laterName).join('\n')} className="max-w-20 truncate">
-            ({x.projects.map(laterName).join('·')})
-          </HintText>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** '1차 20% · 2차 30%': 항목 가운데에서는 줄이 넘어가지 않게 */
-const Unbroken = ({ text }: { text: string }) =>
-  text.split(' · ').map((x, i) => (
-    <Fragment key={i}>
-      {i > 0 && ' · '}
-      <span className="whitespace-nowrap">{x}</span>
-    </Fragment>
-  ));
-
-const CHIP_TONE = { red: 'bg-red-50 text-red-800', orange: 'bg-orange-50 text-orange-800' } as const;
-
-interface ResultsProps {
-  scenario: CapacityScenario;
-  result: ReviewResult;
-  onCreate: () => void;
-  onFund: (personId: string, fund: FundKind) => void;
-  onFixed: (personId: string, rate: number | undefined) => void;
-}
-
-function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProps) {
-  const s = r.summary;
-  const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
-  const pickOf = (id: string) => r.proposal?.find((x) => x.personId === id);
-  const presets = useApp((x) => x.dataset.presets);
-  const limitBp = resolvePreset(presets, scenario.rulePresetId).maxTotalRate * 100;
-  const maxCost = maxCostHint(monthRange(ymOf(scenario.start), ymOf(scenario.end)).length);
-  const errorOf = (id: string) => r.fixedErrors?.find((x) => x.personId === id);
-  const byYear = scenario.plan?.method === 'target' && scenario.targetByYear !== undefined;
-  /** 연차별 참여율·금액을 펼친 사람 (D86) */
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const flip = (id: string) => setOpened((now) => new Set(now.has(id) ? [...now].filter((x) => x !== id) : [...now, id]));
-  const direct = r.persons.some((p) => (scenario.fixedRates?.[p.personId] ?? 0) > 0);
-  // 표 상자가 좁으면(1010px 미만, 연봉을 모두 펼친 7열이 들어가는 폭) 줄마다 12칸 격자로 접고 칸 위에 열 이름을 적음 (D95)
-  const th = 'px-2 py-1.5 font-medium whitespace-nowrap @max-[1010px]:py-0.5';
-  const td = 'px-2 py-1.5 align-top @max-[1010px]:text-left @max-[1010px]:before:block @max-[1010px]:before:text-xs @max-[1010px]:before:font-normal @max-[1010px]:before:text-slate-500 @max-[1010px]:before:content-[attr(data-label)]';
-  return (
-    <>
-      {r.fixedErrors && (
-        <p role="alert" data-testid="fixed-errors" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          <span className="font-semibold">{FIXED_ERROR_TEXT}</span> {r.fixedErrors.map((e) => `${nameOf(e.personId)} ${fmtBp(e.rateBp)} (${fixedErrorText(e)})`).join(', ')} · 고치면 다시 배정함
-        </p>
-      )}
-      <div className="rounded-xl border border-sage-200 bg-white p-3">
-        {r.verdict && !r.fixedErrors && (
-          <p data-testid="review-verdict" className={cx('mb-2 text-lg font-bold', r.verdict.ok ? 'text-brand-800' : 'text-orange-700')}>
-            {verdictText(r.verdict)}
-          </p>
-        )}
-        <dl className="grid grid-cols-2 gap-2 md:grid-cols-4" aria-label="검토 요약">
-          <Stat label="투입 가능 참여율 합" testId="review-usable">
-            {fmtBp(s.usableBp)} <span className="text-sm font-medium text-slate-600">({headcount(s.usableBp)})</span>
-          </Stat>
-          <Stat label={scenario.staffing?.kind === 'roles' ? '최소 참여율을 만족하는 인원' : '참여할 수 있는 인원'} testId="review-people">
-            {s.people}명
-          </Stat>
-          <Stat label="최대 인건비 · 현물" hint={maxCost} testId="review-inKind">
-            {fmtWon(s.inKind)}
-          </Stat>
-          <Stat label="최대 인건비 · 현금" hint={maxCost} testId="review-cash">
-            {fmtWon(s.cash)}
-          </Stat>
-        </dl>
-        {r.persons.some((p) => p.specialist) && (
-          <p className="mt-2 text-[13px] text-orange-700" data-testid="review-specialist">
-            {SPECIALIST_CAUTION}
-          </p>
-        )}
-        {(s.noSalary > 0 || s.undecided > 0) && (
-          <p className="mt-2 text-[13px] text-slate-600" data-testid="review-notes">
-            {[s.noSalary > 0 ? `연봉 미입력 ${s.noSalary}명은 인건비에서 빠짐` : '', s.undecided > 0 ? `참여율 미정 ${s.undecided}명은 미정을 0%로 보고 계산` : ''].filter(Boolean).join(' · ')}
-          </p>
-        )}
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-sage-100 pt-3 text-sm">
-          {r.proposal && (
-            <p data-testid="review-proposal">
-              <span className="font-semibold">배정 제안</span> <FundWords text={proposalText(r.proposal, scenario, nameOf)} />
-            </p>
-          )}
-          <button type="button" className={cx(btn.base, btn.secondary, 'ml-auto')} disabled={r.fixedErrors !== undefined} title={r.fixedErrors ? FIXED_ERROR_TEXT : undefined} onClick={onCreate}>
-            이 구성으로 과제 만들기
-          </button>
-        </div>
-      </div>
-
-      {r.plan && <PlanResult scenario={scenario} plan={r.plan} nameOf={nameOf} />}
-
-      {/* 표 바로 위 한 줄: 목표 안내(목표를 넣기 전만) + 오른쪽 끝 '연봉 모두 보기' */}
-      <div className="flex flex-wrap items-center gap-2">
-        {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && (
-          <p data-testid="review-no-target" className="flex-1 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
-            목표 금액을 넣으면 사람별 배정이 채워집니다
-          </p>
-        )}
-        <span className="ml-auto flex items-center gap-1.5">
-          <RevealAllButton />
-          <InfoTip label="연봉 가리기 설명" hint={PERSON_AMOUNT_NOTE} />
-        </span>
-      </div>
-
-      {/* relative: 표 안의 낭독용 글자(absolute)가 상자 밖으로 나가 페이지에 가로 스크롤을 만들지 않게 */}
-      <div className="@container relative overflow-x-auto rounded-xl border border-sage-200 bg-white" data-review-table>
-        <table className="w-full text-sm @max-[1010px]:block" aria-label="사람별 검토 결과">
-          <thead className="bg-sage-50 text-left text-[13px] text-slate-600 @max-[1010px]:block">
-            <tr className="@max-[1010px]:flex @max-[1010px]:flex-wrap">
-              <th className={th}>이름</th>
-              <th className={th}>
-                금액 <InfoTip label="금액 설명" hint={`연봉 = 사업기간에 적용되는 연봉\n최대 = 최대 인건비: ${maxCost}`} />
-              </th>
-              <th className={cx(th, 'text-right')}>
-                투입 가능 <InfoTip label="투입 가능 설명" hint={USABLE_HINT} />
-              </th>
-              <th className={th}>
-                3책5공 <LimitTip presets={presets} />
-              </th>
-              <th className={th}>지급구분</th>
-              <th className={th}>
-                배정 참여율 <InfoTip label="배정 참여율 설명" hint={['직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음', minRateText(scenario)].filter(Boolean).join('\n')} />
-              </th>
-              <th className={cx(th, 'text-right')}>
-                배정 결과 <InfoTip label="배정 결과 설명" hint={'첫 줄 = 이번 배정 참여율과 금액\n합계 = 기존 참여율 + 이번 배정 · 신청 계획 기준\n기존 참여율은 공고일과 사업기간 중 더 높은 쪽이라, 그 뒤 기존 과제가 끝나면 실제 합계는 더 낮음'} />
-              </th>
-            </tr>
-          </thead>
-          <tbody className="@max-[1010px]:block">
-            {sortReview(r.persons).map((p) => {
-              const pick = pickOf(p.personId);
-              const fixed = scenario.fixedRates?.[p.personId];
-              const error = errorOf(p.personId);
-              const amount = r.plan?.people[p.personId]?.amount;
-              const amended = amendParts(r.plan, p.personId);
-              const canOpen = pick !== undefined || amended.length > 0;
-              const open = canOpen && opened.has(p.personId);
-              const chip = judgeChip(p, scenario, pick !== undefined);
-              return (
-              <SecretScope key={p.personId}>
-              <tr data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100 @max-[1010px]:grid @max-[1010px]:grid-cols-12 @max-[1010px]:py-1', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
-                <td className={cx(td, '@max-[1010px]:col-span-4 @max-[1010px]:before:hidden')}>
-                  {canOpen && (
-                    <button type="button" aria-expanded={open} aria-label={`${p.name} 연차별 배정 ${open ? '접기' : '펼치기'}`} title="연차별 참여율과 금액" className="mr-1 text-slate-500 hover:text-slate-800" onClick={() => flip(p.personId)}>
-                      {open ? '▾' : '▸'}
-                    </button>
-                  )}
-                  <span className="font-medium whitespace-nowrap">{p.name}</span> {p.position && <span className="text-[13px] break-keep text-slate-500">{p.position}</span>}
-                  {p.span && (
-                    <span className="block text-xs text-slate-500">
-                      참여 <span className="whitespace-nowrap">{p.span.start}~</span>
-                      <wbr />
-                      <span className="whitespace-nowrap">{p.span.end}</span>
-                    </span>
-                  )}
-                  {chip && (
-                    <span className="block">
-                      <span data-testid={`judge-${p.personId}`} className={cx('inline-block max-w-44 rounded-md px-1.5 text-xs break-keep', CHIP_TONE[chip.tone])}>
-                        {chip.text}
-                      </span>
-                    </span>
-                  )}
-                </td>
-                <td data-label="금액" className={cx(td, 'w-px tabular-nums @max-[1010px]:col-span-4 @max-[1010px]:w-auto')}>
-                  <MoneyCell person={p} />
-                </td>
-                <td data-label="투입 가능" className={cx(td, 'w-px text-right tabular-nums @max-[1010px]:col-span-4 @max-[1010px]:w-auto @max-[1010px]:[&_li]:justify-start')}>
-                  <span className="text-lg leading-tight font-semibold" data-testid={`usable-${p.personId}`}>
-                    {fmtBp(p.usableBp)}
-                  </span>
-                  {p.undecided && <span className="block text-xs whitespace-nowrap text-slate-500">미정 포함</span>}
-                  <div data-testid={`later-${p.personId}`}>
-                    <LaterLines person={p} />
-                  </div>
-                </td>
-                <td data-label="3책5공" className={cx(td, 'w-px text-[13px] whitespace-nowrap text-slate-500 tabular-nums @max-[1010px]:col-span-2 @max-[1010px]:w-auto')} title={limitText(p)}>
-                  <LimitCount s={p} stacked />
-                </td>
-                <td data-label="지급구분" className={cx(td, 'w-px @max-[1010px]:col-span-3 @max-[1010px]:w-auto')}>
-                  <span className="flex items-center gap-1.5 whitespace-nowrap">
-                  {p.canCash && !p.reason ? (
-                    <select aria-label={`${p.name} 지급구분`} className={cx(inputCls, 'h-7 py-0', fundSelectCls(p.fund))} value={p.fund} onChange={(e) => onFund(p.personId, e.target.value as FundKind)}>
-                      {(['cash', 'inKind'] as const).map((k) => (
-                        <option key={k} value={k} className={FUND_TONE[k]}>
-                          {KIND_LABEL[k]}
-                          {k === p.suggested?.kind ? ' (제안)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <FundChip kind={p.fund} />
-                  )}
-                  <InfoTip label={`${p.name} 지급구분 이유`} hint={[fundWhy(p), ...(p.fundReason ? [canCashText(p), p.fundReason] : [])].join('\n')} />
-                  </span>
-                </td>
-                <td data-label="배정 참여율" className={cx(td, 'w-px whitespace-nowrap @max-[1010px]:col-span-3 @max-[1010px]:w-auto')}>
-                  <PercentInput ariaLabel={`${p.name} 배정 참여율`} className="h-7 w-16 py-0" placeholder="자동" max={1000} invalid={error !== undefined} value={fixed} onChange={(v) => onFixed(p.personId, v)} /> %
-                  {error && (
-                    <span className="block max-w-32 text-[13px] whitespace-normal text-red-700" data-testid={`fixed-error-${p.personId}`}>
-                      {error.kind === 'under' ? <HintText hint={minRateText(scenario, scenario.staffing?.kind === 'roles' && scenario.staffing.pi && scenario.piPersonId === p.personId ? 'PI' : 'member')} className="underline decoration-dotted underline-offset-2">{fixedErrorText(error)}</HintText> : fixedErrorText(error)}
-                    </span>
-                  )}
-                </td>
-                <td data-label="배정 결과" className={cx(td, 'text-right tabular-nums @max-[1010px]:col-span-4')}>
-                  <span data-testid={`pick-${p.personId}`} className={cx(!pick?.years && 'whitespace-nowrap')}>
-                    {fixed !== undefined && !error && r.plan && <span className="mr-1 rounded bg-slate-200 px-1 text-xs text-slate-700">직접</span>}
-                    {pick ? <span className="font-semibold text-brand-800"><Unbroken text={pickRate(pick)} /></span> : fixed === 0 && r.plan ? '0%' : <span className="text-slate-400">-</span>}
-                    {pick && ' '}
-                    {pick && (amount === undefined ? <span className="text-[13px] text-slate-500">· 연봉 미입력</span> : <span className="whitespace-nowrap"><Secret kind="personAmount" text={`· ${fmtWon(amount)}`} maskedText="" label={`${p.name} 이번 배정 금액`} /></span>)}
-                  </span>
-                  {amended.length > 0 && (
-                    <span className="block text-[13px]" data-testid={`amend-${p.personId}`}>
-                      <AmendTag />
-                      {amended.map((x) => (
-                        <span key={x} className="block whitespace-nowrap">
-                          {x}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                  <AfterCell plan={r.plan} person={p} limitBp={limitBp} />
-                  <span className="block text-[13px]">
-                    <HintText hint={maxHint(p, byYear)} testId={`max-${p.personId}`} className="text-slate-500 underline decoration-dotted underline-offset-2">
-                      최대 {byYear && new Set(p.byYear.map((y) => y.assignBp)).size > 1 ? <Unbroken text={p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ')} /> : fmtBp(p.assignBp)}
-                    </HintText>
-                  </span>
-                </td>
-              </tr>
-              {open && r.plan && (
-                <tr className="bg-sage-50/60 @max-[1010px]:block">
-                  <td colSpan={7} className="px-6 pb-2 @max-[1010px]:block @max-[1010px]:overflow-x-auto @max-[1010px]:px-2">
-                    <PersonYears plan={r.plan} person={p} />
-                  </td>
-                </tr>
-              )}
-              </SecretScope>
-              );
-            })}
-            {r.persons.length === 0 && (
-              <tr>
-                <td colSpan={7} className="px-2 py-3 text-slate-500">
-                  대상 인원 없음
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}

@@ -14,7 +14,7 @@ import { computeRateStatus, summarizeRates, type Presence, type RateStatus } fro
 import { computeReport } from '../engine/report';
 import { reviewWithTail } from '../engine/reviewTail';
 import { fmtBp } from '../ui/capacity/model';
-import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, MIN_RATE_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
+import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, MIN_RATE_LABEL, MORE_LABEL, moreBasis, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { employmentOf } from '../ui/cards/employment';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, visibleColumns, type OptionalColumn, type RateColumn, type SheetCol } from '../ui/sheet/model';
@@ -200,7 +200,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
     ...(r.fixedErrors ? [['판정', `${FIXED_ERROR_TEXT}: ${r.fixedErrors.map((e) => `${nameOf(e.personId)} ${fmtBp(e.rateBp)} (${fixedErrorText(e)})`).join(', ')}`]] : r.verdict ? [['판정', verdictText(r.verdict)]] : []),
     ...(r.proposal ? [['배정 제안', proposalText(r.proposal, s, nameOf)]] : []),
     ...planRows(s, r, nameOf, o.salary),
-    ['투입 가능 참여율 합(%)', pct(r.summary.usableBp), headcount(r.summary.usableBp)],
+    [`${MORE_LABEL} 합(%)`, pct(r.summary.usableBp), headcount(r.summary.usableBp)],
     ['참여할 수 있는 인원', r.summary.people],
   ];
   formats.push({ r: rows.length - 2, c: 1, z: pctFormat(r.summary.usableBp) });
@@ -231,7 +231,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   rows.push([]);
   const headerRow = rows.length;
   const position = r.persons.some((p) => p.position.trim() !== '');
-  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', LATER_TITLE, '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액', ...years.map((y) => `${y.year}차 금액`)] : []), ...(amended ? [`${AMEND_PLAN} 참여율 (${AMEND_TAG})`] : [])]);
+  rows.push(['이름', ...(position ? ['직급'] : []), `${MORE_LABEL}(%) · ${moreBasis(s)}`, LATER_TITLE, '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액', ...years.map((y) => `${y.year}차 금액`)] : []), ...(amended ? [`${AMEND_PLAN} 참여율 (${AMEND_TAG})`] : [])]);
   for (const p of sortReview(r.persons)) {
     if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON }, ...[0, ...years.map((_, i) => i + 1)].map((i) => ({ r: rows.length, c: (position ? 15 : 14) + i, z: WON })));
     const pick = r.proposal?.find((x) => x.personId === p.personId);

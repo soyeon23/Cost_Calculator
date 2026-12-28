@@ -1,5 +1,5 @@
 /**
- * 신규 과제 검토의 하단 고정 요약 바 (D89): 배정 금액 합계와 목표 대비 남은 금액. 펼치면 위로 연차별 배정 금액 표.
+ * 신규 과제 검토의 하단 고정 요약 바 (D89): 배정 금액 합계와 목표 대비 남은 금액, [검토안 저장]과 [이 구성으로 과제 만들기](D100). 펼치면 위로 연차별 배정 금액 표.
  * 합계라서 연봉을 가려도 보인다. sticky라 자기 높이만큼 자리를 차지하므로, 끝까지 내리면 표의 마지막 행이 가려지지 않는다.
  */
 import { useEffect, useState } from 'react';
@@ -8,10 +8,11 @@ import type { ReviewResult } from '../../engine/projectReview';
 import type { TailState } from '../../engine/reviewTail';
 import { FundChip } from '../components/Fund';
 import { InfoTip } from '../components/HintTag';
-import { cx, fmtWon } from '../util';
+import { ErrorList } from '../components/inputs';
+import { btn, cx, fmtWon } from '../util';
 import { AmendTag, FundSummary, YearCostTable } from './ReviewPlanFields';
 import { TAIL_HINT, TAIL_TITLE, TailRow } from './TailPicker';
-import { AMEND_PLAN, APPLY_PLAN, fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
+import { AMEND_PLAN, APPLY_PLAN, FIXED_ERROR_TEXT, fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
 
 /** 값이 바뀌면 잠깐 강조. 처음 보일 때는 강조하지 않음 */
 function Flash({ text, testId, className }: { text: string; testId: string; className?: string }) {
@@ -24,9 +25,26 @@ function Flash({ text, testId, className }: { text: string; testId: string; clas
   );
 }
 
-/** folded = 왼쪽 입력을 접음: 접힌 막대 폭만큼만 띄움 (D95). result는 끝자리 조정(tail)까지 반영한 값 (D98) */
-export function ReviewBar({ result, tail, open, folded, onToggle, onTail }: { result: ReviewResult; tail: TailState | undefined; open: boolean; folded: boolean; onToggle: (open: boolean) => void; onTail: (kind: FundKind, personId: string) => void }) {
-  const { plan } = result;
+interface Props {
+  /** 끝자리 조정(tail)까지 반영한 값 (D98). 사업기간을 넣기 전이면 없음 */
+  result: ReviewResult | undefined;
+  tail: TailState | undefined;
+  open: boolean;
+  /** 왼쪽 입력을 접음: 접힌 막대 폭만큼만 띄움 (D95) */
+  folded: boolean;
+  saveLabel: string;
+  /** 저장·과제 만들기 뒤의 안내 */
+  message: string | undefined;
+  /** 저장하지 못한 이유 */
+  errors: string[];
+  onToggle: (open: boolean) => void;
+  onTail: (kind: FundKind, personId: string) => void;
+  onSave: () => void;
+  onCreate: () => void;
+}
+
+export function ReviewBar({ result, tail, open, folded, saveLabel, message, errors, onToggle, onTail, onSave, onCreate }: Props) {
+  const plan = result?.plan;
   const shorts = tail?.tails.filter((t) => t.short > 0) ?? [];
   const shown = open && plan !== undefined;
   useEffect(() => {
@@ -44,7 +62,7 @@ export function ReviewBar({ result, tail, open, folded, onToggle, onTail }: { re
   return (
     <section aria-label="배정 금액 요약 바" data-review-bar className={cx('sticky bottom-0 z-20 mt-auto pt-3', folded ? 'min-[1100px]:ml-[72px]' : 'min-[1100px]:ml-[356px]')}>
       <div className="rounded-t-xl border border-b-0 border-sage-300 bg-white shadow-[0_-4px_12px_rgb(15_23_42/0.10)]">
-        {shown && (
+        {shown && result && (
           <div id="review-bar-years" className="max-h-[55vh] space-y-2 overflow-y-auto border-b border-sage-200 p-3">
             <FundSummary plan={plan} />
             <YearCostTable result={result} />
@@ -61,7 +79,7 @@ export function ReviewBar({ result, tail, open, folded, onToggle, onTail }: { re
           </p>
           <p className="flex flex-wrap items-center gap-x-2 xl:border-l xl:border-sage-300 xl:pl-4" data-testid="bar-left">
             {!plan ? (
-              <span className="text-slate-600">{result.fixedErrors ? '배정 참여율을 고치면 다시 계산' : '배정 없음'}</span>
+              <span className="text-slate-600">{!result ? '사업기간을 넣으면 계산' : result.fixedErrors ? '배정 참여율을 고치면 다시 계산' : '배정 없음'}</span>
             ) : goals.length === 0 ? (
               <span className="text-slate-600">목표 없음</span>
             ) : (
@@ -84,12 +102,30 @@ export function ReviewBar({ result, tail, open, folded, onToggle, onTail }: { re
             aria-controls={shown ? 'review-bar-years' : undefined}
             disabled={!plan}
             title={plan ? YEAR_COST_TITLE : '배정이 있을 때 볼 수 있음'}
-            className="ml-auto font-semibold whitespace-nowrap text-brand-800 hover:underline disabled:text-slate-400 disabled:no-underline"
+            className="font-semibold whitespace-nowrap text-brand-800 hover:underline disabled:text-slate-400 disabled:no-underline"
             onClick={() => onToggle(!open)}
           >
             {shown ? '연차별 접기 ▾' : '연차별 보기 ▴'}
           </button>
-          {tail && tail.tails.length > 0 && (
+          <span className="ml-auto flex items-center gap-2">
+            <button type="button" className={cx(btn.base, btn.secondary, 'whitespace-nowrap')} onClick={onSave}>
+              {saveLabel}
+            </button>
+            <button type="button" className={cx(btn.base, btn.primary, 'whitespace-nowrap')} disabled={!result || result.fixedErrors !== undefined} title={result?.fixedErrors ? FIXED_ERROR_TEXT : undefined} onClick={onCreate}>
+              이 구성으로 과제 만들기
+            </button>
+          </span>
+          {(errors.length > 0 || message) && (
+            <div className="w-full">
+              <ErrorList errors={errors} />
+              {message && (
+                <p role="status" className="text-[13px] text-brand-800">
+                  {message}
+                </p>
+              )}
+            </div>
+          )}
+          {result && tail && tail.tails.length > 0 && (
             <div className="order-1 flex w-full flex-wrap items-center gap-x-4 gap-y-1 border-t border-sage-200 pt-2" data-testid="bar-tail">
               <span className="inline-flex items-center gap-1 font-semibold text-brand-900">
                 {TAIL_TITLE} <InfoTip label="끝자리 조정 설명" hint={`${TAIL_HINT}\n고르면 바로 위 금액에 반영되고, 과제를 만들 때도 같은 금액`} />

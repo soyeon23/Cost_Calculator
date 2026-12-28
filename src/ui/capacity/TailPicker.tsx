@@ -20,12 +20,12 @@ export function TailRow(props: { state: TailState; tail: Tail; people: readonly 
   const over = t.goals.filter((g) => g.gap < 0);
   const left = state.result.left[t.kind];
   const chosen = state.chosen[t.kind];
-  // 최종 참여율이 그 연차의 투입 가능을 넘으면 알림 (월 참여율 점검은 실제 참여율로 하므로 막지는 않음)
+  // 최종 참여율이 그 연차에 더 넣을 수 있는 참여율을 넘으면 알림 (월 참여율 점검은 실제 참여율로 하므로 막지는 않음)
   const beyond = changes.filter((c) => c.toBp > (people.find((p) => p.personId === c.personId)?.byYear.find((y) => y.year === c.year)?.usableBp ?? Infinity));
   const warn = [
     chosen && left > 0 ? `이 사람으로는 ${fmtWon(left)}이 모자란 채 남음 (연봉의 100%까지 · 배정된 연차만)` : '',
     t.short > 0 && !t.small ? '끝자리보다 큰 부족 · 참여율이나 인원을 먼저 고치기를 권장' : '',
-    beyond.length > 0 ? `${beyond.map((c) => `${c.year}차`).join('·')} 최종 참여율이 투입 가능을 넘음 · 다른 사람 권장` : '',
+    beyond.length > 0 ? `${beyond.map((c) => `${c.year}차`).join('·')} 최종 참여율이 더 넣을 수 있는 참여율을 넘음 · 다른 사람 권장` : '',
     !compact && over.length > 0 ? `${over.map((g) => `${g.year ? `${g.year}차 ` : ''}목표를 ${fmtWon(-g.gap)} 넘음`).join(' · ')} · 넘은 금액은 조정하지 않음` : '',
   ].filter(Boolean);
   return (
