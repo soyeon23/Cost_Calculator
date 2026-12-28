@@ -5,7 +5,7 @@
  * - 가린 값은 화면 요소(글자·설명·입력값)에도 넣지 않는다.
  * - 참여율 현황은 칸별 눈 버튼 없이 연봉·사람별 금액 열을 통째로 숨긴다 (D82).
  */
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useApp } from '../../store';
 import { navStore, useNav } from '../nav';
 import { btn, cx, inputCls } from '../util';
@@ -25,8 +25,27 @@ export const PERSON_AMOUNT_NOTE = '사람별 금액은 연봉과 함께 가림 �
 /** 설정 '인건비 금액도 가리기'가 켜졌는지. 금액이 든 마우스 설명을 뺄 때 */
 export const useAmountsHidden = () => useApp((s) => s.settings.hideAmounts === true);
 
+interface Reveal {
+  hideable: boolean;
+  shown: boolean;
+  toggle: () => void;
+}
+/** SecretScope 안의 연봉·사람별 금액이 함께 쓰는 보기 상태 */
+const ScopeContext = createContext<Reveal | undefined>(undefined);
+
+/** 한 사람의 연봉과 금액을 묶음: 어느 눈 버튼을 눌러도 함께 보이고 가림 (신규 과제 검토의 사람별 줄, D87) */
+export function SecretScope({ children }: { children: ReactNode }) {
+  return <ScopeContext.Provider value={useOwnReveal('personAmount')}>{children}</ScopeContext.Provider>;
+}
+
+function useReveal(kind: SecretKind): Reveal {
+  const scope = useContext(ScopeContext);
+  const own = useOwnReveal(kind);
+  return scope && kind !== 'amount' ? scope : own;
+}
+
 /** 칸 하나의 보기 상태. '모두 보기 / 가리기'를 누르면 칸별 선택은 사라진다 */
-function useReveal(kind: SecretKind): { hideable: boolean; shown: boolean; toggle: () => void } {
+function useOwnReveal(kind: SecretKind): Reveal {
   const all = useNav((s) => s.showSecrets);
   const seq = useNav((s) => s.secretSeq);
   const hideAmounts = useAmountsHidden();
@@ -187,18 +206,18 @@ export function RevealAllButton({ className, column }: { className?: string; /**
   );
 }
 
-/** 상단의 '금액 모두 보기 / 가리기' (D85). 화면 안의 버튼과 같은 상태. 설정 '인건비 금액도 가리기'가 꺼져 있으면 비활성 */
+/** 상단의 '금액 모두 보기 / 가리기' (D85). 화면 안의 버튼과 같은 상태. 설정 '인건비 금액도 가리기'가 꺼져 있으면 숨김 */
 export function HeaderRevealButton() {
   const { shown, toggle } = useRevealAll();
   const enabled = useAmountsHidden();
+  if (!enabled) return null;
   const text = `금액 모두 ${shown ? '가리기' : '보기'}`;
   return (
     <button
       type="button"
-      disabled={!enabled}
       aria-label={text}
-      title={enabled ? text : "설정에서 '인건비 금액도 가리기'를 켜면 사용"}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-sage-300 bg-white text-slate-600 hover:bg-sage-100 disabled:opacity-40 disabled:hover:bg-white"
+      title={text}
+      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-sage-300 bg-white text-slate-600 hover:bg-sage-100"
       onClick={toggle}
     >
       <Eye shown={shown} className="h-5 w-5" />

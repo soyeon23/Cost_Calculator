@@ -2,7 +2,7 @@
  * 신규 과제 검토 (개편 4차 G3, D68): 왼쪽 입력, 오른쪽 결과. 입력을 바꾸면 바로 다시 계산하고 실제 과제·배정은 바꾸지 않는다.
  * 저장은 가상 과제(capacityScenarios)를 그대로 쓴다. 급여 정산 기능을 켜면 월별 금액·필요 인상률을 보는 '월별 상세'로 바꿔 볼 수 있다.
  */
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
 import { monthRange, ymOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
@@ -11,7 +11,7 @@ import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
-import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { AfterCell, FundSummary, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult, YearCostTable } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
@@ -19,7 +19,8 @@ import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fun
 import { HintText, InfoTip } from '../components/HintTag';
 import { LIMIT_HEAD_HINT, LimitCount } from '../components/LimitCount';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
-import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
+import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretScope } from '../components/Secret';
+import { navStore } from '../nav';
 import { btn, cx, fmtWon, inputCls, newId } from '../util';
 import { CapacityPage } from './CapacityPage';
 
@@ -450,6 +451,27 @@ function Stat({ label, testId, hint, children }: { label: string; testId: string
   );
 }
 
+/** 연봉 칸 (D87): 사업기간에 적용되는 연봉과 연필(인력 정보 수정). 미입력이면 글자를 눌러 수정 창으로 */
+function SalaryCell({ person: p }: { person: ReviewResult['persons'][number] }) {
+  const edit = () => navStore.getState().openPanel({ kind: 'person', id: p.personId, section: 'salary' });
+  if (p.salaries.length === 0)
+    return (
+      <button type="button" className="text-[13px] whitespace-nowrap text-brand-700 hover:underline" aria-label={`${p.name} 연봉 미입력 · 인력 정보 수정`} onClick={edit}>
+        연봉 미입력
+      </button>
+    );
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <Secret text={salaryText(p)} label={`${p.name} 연봉`} />
+      <button type="button" title="인력 정보 수정" aria-label={`${p.name} 인력 정보 수정`} className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-sage-100 hover:text-slate-700" onClick={edit}>
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
+        </svg>
+      </button>
+    </span>
+  );
+}
+
 interface ResultsProps {
   scenario: CapacityScenario;
   result: ReviewResult;
@@ -537,6 +559,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
           <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
             <tr>
               <th className={th}>이름</th>
+              <th className={cx(th, 'text-right')}>연봉</th>
               <th className={cx(th, 'text-right')}>투입 가능</th>
               <th className={th}>늘어나는 시점</th>
               <th className={th} title={LIMIT_HEAD_HINT}>
@@ -562,7 +585,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               const amount = r.plan?.people[p.personId]?.amount;
               const open = pick !== undefined && opened.has(p.personId);
               return (
-              <Fragment key={p.personId}>
+              <SecretScope key={p.personId}>
               <tr data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
                 <td className={cx(td, 'whitespace-nowrap')}>
                   {pick && (
@@ -576,6 +599,9 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                       참여 {p.span.start}~{p.span.end}
                     </span>
                   )}
+                </td>
+                <td className={cx(td, 'text-right whitespace-pre tabular-nums')} data-testid={`salary-${p.personId}`}>
+                  <SalaryCell person={p} />
                 </td>
                 <td className={cx(td, 'text-right font-semibold whitespace-nowrap tabular-nums')}>
                   {fmtBp(p.usableBp)}
@@ -605,7 +631,7 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                   <InfoTip label={`${p.name} 지급구분 이유`} hint={[fundWhy(p), ...(p.fundReason ? [canCashText(p), p.fundReason] : [])].join('\n')} />
                   </span>
                 </td>
-                <td className={cx(td, 'min-w-28')}>{judgeText(p, scenario, pick !== undefined)}</td>
+                <td className={cx(td, 'min-w-20')}>{judgeText(p, scenario, pick !== undefined)}</td>
                 <td className={cx(td, 'whitespace-nowrap')}>
                   <PercentInput ariaLabel={`${p.name} 배정 참여율`} className="h-7 w-16 py-0" placeholder="자동" max={1000} invalid={error !== undefined} value={fixed} onChange={(v) => onFixed(p.personId, v)} /> %
                   {error && (
@@ -615,11 +641,11 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                   )}
                 </td>
                 <td className={cx(td, 'min-w-28 text-right tabular-nums')}>
-                  <span className={cx(!pick?.years && 'whitespace-nowrap')} data-testid={`pick-${p.personId}`}>
+                  <span data-testid={`pick-${p.personId}`}>
                     {fixed !== undefined && !error && r.plan && <span className="mr-1 rounded bg-slate-200 px-1 text-xs text-slate-700">직접</span>}
                     {pick ? <span className="font-semibold text-brand-800">{pickRate(pick)}</span> : fixed === 0 && r.plan ? '0%' : <span className="text-slate-400">-</span>}
                     {pick && ' '}
-                    {pick && (amount === undefined ? <span className="text-[13px] text-slate-500">· 연봉 미입력</span> : <Secret kind="personAmount" text={`· ${fmtWon(amount)}`} maskedText="" label={`${p.name} 이번 배정 금액`} />)}
+                    {pick && (amount === undefined ? <span className="text-[13px] text-slate-500">· 연봉 미입력</span> : <span className="whitespace-nowrap"><Secret kind="personAmount" text={`· ${fmtWon(amount)}`} maskedText="" label={`${p.name} 이번 배정 금액`} /></span>)}
                   </span>
                   <span className="block text-[13px]">
                     <HintText hint={maxHint(p, byYear)} testId={`max-${p.personId}`} className="text-slate-500 underline decoration-dotted underline-offset-2">
@@ -633,17 +659,17 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               </tr>
               {open && r.plan && (
                 <tr className="bg-sage-50/60">
-                  <td colSpan={10} className="px-6 pb-2">
+                  <td colSpan={11} className="px-6 pb-2">
                     <PersonYears plan={r.plan} person={p} />
                   </td>
                 </tr>
               )}
-              </Fragment>
+              </SecretScope>
               );
             })}
             {r.persons.length === 0 && (
               <tr>
-                <td colSpan={10} className="px-2 py-3 text-slate-500">
+                <td colSpan={11} className="px-2 py-3 text-slate-500">
                   대상 인원 없음
                 </td>
               </tr>

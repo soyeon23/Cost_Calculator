@@ -273,6 +273,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           </div>
         }
       >
+        <p className="text-[13px] text-slate-600">연봉을 바꾸면 참여율 현황과 기존 과제 계산에도 반영됩니다</p>
         <ul className="list-disc pl-4 text-xs text-slate-500">
           <li>각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 급여 적용</li>
           <li>계상 기준 연간총액 = 기본급 + '포함' 체크 항목 · 월 단가 = 연간총액 ÷ 12</li>

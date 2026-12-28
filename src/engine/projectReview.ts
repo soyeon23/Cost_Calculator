@@ -96,8 +96,9 @@ export interface ReviewPerson {
   suggested?: { kind: FundKind; why: string };
   /** 최대 인건비(원): 투입 가능 참여율을 모두 넣었을 때. 없으면 연봉 미입력 */
   amount?: number;
-  /** 과제 기간 중에 급여 이력의 연봉이 바뀜 (그 달부터 바뀐 연봉으로 계산) */
-  salaryChanges?: true;
+  /** 과제 기간에 적용되는 연봉(연간 금액). 급여 이력에 기간 중 변경이 있으면 바뀌는 달마다 한 줄, 그 달부터 바뀐 연봉으로 계산 (D87).
+   *  참여할 수 있는 달이 없으면 과제 종료월 기준. 비어 있으면 연봉 미입력 */
+  salaries: { from: YearMonth; annual: number }[];
   /** 제외 사유 */
   reason?: ReviewReason;
   canPI: boolean;
@@ -358,8 +359,12 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   // 기간 전체의 금액도 연차마다 버린 값의 합 (D86)
   const all: PlanSeg = { ...segment(startDateOf(whole.start), endDateOf(whole.end)), parts: years.flatMap((x) => x.parts) };
   const amount = all.perBp === undefined ? undefined : segAmount(all, usableBp, resolvePreset(d.presets, undefined).rounding);
-  const salaries = active.map((m) => salaryForMonth(p, m)).filter((x) => x !== undefined);
-  const salary = salaries[0];
+  const salaries: ReviewPerson['salaries'] = [];
+  for (const m of active.length > 0 ? active : months.slice(-1)) {
+    const record = salaryForMonth(p, m);
+    const annual = record && annualTotal(record.components);
+    if (annual !== undefined && annual !== salaries.at(-1)?.annual) salaries.push({ from: m, annual });
+  }
   const review: ReviewPerson = {
     personId: p.id,
     name: p.name,
@@ -383,12 +388,12 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     ...(specialist ? { specialist } : {}),
     ...(reasons.length > 0 ? { fundReason: reasons.join('\n') } : {}),
     ...(amount !== undefined ? { amount } : {}),
-    ...(new Set(salaries.map((x) => annualTotal(x.components))).size > 1 ? { salaryChanges: true } : {}),
+    salaries,
     ...(reason ? { reason } : {}),
     canPI: !reason && canPI,
     canMember: !reason && canMember,
   };
-  return { review, whole: all, years, annual: salary ? annualTotal(salary.components) : 0 };
+  return { review, whole: all, years, annual: active.length > 0 ? (salaries[0]?.annual ?? 0) : 0 };
 }
 
 /** 참여율 1bp(0.01%)의 금액(정확값) = Σ 달마다 연봉 ÷ 12 × (그 달 참여 일수 ÷ 그 달 일수). 적용할 연봉이 한 달도 없으면 undefined */

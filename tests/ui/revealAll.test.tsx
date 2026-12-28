@@ -2,7 +2,7 @@
 /** 상단 '금액 모두 보기 / 가리기' (D85). 이름·금액은 모두 가상 */
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapacityScenario } from '../../src/domain/types';
 import { appStore } from '../../src/store';
 import { App } from '../../src/ui/App';
@@ -112,9 +112,91 @@ it('저장하지 않음: 보기 상태에서 앱을 새로 열면 가림', async
   expect([fresh.navStore.getState().showSecrets, fresh.navStore.getState().openSecrets]).toEqual([false, 0]);
 });
 
-it("설정 '인건비 금액도 가리기'가 꺼져 있으면 비활성, 이유 표시", async () => {
+it("설정 '인건비 금액도 가리기'가 꺼져 있으면 버튼 숨김", async () => {
   render(<App />);
-  expect(button('금액 모두 보기').disabled).toBe(false);
+  expect(button('금액 모두 보기')).toBeTruthy();
   await act(() => appStore.getState().setHideAmounts(false));
-  expect([button('금액 모두 보기').disabled, button('금액 모두 보기').title]).toEqual([true, "설정에서 '인건비 금액도 가리기'를 켜면 사용"]);
+  expect(screen.queryByRole('button', { name: /금액 모두/ })).toBeNull();
+});
+
+describe('신규 과제 검토의 연봉 열 (D87)', () => {
+  const five = { ...scenario, start: '2027-04-01', end: '2031-12-31', fixedRates: { a: 30 }, funds: { a: 'inKind' as const } };
+  const text = (id: string) => screen.getByTestId(id).textContent!;
+  const start = async (annual: number | undefined) => {
+    await act(async () => {
+      await appStore.getState().setSettlement(false); // 급여 정산 기능 없이도 됨
+      appStore.getState().replaceDataset(
+        dataset({
+          persons: [person({ id: 'a', name: '가상A', hireDate: '2020-01-01', salaryHistory: annual === undefined ? [] : [{ effectiveFrom: '2020-01', components: salary(annual) }] }), person({ id: 'b', name: '가상B', hireDate: '2020-01-01', salaryHistory: [{ effectiveFrom: '2020-01', components: salary(36_000_000) }] })],
+          capacityScenarios: [five],
+        }),
+      );
+    });
+    render(<App />);
+    tab('capacity');
+    click('신규 열기');
+    click('가상A 연차별 배정 펼치기');
+  };
+  const years = () => [1, 2, 3, 4, 5].map((n) => text(`person-year-a-${n}`).split('30%')[1]);
+  const save = () => click('저장');
+
+  it('눈 버튼 하나로 그 사람의 연봉·최대 인건비·배정 금액·연차별 금액이 함께 보이고, 다른 사람은 그대로', async () => {
+    await start(70_000_000);
+    expect(screen.getAllByRole('columnheader').map((x) => x.textContent!.trim())).toEqual(expect.arrayContaining(['이름', '연봉', '투입 가능']));
+    expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    expect(html()).not.toMatch(/70,000,000|332,500,000/);
+    click('가상A 연봉 보기');
+    expect(text('salary-a')).toBe('70,000,000');
+    expect(text('review-a')).toContain('332,500,000원');
+    expect(text('pick-a')).toContain('99,750,000원');
+    expect(years()).toEqual(['15,750,000원', ...Array(4).fill('21,000,000원')]);
+    expect(text('review-b')).not.toMatch(/36,000,000|171,000,000/);
+    click('가상A 최대 인건비 가리기');
+    expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    click('가상A 연차별 금액 보기');
+    click('금액 모두 가리기');
+    expect(html()).not.toMatch(/70,000,000|332,500,000/);
+    click('금액 모두 보기');
+    expect([text('salary-a'), text('salary-b')]).toEqual(['70,000,000', '36,000,000']);
+  });
+
+  it('연필 → 수정 창에서 연봉을 고치고 저장하면 최대 인건비·배정 금액·연차별 금액이 다시 계산됨', async () => {
+    await start(70_000_000);
+    click('금액 모두 보기');
+    click('가상A 인력 정보 수정');
+    expect(screen.getByText('연봉을 바꾸면 참여율 현황과 기존 과제 계산에도 반영됩니다')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('2020-01 기본급'), { target: { value: '80,000,000' } });
+    save();
+    expect(text('salary-a')).toBe('80,000,000');
+    expect(text('review-a')).toContain('380,000,000원');
+    expect(text('pick-a')).toContain('114,000,000원');
+    expect(years()).toEqual(['18,000,000원', ...Array(4).fill('24,000,000원')]);
+    expect(text('year-cost-total')).toContain('114,000,000원');
+  });
+
+  it('급여 변경 추가(2028-01부터 74,000,000): 그 달부터 2~5차 각 22,200,000', async () => {
+    await start(70_000_000);
+    click('금액 모두 보기');
+    click('가상A 인력 정보 수정');
+    click('+ 급여 변경');
+    fireEvent.change(screen.getAllByLabelText('적용 시작월')[1]!, { target: { value: '2028-01' } });
+    fireEvent.change(screen.getByLabelText('2028-01 기본급'), { target: { value: '74,000,000' } });
+    save();
+    expect(text('salary-a')).toBe('70,000,000\n→ 2028-01 74,000,000');
+    expect(years()).toEqual(['15,750,000원', ...Array(4).fill('22,200,000원')]);
+    expect(text('person-year-a-total')).toBe('합계104,550,000원');
+    expect(text('year-cost-total')).toContain('104,550,000원');
+    expect(text('review-a')).toContain('348,500,000원'); // 52,500,000 + 74,000,000 × 4
+  });
+
+  it("'연봉 미입력'을 누르면 수정 창, 넣으면 계산", async () => {
+    await start(undefined);
+    expect(text('salary-a')).toBe('연봉 미입력');
+    click('가상A 연봉 미입력 · 인력 정보 수정');
+    click('+ 연봉 입력');
+    fireEvent.change(screen.getByLabelText(/기본급$/), { target: { value: '70,000,000' } });
+    save();
+    expect(text('salary-a')).toBe('연봉 가림●●●●●●');
+    expect(text('year-cost-1')).toContain('15,750,000원');
+  });
 });

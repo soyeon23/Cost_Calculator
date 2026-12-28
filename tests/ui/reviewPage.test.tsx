@@ -64,7 +64,7 @@ describe('검토 결과', () => {
     fillNeed();
     const rows = within(screen.getByRole('table', { name: '사람별 검토 결과' })).getAllByRole('row').slice(1);
     const cells = rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent!.trim()));
-    expect(cells.map((c) => [c[0]!.replace(/^▸/, '').slice(0, 3), c[1], c[2], c[3], c[6]])).toEqual([
+    expect(cells.map((c) => [c[0]!.replace(/^▸/, '').slice(0, 3), c[2], c[3], c[4], c[7]])).toEqual([
       ['가상E', '100%', '', '0/5 · 0/3', '가능'],
       ['가상C', '82%', '2027-09부터 100%', '1/5 · 0/3', '가능'],
       ['가상H', '70%', '2027-09부터 80%', '3/5 · 3/3', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
