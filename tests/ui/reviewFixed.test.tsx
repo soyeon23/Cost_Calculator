@@ -88,7 +88,7 @@ describe('배정 참여율', () => {
     open(data(saved()));
     expect(text('bar-left')).not.toContain('목표 초과');
     type('가상A 배정 참여율', '100');
-    expect(text('bar-left')).toBe('남은 금액현금 -10,000,000원목표 초과현물 목표 없음');
+    expect(text('bar-left')).toBe('남은 금액현금 -10,000,000원목표 초과현물 목표 없음?');
   });
 
   it("'최대 n%'에 근거", () => {
@@ -110,7 +110,7 @@ describe('하단 요약 바 (D89)', () => {
     expect(bar()).toEqual(['18,000,000원', '24,000,000원', '42,000,000원']);
     expect(lit()).toEqual([false, true, true]);
     type('현금 목표 금액', '20000000');
-    expect(text('bar-left')).toMatch(/^남은 금액현금 [\d,]+원현물 목표 없음$/);
+    expect(text('bar-left')).toMatch(/^남은 금액현금 [\d,]+원현물 목표 없음\?$/);
     // 넣을 수 없는 값이면 금액 대신 안내
     type('가상B 배정 참여율', '95');
     expect(bar()).toEqual(['-', '-', '-']);

@@ -15,7 +15,7 @@
  */
 import type { Dataset, FundSource, FundType } from '../domain/types';
 import { DEFAULT_PRESET, resolvePreset } from '../rules';
-import { applyRounding, computeCostLines, effectiveRounding, FINE_SCALE, maxRawFor, type CostLine, type RawAmount } from './cost';
+import { applyRounding, computeCostLines, effectiveRounding, FINE_SCALE, maxRawFor, RAW_DENOMINATOR, type CostLine, type RawAmount } from './cost';
 import { compareYm, ymToIndex } from '../domain/yearMonth';
 import type { RoundingRule, YearMonth } from '../domain/types';
 
@@ -209,6 +209,7 @@ function applyFinalRate(
   for (const p of projects.values()) {
     for (const [yearKey, adj] of Object.entries(p.finalRateAdjust ?? {})) {
       const year = Number(yearKey);
+      if (p.fundAdjust?.[year]) continue; // 현금·현물별 조정이 먼저 (D96)
       const inYear = cells.filter((c) => c.projectId === p.id && c.projectYear === year);
       const mine = inYear.filter((c) => c.personId === adj.personId);
       if (mine.length !== 1) continue; // 없거나 재원이 둘 이상: 검증에서 경고
@@ -227,6 +228,28 @@ function applyFinalRate(
       target.raw = x.s * ticks * tickToBp;
       target.amount = applyRounding(target.raw, rule);
       target.finalRate = { ...target.finalRate!, finalBp: Number(ticks * tickToBp), adjusted: true };
+    }
+    // 현금·현물별 끝자리 조정 (D96): 참여율 단위로 내리지 않고 재원 합계가 목표와 같아지는 금액을 바로 씀. 상한은 참여율 상한의 금액
+    for (const [yearKey, funds] of Object.entries(p.fundAdjust ?? {})) {
+      for (const kind of ['cash', 'inKind'] as const) {
+        const adj = funds[kind];
+        if (!adj) continue;
+        const own = cells.filter((c) => c.projectId === p.id && c.projectYear === Number(yearKey) && c.fundType === kind);
+        const mine = own.filter((c) => c.personId === adj.personId);
+        if (mine.length !== 1) continue; // 없거나 재원이 둘 이상: 검증에서 경고
+        const target = mine[0]!;
+        const x = sums.get(cellKey(target))!;
+        const needed = adj.target - own.reduce((s, c) => (c === target ? s : s + c.amount), 0);
+        if (needed < 0 || x.s === 0n) continue;
+        const preset = resolvePreset(data.presets, p.rulePresetId);
+        const fr = preset.finalRateRounding ?? DEFAULT_PRESET.finalRateRounding!;
+        const tickToBp = 10n ** BigInt(2 - fr.decimals);
+        const maxRaw = x.s * BigInt(preset.maxTotalRate) * 100n;
+        const raw = BigInt(needed) * RAW_DENOMINATOR;
+        target.raw = raw > maxRaw ? maxRaw : raw;
+        target.amount = raw > maxRaw ? applyRounding(maxRaw, rules.get(p.id)!) : needed;
+        target.finalRate = { ...target.finalRate!, finalBp: Number(div(target.raw, x.s * tickToBp, fr.mode) * tickToBp), adjusted: true };
+      }
     }
   }
 }

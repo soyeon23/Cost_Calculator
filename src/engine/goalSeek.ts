@@ -19,6 +19,7 @@ import { DATE_RE, endDateOf, indexToYm, isYmOrDate, startDateOf, ymOf, ymToIndex
 import { resolvePreset } from '../rules';
 import { computeCells } from './aggregate';
 import { computeCostLines, fundTypeOf, rateToBp } from './cost';
+import { withoutYearAdjust } from './fundAdjust';
 import { dayAfter, splitAt } from './split';
 import { computePersonMonthRates } from './validate';
 
@@ -159,8 +160,8 @@ export function goalSeek(data: Dataset, input: SeekInput, newId: () => string): 
   const participants = seekParticipants(data, input.projectId, input.projectYear, input.fundType, input.from);
   if (participants.length === 0) return { ok: false, reason: '적용 기간에 이 재원으로 배정된 사람이 없음' };
 
-  const adjust = w.project.finalRateAdjust?.[input.projectYear];
-  const project: Project = adjust ? { ...w.project, finalRateAdjust: Object.fromEntries(Object.entries(w.project.finalRateAdjust!).filter(([k]) => Number(k) !== input.projectYear)) } : w.project;
+  const adjust = w.project.finalRateAdjust?.[input.projectYear] ?? w.project.fundAdjust?.[input.projectYear]?.[input.fundType];
+  const project: Project = adjust ? withoutYearAdjust(w.project, input.projectYear, input.fundType) : w.project;
   const pieces = splitForWindow(data, input, w, newId);
   // 이 과제만 계산 (다른 과제의 배정은 이 과제 금액에 영향 없음)
   const base: Dataset = { ...data, projects: [project], assignments: [], externalParticipations: [] };

@@ -8,13 +8,17 @@ import type { CapacityScenario, Dataset, Role } from '../../domain/types';
 import type { FundKind } from '../../engine/fundKind';
 import { reviewToProject, type ReviewPick, type ReviewResult } from '../../engine/projectReview';
 import { appStore } from '../../store';
-import { FUND_TONE, fundSelectCls } from '../components/Fund';
+import { applyTail, defaultTailPerson, tailsOf } from '../../engine/fundAdjust';
+import { FUND_TONE, FundChip, fundSelectCls } from '../components/Fund';
+import { InfoTip } from '../components/HintTag';
 import { ErrorList } from '../components/inputs';
 import { navStore } from '../nav';
 import { RATE_HINT, readRateText, ROLE_LABEL } from '../sheet/model';
-import { btn, cx, inputCls, newId } from '../util';
+import { btn, cx, fmtWon, inputCls, newId } from '../util';
 import { fmtBp } from './model';
 import { fundWhy, judgeText, KIND_LABEL, sortReview, verdictText } from './review';
+
+const TAIL_HINT = '고른 사람의 금액에 남은 금액을 더해 목표와 정확히 맞춤\n배정 참여율은 그대로 두고 금액과 최종 참여율만 바뀜\n기간 전체 목표면 그 사람의 마지막 연차, 연차별 목표면 모자란 연차에 더함';
 
 interface Row {
   on: boolean;
@@ -79,6 +83,23 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
   if (lost.length > 0) warnings.push(`가정에 넣었던 ${lost.map((x) => props.dataset.persons.find((p) => p.id === x.personId)?.name ?? '지운 사람').join(', ')}: 지금은 넣을 수 없어 뺌`);
   const title = assume ? '가정으로 포함' : '과제 만들기';
 
+  // 끝자리 조정 (D96): 지금 고른 사람·참여율로 만들 과제에서 목표 대비 남은 금액
+  const [adjust, setAdjust] = useState<Partial<Record<FundKind, string>>>({}); // '' = 조정 안 함, 없으면 기본값
+  const tail = (() => {
+    if (assume || errors.length > 0 || picks.length === 0) return undefined;
+    let n = 0;
+    const built = reviewToProject(props.dataset, scenario, picks, { projectId: 'tail-preview', newId: () => `tail-${n++}` });
+    const tails = tailsOf(props.dataset, scenario, built);
+    const chosen: Partial<Record<FundKind, string>> = {};
+    for (const t of tails) {
+      const own = adjust[t.kind];
+      const id = own === '' || (own !== undefined && t.personIds.includes(own)) ? own : defaultTailPerson(props.dataset, t, built);
+      if (id && t.short > 0) chosen[t.kind] = id;
+    }
+    return { tails, chosen, result: applyTail(props.dataset, tails, built, chosen) };
+  })();
+  const nameOf = (id: string) => props.dataset.persons.find((p) => p.id === id)?.name ?? '';
+
   const create = () => {
     const st = appStore.getState();
     if (assume) {
@@ -87,7 +108,9 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
       return;
     }
     const projectId = newId('project');
-    const { project, assignments } = reviewToProject(st.dataset, scenario, picks, { projectId, newId: () => newId('assignment') });
+    const built = reviewToProject(st.dataset, scenario, picks, { projectId, newId: () => newId('assignment') });
+    const { assignments } = built;
+    const { project } = applyTail(st.dataset, tail?.tails ?? [], built, tail?.chosen ?? {});
     st.upsertProject(project);
     st.setAssignments((d) => [...d.assignments, ...assignments]);
     st.setAssumed(scenario.id, undefined); // 실제 과제가 됐으므로 가정에서는 뺌
@@ -198,6 +221,48 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
             </tbody>
           </table>
         </div>
+        {tail && tail.tails.length > 0 && (
+          <div className="space-y-2 rounded-lg border border-sage-200 bg-sage-50/40 p-3" data-testid="tail">
+            <p className="font-semibold">
+              끝자리 조정 인원 <InfoTip label="끝자리 조정 설명" hint={TAIL_HINT} />
+            </p>
+            {tail.tails.map((t) => {
+              const changes = tail.result.changes.filter((c) => c.kind === t.kind);
+              const over = t.goals.filter((g) => g.gap < 0);
+              // 최종 참여율이 그 연차의 투입 가능을 넘으면 알림 (월 참여율 점검은 실제 참여율로 하므로 막지는 않음)
+              const beyond = changes.filter((c) => c.toBp > (people.find((p) => p.personId === c.personId)?.byYear.find((y) => y.year === c.year)?.usableBp ?? Infinity));
+              return (
+                <div key={t.kind} data-testid={`tail-${t.kind}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FundChip kind={t.kind} />
+                    {t.short > 0 ? <span className="tabular-nums">목표까지 {fmtWon(t.short)} 남음</span> : <span className="text-slate-600">{over.length > 0 ? '조정할 금액 없음' : '목표와 같음 · 조정할 금액 없음'}</span>}
+                    {t.short > 0 && (
+                      <select aria-label={`${KIND_LABEL[t.kind]} 끝자리 조정 인원`} className={inputCls} value={tail.chosen[t.kind] ?? ''} onChange={(e) => setAdjust({ ...adjust, [t.kind]: e.target.value })}>
+                        <option value="">조정 안 함</option>
+                        {t.personIds.map((id) => (
+                          <option key={id} value={id}>
+                            {nameOf(id)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {changes.length > 0 && tail.result.left[t.kind] === 0 && <span className="text-brand-800">{over.length > 0 ? '모자란 연차를 목표와 같게 맞춤' : '목표와 같음'}</span>}
+                  </div>
+                  {changes.map((c) => (
+                    <p key={c.year} className="text-[13px] text-slate-600 tabular-nums">
+                      {c.year}차 금액에 +{fmtWon(c.added)} · 최종 참여율 {fmtBp(c.fromBp)}
+                      {c.toBp !== c.fromBp && ` → ${fmtBp(c.toBp)}`} (배정 참여율은 그대로)
+                    </p>
+                  ))}
+                  {tail.chosen[t.kind] && tail.result.left[t.kind] > 0 && <p className="text-[13px] text-orange-700">이 사람으로는 {fmtWon(tail.result.left[t.kind])}이 모자란 채 남음 (연봉의 100%까지 · 배정된 연차만)</p>}
+                  {t.short > 0 && !t.small && <p className="text-[13px] text-orange-700">끝자리보다 큰 부족 · 참여율이나 인원을 먼저 고치기를 권장</p>}
+                  {beyond.length > 0 && <p className="text-[13px] text-orange-700">{beyond.map((c) => `${c.year}차`).join('·')} 최종 참여율이 투입 가능을 넘음 · 다른 사람 권장</p>}
+                  {over.length > 0 && <p className="text-[13px] text-orange-700">{over.map((g) => `${g.year ? `${g.year}차 ` : ''}목표를 ${fmtWon(-g.gap)} 넘음`).join(' · ')} · 넘은 금액은 조정하지 않음</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
         <ErrorList errors={errors} />
         {warnings.length > 0 && (
           <ul data-testid="create-warnings" className="list-disc pl-5 text-[13px] text-orange-700">

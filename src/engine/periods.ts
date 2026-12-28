@@ -7,6 +7,7 @@
 import { readDate } from '../domain/dateInput';
 import type { ProjectPeriod, ProjectStage } from '../domain/types';
 import { daysInMonth, endDateOf, isYmOrDate, startDateOf, ymOf } from '../domain/yearMonth';
+import { filterFundAdjust, fundAdjustList, type FundAdjust } from './fundAdjust';
 import { dayAfter } from './split';
 
 const MAX_YEARS = 20;
@@ -64,6 +65,7 @@ export interface ResplitInput {
   /** 협약 인건비 값이 있는 연차 → 확인창에 보일 금액 글자 */
   costByYear: Readonly<Record<number, string>>;
   finalRateAdjust?: Readonly<Record<number, { target: number; personId: string }>>;
+  fundAdjust?: FundAdjust;
   stages?: readonly ProjectStage[];
 }
 
@@ -76,6 +78,7 @@ export interface ResplitPlan {
   removed: string[];
   /** 지운 뒤의 끝자리 조정·단계 (없으면 undefined) */
   finalRateAdjust?: Record<number, { target: number; personId: string }>;
+  fundAdjust?: FundAdjust;
   stages?: ProjectStage[];
 }
 
@@ -96,6 +99,7 @@ export function planResplit(input: ResplitInput): ResplitPlan {
     if (has(year)) removed.push(`${year}차 협약 인건비 ${costByYear[year]}`);
     const adj = input.finalRateAdjust?.[year];
     if (adj) removed.push(`${year}차 끝자리 조정 (목표 ${adj.target.toLocaleString('ko-KR')}원)`);
+    for (const x of fundAdjustList(input.fundAdjust)) if (x.year === year) removed.push(`${year}차 ${x.kind === 'cash' ? '현금' : '현물'} 끝자리 조정 (목표 ${x.target.toLocaleString('ko-KR')}원)`);
   }
   const lastYear = Math.max(0, ...a.keys());
   const stages: ProjectStage[] = [];
@@ -107,8 +111,10 @@ export function planResplit(input: ResplitInput): ResplitPlan {
     } else stages.push(s);
   }
   const adjust = Object.fromEntries(Object.entries(input.finalRateAdjust ?? {}).filter(([y]) => a.has(Number(y))));
+  const funds = filterFundAdjust(input.fundAdjust, (x) => a.has(x.year));
   return {
     changes,
+    ...(funds ? { fundAdjust: funds } : {}),
     reviewYears: changes.filter((c) => c.before && c.after && has(c.year)).map((c) => c.year),
     removed,
     ...(Object.keys(adjust).length > 0 ? { finalRateAdjust: adjust } : {}),

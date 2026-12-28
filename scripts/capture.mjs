@@ -11,6 +11,7 @@
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 //   --open-review <검토안 이름>[,<이전 검토안 이름>] 을 붙이면 저장한 검토안을 열어 배정 참여율을 바꿔 가며 캡처
 //   --widths <검토안 이름> 을 붙이면 신규 과제 검토를 폭 1440·1280·1100·700으로 바꿔 가며 가로 넘침을 재고 캡처
+//   --create <검토안 이름> 을 붙이면 과제 만들기 창의 끝자리 조정 인원과 만든 과제의 정보 화면을 캡처
 //   --amend <검토안 이름> 을 붙이면 공고일 기준 최대와 협약변경 반영 계획, 참여율 현황의 '협약변경 시 +n%'를 캡처
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
@@ -219,6 +220,22 @@ try {
     await sleep(300);
     await ev(`document.querySelector('[aria-label$=" 열기"]')?.click()`);
     await shot('lead-review', true);
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
+    ws.close();
+  } else if (opt('create')) {
+    // --create "검토안 이름": 과제 만들기 창의 끝자리 조정 인원과, 만든 과제의 정보 화면 (D96)
+    await click('신규 과제 검토');
+    await sleep(300);
+    if (!(await ev(`(() => { const b = document.querySelector('button[aria-label=${JSON.stringify(`${opt('create')} 열기`)}]'); b?.click(); return !!b; })()`))) problems.push('검토안 없음');
+    await sleep(300);
+    await click('이 구성으로 과제 만들기');
+    await sleep(300);
+    if (!(await ev(`(() => { const t = document.querySelector('[data-testid="tail"]'); t?.scrollIntoView({ block: 'center' }); return !!t; })()`))) problems.push('끝자리 조정 없음');
+    await shot('create-tail');
+    await ev(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === '과제 만들기')?.click()`);
+    await sleep(500);
+    await ev(`(() => { const d = document.querySelector('[data-testid="project-advanced"]'); if (d) d.open = true; document.querySelector('[data-testid="fund-adjust"]')?.scrollIntoView({ block: 'center' }); })()`);
+    await shot('create-project');
     console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
     ws.close();
   } else if (opt('widths')) {

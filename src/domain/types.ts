@@ -125,6 +125,8 @@ export interface Project {
   costMethod?: CostMethod;
   /** 최종 참여율 방식의 끝자리 조정 (키 = 연차): 목표 금액(원) 이하 최대가 되도록 조정 인원의 최종 참여율을 역산 */
   finalRateAdjust?: Record<number, { target: number; personId: string }>;
+  /** 최종 참여율 방식의 현금·현물별 끝자리 조정 (키 = 연차, D96): 그 연차 재원 합계가 목표 금액(원)과 같아지도록 조정 인원의 금액을 정함. 같은 연차의 finalRateAdjust보다 먼저 */
+  fundAdjust?: Record<number, { cash?: { target: number; personId: string }; inKind?: { target: number; personId: string } }>;
   /** 사업명 (별지 제3호서식 머리 표, D41) */
   businessName?: string;
   /** 단계 (별지 제3호서식 행 구성, D41). 없으면 단계 없는 과제 */

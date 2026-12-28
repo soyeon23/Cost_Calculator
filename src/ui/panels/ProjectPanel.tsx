@@ -5,7 +5,9 @@ import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
-import { projectTags, type Tag } from '../calculator/tags';
+import { fundAdjustTags, projectTags, type Tag } from '../calculator/tags';
+import { filterFundAdjust, fundAdjustList, type FundAdjust } from '../../engine/fundAdjust';
+import { fundTypeOf } from '../../engine/cost';
 import { readDate } from '../../domain/dateInput';
 import { nextPeriod, planResplit, resplitMessage, samePeriod, samePeriods, splitAgreement } from '../../engine/periods';
 import { yearRatesLost } from '../../engine/yearRates';
@@ -192,6 +194,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       after,
       costByYear: Object.fromEntries(rows.filter(hasCost).map((r) => [r.year, costText(r)])),
       ...(p.finalRateAdjust ? { finalRateAdjust: p.finalRateAdjust } : {}),
+      ...(p.fundAdjust ? { fundAdjust: p.fundAdjust } : {}),
       ...(p.stages ? { stages: p.stages } : {}),
     });
     if (plan.changes.length === 0) return;
@@ -204,7 +207,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         return { ...x, cash: old?.cash, inKind: old?.inKind, cap: old?.cap, review: (old?.review ?? false) || plan.reviewYears.includes(x.year) };
       }),
     );
-    if (plan.removed.length > 0) set({ finalRateAdjust: plan.finalRateAdjust, stages: plan.stages });
+    if (plan.removed.length > 0) set({ finalRateAdjust: plan.finalRateAdjust, fundAdjust: plan.fundAdjust, stages: plan.stages });
   };
   const [cashRatioText, setCashRatioText] = useState(props.initial.cashRatioMin === undefined ? '' : String(props.initial.cashRatioMin));
   const [errors, setErrors] = useState<string[]>([]);
@@ -256,6 +259,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
       ...(p.roundingOverride ? { roundingOverride: p.roundingOverride } : {}),
       ...(p.costMethod === 'finalRate' ? { costMethod: 'finalRate' as const } : {}),
       ...(p.costMethod === 'finalRate' && p.finalRateAdjust && Object.keys(p.finalRateAdjust).length > 0 ? { finalRateAdjust: p.finalRateAdjust } : {}),
+      ...(p.costMethod === 'finalRate' && p.fundAdjust ? { fundAdjust: p.fundAdjust } : {}),
       ...(Object.keys(caps).length > 0 ? { laborCostCapByYear: caps } : {}),
       ...(Object.keys(agreed).length > 0 ? { laborCostAgreedByYear: agreed } : {}),
       ...(reviewYears.length > 0 ? { laborCostReviewYears: reviewYears } : {}),
@@ -571,6 +575,16 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
             </div>
           </Section>
 
+          {p.costMethod === 'finalRate' && p.fundAdjust && (
+            <Section title="끝자리 조정 인원 (현금·현물별)">
+              <FundAdjustField
+                value={p.fundAdjust}
+                people={(kind) => allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id && fundTypeOf(a.fundSource) === kind))}
+                onChange={(fundAdjust) => setP({ ...p, fundAdjust })}
+              />
+            </Section>
+          )}
+
           {settlement && (
           <>
           <Section
@@ -606,6 +620,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               {...(props.isNew ? {} : { projectId: p.id })}
               method={p.costMethod ?? 'segment'}
               adjust={p.finalRateAdjust}
+              fundYears={new Set(fundAdjustList(p.fundAdjust).map((x) => x.year))}
               years={rows.map((r) => r.year)}
               people={allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id))}
               onChange={(costMethod, finalRateAdjust) => setP({ ...p, costMethod, finalRateAdjust })}
@@ -645,7 +660,7 @@ function advancedTags(p: Project, persons: Person[], cashRatioText: string, sett
   const tags: Tag[] = [];
   if (p.projectType !== 'rnd') tags.push({ label: '과제 유형', value: PROJECT_TYPE_LABEL[p.projectType] });
   if (!p.countsTowardLimit) tags.push({ label: '3책5공', value: '산입 안 함' });
-  if (!settlement) return tags; // 아래는 금액 항목
+  if (!settlement) return [...tags, ...fundAdjustTags(p, persons)]; // 아래는 금액 항목
   if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
   if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 협약 인건비', value: `${fmtNum(p.laborCostCap)}원` });
   if (p.stages && p.stages.length > 0) tags.push({ label: '단계', value: `${p.stages.length}개` });
@@ -754,6 +769,8 @@ function CostMethodField(props: {
   projectId?: string;
   method: CostMethod;
   adjust: Project['finalRateAdjust'];
+  /** 현금·현물별 조정이 있는 연차: 연차 합계 조정은 쓰지 않음 (D96) */
+  fundYears: ReadonlySet<number>;
   years: number[];
   people: Person[];
   onChange: (m: CostMethod | undefined, adj: Project['finalRateAdjust']) => void;
@@ -782,6 +799,13 @@ function CostMethodField(props: {
           <p className="text-[13px] text-slate-600">끝자리 조정: 연차 합계가 목표 금액 이하 최대가 되도록 조정 인원의 최종 참여율을 역산</p>
           {props.years.map((year) => {
             const v = adj[year];
+            if (props.fundYears.has(year))
+              return (
+                <p key={year} className="flex items-center gap-2 text-sm">
+                  <span className="w-16">{year}차년도</span>
+                  <span className="text-[13px] text-slate-600">위 '끝자리 조정 인원 (현금·현물별)'으로 맞춤</span>
+                </p>
+              );
             return (
               <div key={year} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-16">{year}차년도</span>
@@ -831,6 +855,41 @@ function CostMethodField(props: {
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 신규 과제 검토에서 만든 과제의 현금·현물별 끝자리 조정 (D96): 조정 인원 바꾸기·해제. 급여 정산을 꺼도 보임 */
+function FundAdjustField(props: { value: FundAdjust; people: (kind: 'cash' | 'inKind') => Person[]; onChange: (v: FundAdjust | undefined) => void }) {
+  return (
+    <div className="space-y-1" data-testid="fund-adjust">
+      {fundAdjustList(props.value).map(({ year, kind, target, personId }) => {
+        const label = `${year}차년도 ${kind === 'cash' ? '현금' : '현물'}`;
+        const people = props.people(kind);
+        return (
+          <div key={label} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="w-24">{label}</span>
+            <span className="tabular-nums">목표 {fmtNum(target)}원</span>
+            <select
+              aria-label={`${label} 조정 인원`}
+              className={inputCls}
+              value={personId}
+              onChange={(e) => props.onChange({ ...props.value, [year]: { ...props.value[year], [kind]: { target, personId: e.target.value } } })}
+            >
+              {!people.some((x) => x.id === personId) && <option value={personId}>(이 재원으로 배정 안 됨)</option>}
+              {people.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" aria-label={`${label} 끝자리 조정 해제`} className="text-[13px] text-brand-700 underline underline-offset-2" onClick={() => props.onChange(filterFundAdjust(props.value, (a) => a.year !== year || a.kind !== kind))}>
+              해제
+            </button>
+          </div>
+        );
+      })}
+      <p className="text-[13px] text-slate-600">그 연차의 재원 합계가 목표와 같아지게 조정 인원의 금액만 맞춤 · 참여율은 그대로 · 나중에 참여율을 바꿔도 목표는 유지되므로 다시 확인</p>
     </div>
   );
 }

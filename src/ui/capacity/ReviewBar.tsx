@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import type { ReviewResult } from '../../engine/projectReview';
 import { FundChip } from '../components/Fund';
+import { InfoTip } from '../components/HintTag';
 import { cx, fmtWon } from '../util';
 import { AmendTag, FundSummary, YearCostTable } from './ReviewPlanFields';
 import { AMEND_PLAN, APPLY_PLAN, fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
@@ -69,6 +70,7 @@ export function ReviewBar({ result, open, folded, onToggle }: { result: ReviewRe
                     {x.over && <span className="rounded-full bg-orange-50 px-1.5 text-[13px] text-orange-800">목표 초과</span>}
                   </span>
                 ))}
+                <InfoTip label="남은 금액 설명" hint="과제 만들 때 끝자리 조정 인원을 고르면 0원으로 맞춰집니다" />
               </>
             )}
           </p>

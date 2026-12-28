@@ -77,7 +77,7 @@ export function scopeAmounts(d: Dataset, r: CostReport, s: Scope): ScopeAmounts 
       const part: Dataset = {
         ...d,
         projects: d.projects.map((p) => {
-          const { finalRateAdjust: _, ...rest } = p;
+          const { finalRateAdjust: _, fundAdjust: _funds, ...rest } = p;
           return rest;
         }),
         assignments: d.assignments.filter((a) => crossing.has(a.projectId)),

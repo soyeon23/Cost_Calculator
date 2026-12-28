@@ -8,6 +8,7 @@ import type { CostSummary } from '../engine/aggregate';
 import { CAPACITY_NOTICE, CAPACITY_REASON_LABEL, computeCapacity, type CapacityResult } from '../engine/capacity';
 import { computeCapacityOptions, RAISE_TARGET_LABEL, RATE_READJUST_NOTICE, type CapacityOptions } from '../engine/capacityOptions';
 import { computeNeededRaise, type NeededRaise } from '../engine/raiseNeeded';
+import { fundAdjustList } from '../engine/fundAdjust';
 import { FUND_SOURCE_LABEL } from '../engine/suggest';
 import { DECIDED_ONLY_LABEL, excludedText, FUND_LABEL, impactYearTexts, NO_RAISE_TEXT, UNDECIDED_NOTE, UNDECIDED_TAG } from '../ui/capacity/model';
 import { effectiveRounding, partialMonthOf } from '../engine/cost';
@@ -159,6 +160,7 @@ export function buildExcelSheets(d: Dataset, r: CostReport, now: Date, opt: { hi
       ...(pj.agency ? [['  전문기관', pj.agency]] : []),
       ['  월 중 계산', PARTIAL_MONTH[partialMonthOf(pj)]],
       ['  표기 방식', pj.costMethod === 'finalRate' ? `최종 참여율${Object.keys(pj.finalRateAdjust ?? {}).length ? ' · 끝자리 조정 ' + Object.entries(pj.finalRateAdjust!).map(([y, a]) => `${y}차년도 목표 ${a.target.toLocaleString('ko-KR')}원 · ${d.persons.find((x) => x.id === a.personId)?.name ?? a.personId}`).join(', ') : ''}` : '구간별 분리'],
+      ...(pj.costMethod === 'finalRate' ? fundAdjustList(pj.fundAdjust).map((a) => ['  끝자리 조정', `${a.year}차년도 ${a.kind === 'cash' ? '현금' : '현물'} 목표 ${a.target.toLocaleString('ko-KR')}원 · ${d.persons.find((x) => x.id === a.personId)?.name ?? a.personId}`]) : []),
       ['  반올림', `${rule.unit.toLocaleString('ko-KR')}원 미만 ${ROUNDING_MODE[rule.mode]} · ${ROUNDING_POSITION[rule.position]}${pj.roundingOverride ? '' : ' (프리셋)'}`],
     );
   }

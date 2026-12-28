@@ -183,6 +183,9 @@ export const projectSchema: z.ZodType<Project> = z.object({
       }),
     )
     .optional(),
+  fundAdjust: z
+    .record(z.string().regex(/^[1-9]\d*$/, { error: '끝자리 조정의 연차는 1 이상 정수' }), z.object({ cash: z.object({ target: won, personId: id }).optional(), inKind: z.object({ target: won, personId: id }).optional() }))
+    .optional(),
   businessName: z.string().optional(),
   stages: z
     .array(projectStageSchema)

@@ -4,6 +4,7 @@
 import type { Dataset } from '../domain/types';
 import { datasetSchema } from '../domain/schema';
 import { migrateDataset } from '../domain/migrate';
+import { fundAdjustList } from '../engine/fundAdjust';
 import { DEFAULT_PRESET } from '../rules';
 
 /** migratedFrom: 이전 버전 데이터를 자동 변환했으면 원래 버전 */
@@ -58,6 +59,9 @@ function checkReferences(data: Dataset): string[] {
   for (const p of data.projects) {
     for (const [year, adj] of Object.entries(p.finalRateAdjust ?? {})) {
       if (!personIds.has(adj.personId)) errors.push(`과제 ${p.id}: ${year}차년도 끝자리 조정 인원이 없음 (${adj.personId})`);
+    }
+    for (const x of fundAdjustList(p.fundAdjust)) {
+      if (!personIds.has(x.personId)) errors.push(`과제 ${p.id}: ${x.year}차년도 ${x.kind === 'cash' ? '현금' : '현물'} 끝자리 조정 인원이 없음 (${x.personId})`);
     }
   }
   for (const x of data.externalParticipations) {

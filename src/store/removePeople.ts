@@ -4,6 +4,7 @@
  * - 끝자리 조정에 없는 사람이 남으면 저장한 데이터를 다시 읽을 때 참조 오류가 난다(io/backup.ts).
  */
 import type { CapacityScenario, Dataset, Project } from '../domain/types';
+import { filterFundAdjust, fundAdjustList } from '../engine/fundAdjust';
 
 const without = <T>(map: Readonly<Record<string, T>>, ids: ReadonlySet<string>): Record<string, T> => Object.fromEntries(Object.entries(map).filter(([id]) => !ids.has(id)));
 
@@ -33,12 +34,15 @@ function cleanScenario(s: CapacityScenario, ids: ReadonlySet<string>): CapacityS
   };
 }
 
+/** 이 사람들이 조정 인원인 끝자리 조정 수 */
+const adjustCount = (p: Project, ids: ReadonlySet<string>) => [...Object.values(p.finalRateAdjust ?? {}), ...fundAdjustList(p.fundAdjust)].filter((x) => ids.has(x.personId)).length;
+
 function cleanProject(p: Project, ids: ReadonlySet<string>): Project {
-  const adjust = Object.entries(p.finalRateAdjust ?? {});
-  const left = adjust.filter(([, x]) => !ids.has(x.personId));
-  if (left.length === adjust.length) return p;
-  const { finalRateAdjust: _old, ...rest } = p;
-  return left.length > 0 ? { ...rest, finalRateAdjust: Object.fromEntries(left) } : rest;
+  if (adjustCount(p, ids) === 0) return p;
+  const { finalRateAdjust, fundAdjust, ...rest } = p;
+  const left = Object.entries(finalRateAdjust ?? {}).filter(([, x]) => !ids.has(x.personId));
+  const funds = filterFundAdjust(fundAdjust, (x) => !ids.has(x.personId));
+  return { ...rest, ...(left.length > 0 ? { finalRateAdjust: Object.fromEntries(left) } : {}), ...(funds ? { fundAdjust: funds } : {}) };
 }
 
 export function removePeople(d: Dataset, personIds: Iterable<string>): Dataset {
@@ -75,6 +79,6 @@ export function removalEffect(d: Dataset, personIds: Iterable<string>): RemovalE
       const u = uses(s, ids);
       return u.any ? [{ id: s.id, name: s.name, assumed: u.assumed }] : [];
     }),
-    adjustments: d.projects.reduce((n, p) => n + Object.values(p.finalRateAdjust ?? {}).filter((x) => ids.has(x.personId)).length, 0),
+    adjustments: d.projects.reduce((n, p) => n + adjustCount(p, ids), 0),
   };
 }

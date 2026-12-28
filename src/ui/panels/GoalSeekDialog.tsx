@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { readDate } from '../../domain/dateInput';
 import type { FundType } from '../../domain/types';
 import { startDateOf, endDateOf } from '../../domain/yearMonth';
+import { withoutYearAdjust } from '../../engine/fundAdjust';
 import { goalSeek, seekParticipants, type SeekMode } from '../../engine/goalSeek';
 import { appStore, useApp } from '../../store';
 import { thisMonth } from '../calculator/model';
@@ -67,7 +68,7 @@ function GoalSeekForm(props: { projectId: string; projectYear: number; target?: 
   if (!project || !period) return null;
   const byId = result?.ok ? new Map(result.people.map((p) => [p.personId, p])) : undefined;
   const adjustName = result?.ok && result.adjustPersonId ? participants.find((p) => p.personId === result.adjustPersonId)?.name : undefined;
-  const yearAdjust = project.finalRateAdjust?.[props.projectYear];
+  const yearAdjust = project.fundAdjust?.[props.projectYear]?.[fundType] ?? project.finalRateAdjust?.[props.projectYear];
 
   const apply = () => {
     if (!result?.ok) return;
@@ -83,12 +84,7 @@ function GoalSeekForm(props: { projectId: string; projectYear: number; target?: 
     if (!window.confirm(msg)) return;
     const cur = appStore.getState().dataset;
     const projects = result.clearsFinalRateAdjust
-      ? cur.projects.map((p) => {
-          if (p.id !== project.id || !p.finalRateAdjust) return p;
-          const rest = Object.fromEntries(Object.entries(p.finalRateAdjust).filter(([k]) => Number(k) !== props.projectYear));
-          const { finalRateAdjust: _drop, ...others } = p;
-          return Object.keys(rest).length > 0 ? { ...others, finalRateAdjust: rest } : others;
-        })
+      ? cur.projects.map((p) => (p.id === project.id ? withoutYearAdjust(p, props.projectYear, fundType) : p))
       : cur.projects;
     appStore.getState().replaceDataset({ ...cur, projects, assignments: result.assignments });
     close();

@@ -26,6 +26,7 @@ import {
   type CostLine,
 } from './cost';
 import { ESTIMATED_FIELD_LABEL } from './estimate';
+import { fundAdjustList } from './fundAdjust';
 import { mixedFundPairs, specialistCandidates } from './fundKind';
 import { addMonthsToDate, COMPANY_SIZE_LABEL, FUND_SOURCE_LABEL, hiredInWindow, newHireWindow } from './suggest';
 import { computeCellsFromData, sumCells, type CostCell } from './aggregate';
@@ -711,8 +712,25 @@ function validateFinalRates(data: Dataset, persons: Map<string, Person>, cells: 
         projectYear: c.projectYear,
       });
     }
+    for (const { year, kind, target, personId } of fundAdjustList(p.fundAdjust)) {
+      const own = cells.filter((c) => c.projectId === p.id && c.projectYear === year && c.fundType === kind);
+      const mine = own.filter((c) => c.personId === personId);
+      const label = kind === 'cash' ? '현금' : '현물';
+      const reason =
+        mine.length === 0
+          ? `조정 인원의 이 연차 ${label} 계상액이 없음`
+          : mine.length > 1
+            ? '조정 인원의 재원이 둘 이상 (한 재원만 조정 가능)'
+            : !mine[0]!.finalRate?.adjusted
+              ? `목표 금액 ${target.toLocaleString('ko-KR')}원이 다른 인원 합계보다 작음`
+              : own.reduce((n, c) => n + c.amount, 0) !== target
+                ? `조정 인원의 참여율 상한까지 올려도 목표 금액 ${target.toLocaleString('ko-KR')}원보다 모자람`
+                : undefined;
+      if (reason) out.push({ level: 'warning', code: 'FINAL_RATE_ADJUST_FAILED', message: `[${p.name}] ${year}차년도 ${label} 끝자리 조정 안 됨: ${reason}`, personId, projectId: p.id, projectYear: year });
+    }
     for (const [yearKey, adj] of Object.entries(p.finalRateAdjust ?? {})) {
       const year = Number(yearKey);
+      if (p.fundAdjust?.[year]) continue; // 현금·현물별 조정이 먼저 (D96)
       const mine = cells.filter((c) => c.projectId === p.id && c.projectYear === year && c.personId === adj.personId);
       const reason =
         mine.length === 0
