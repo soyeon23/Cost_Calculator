@@ -78,6 +78,9 @@ interface NavState {
   /** 모두 보기·가리기를 누를 때마다 늘어남: 그 전의 칸별 보기 상태를 버리는 데 씀 */
   secretSeq: number;
   setShowSecrets(on: boolean): void;
+  /** 모두 가린 상태에서 눈 버튼으로 하나씩 펼쳐 둔 칸 수. 하나라도 있으면 '모두' 버튼은 가리기로 동작 (D85) */
+  openSecrets: number;
+  countSecret(by: 1 | -1): void;
   sheet: SheetView;
   setSheet(patch: Partial<SheetView>): void;
   setTab(tab: TabId): void;
@@ -95,6 +98,8 @@ export const navStore = createStore<NavState>()((set) => ({
   showSecrets: false,
   secretSeq: 0,
   setShowSecrets: (showSecrets) => set((s) => ({ showSecrets, secretSeq: s.secretSeq + 1 })),
+  openSecrets: 0,
+  countSecret: (by) => set((s) => ({ openSecrets: s.openSecrets + by })),
   setAddPerson: (addPersonOpen) => set({ addPersonOpen }),
   openGoalSeek: (goalSeek) => set({ goalSeek }),
   openAssign: (assign) => set({ assign }),

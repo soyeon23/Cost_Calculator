@@ -105,6 +105,9 @@ describe("설정 '인건비 금액도 가리기'", () => {
     expect(screen.getByTestId('person-total-a').textContent).toBe('24,000,000');
     expect(button('가상A 접기')).toBeTruthy();
     expect(screen.getByTestId('project-row-x').getAttribute('aria-selected')).toBe('false');
+    // 하나라도 펼쳐져 있으면 먼저 모두 가림 (D85)
+    fireEvent.click(button('연봉·금액 모두 가리기'));
+    expect(html()).not.toMatch(amounts);
     fireEvent.click(button('연봉·금액 모두 보기'));
     expect(screen.getByTestId('total').textContent).toBe('72,000,000원');
     expect(html()).toContain('48,000,000');

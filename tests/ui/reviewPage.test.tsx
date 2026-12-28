@@ -107,6 +107,7 @@ describe('검토 결과', () => {
     expect(text('review-inKind')).toBe('28,800,000원');
     click('가상B 최대 인건비 보기');
     expect(text('review-B')).toContain('28,800,000원');
+    expect(screen.getByRole('button', { name: '연봉 모두 가리기' })).toBeTruthy(); // 펼친 칸이 있으면 '모두 가리기' (D85)
     click('가상B 최대 인건비 가리기');
     click('연봉 모두 보기');
     expect(text('review-B')).toContain('28,800,000원');

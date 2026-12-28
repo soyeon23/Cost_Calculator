@@ -33,8 +33,28 @@ function useReveal(kind: SecretKind): { hideable: boolean; shown: boolean; toggl
   const [own, setOwn] = useState<{ seq: number; shown: boolean }>();
   const hideable = kind !== 'amount' || hideAmounts;
   const shown = !hideable || (own?.seq === seq ? own.shown : all);
+  const opened = hideable && shown && !all;
+  useEffect(() => {
+    if (!opened) return;
+    navStore.getState().countSecret(1);
+    return () => navStore.getState().countSecret(-1);
+  }, [opened]);
   return { hideable, shown, toggle: () => setOwn({ seq, shown: !shown }) };
 }
+
+/** 모든 '모두 보기 / 가리기' 버튼이 함께 쓰는 상태. 하나라도 펼쳐져 있으면 누를 때 전부 가린다 (D85) */
+function useRevealAll(): { shown: boolean; toggle: () => void } {
+  const shown = useNav((s) => s.showSecrets || s.openSecrets > 0);
+  return { shown, toggle: () => navStore.getState().setShowSecrets(!shown) };
+}
+
+const Eye = ({ shown, className }: { shown: boolean; className: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+    {!shown && <path d="M4 20 20 4" />}
+  </svg>
+);
 
 function EyeButton(props: { shown: boolean; label: string; onClick: () => void; tabIndex?: number; className?: string }) {
   const text = `${props.label} ${props.shown ? '가리기' : '보기'}`;
@@ -51,11 +71,7 @@ function EyeButton(props: { shown: boolean; label: string; onClick: () => void; 
         props.onClick();
       }}
     >
-      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-        <circle cx="12" cy="12" r="2.8" />
-        {!props.shown && <path d="M4 20 20 4" />}
-      </svg>
+      <Eye shown={props.shown} className="h-4 w-4" />
     </button>
   );
 }
@@ -147,11 +163,30 @@ export function SecretInput(props: {
 
 /** 화면 위 '연봉 모두 보기 / 가리기' */
 export function RevealAllButton({ className, column }: { className?: string; /** 참여율 현황: 칸별 눈 버튼 없이 연봉 열을 통째로 보이고 숨김 (D82) */ column?: boolean }) {
-  const shown = useNav((s) => s.showSecrets);
+  const { shown, toggle } = useRevealAll();
   const amounts = useAmountsHidden();
   return (
-    <button type="button" title={HIDE_NOTE} className={cx(btn.base, btn.secondary, 'whitespace-nowrap', className)} onClick={() => navStore.getState().setShowSecrets(!shown)}>
+    <button type="button" title={HIDE_NOTE} className={cx(btn.base, btn.secondary, 'whitespace-nowrap', className)} onClick={toggle}>
       {column ? '연봉' : amounts ? '연봉·금액 모두' : '연봉 모두'} {shown ? '가리기' : '보기'}
+    </button>
+  );
+}
+
+/** 상단의 '금액 모두 보기 / 가리기' (D85). 화면 안의 버튼과 같은 상태. 설정 '인건비 금액도 가리기'가 꺼져 있으면 비활성 */
+export function HeaderRevealButton() {
+  const { shown, toggle } = useRevealAll();
+  const enabled = useAmountsHidden();
+  const text = `금액 모두 ${shown ? '가리기' : '보기'}`;
+  return (
+    <button
+      type="button"
+      disabled={!enabled}
+      aria-label={text}
+      title={enabled ? text : "설정에서 '인건비 금액도 가리기'를 켜면 사용"}
+      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-sage-300 bg-white text-slate-600 hover:bg-sage-100 disabled:opacity-40 disabled:hover:bg-white"
+      onClick={toggle}
+    >
+      <Eye shown={shown} className="h-5 w-5" />
     </button>
   );
 }

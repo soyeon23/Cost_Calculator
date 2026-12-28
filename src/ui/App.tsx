@@ -4,6 +4,7 @@ import { AddPersonDialog } from './cards/AddPersonDialog';
 import { CalcPage } from './cards/CalcPage';
 import { ExportDialog } from './components/ExportDialog';
 import { SaveStatus } from './components/SaveStatus';
+import { HeaderRevealButton } from './components/Secret';
 import { navStore, useNav, type TabId } from './nav';
 import { DetailPage } from './pages/DetailPage';
 import { ReviewPage } from './pages/ReviewPage';
@@ -61,7 +62,8 @@ export function App() {
           <p role="note" className="min-w-0 truncate text-[13px] text-slate-500" title="입력한 데이터는 이 브라우저에만 저장되며 서버로 전송되지 않습니다">
             데이터는 이 브라우저에만 저장됩니다{ready && <> · <SaveStatus /></>}
           </p>
-          <div className="ml-auto flex shrink-0 gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <HeaderRevealButton />
             <button
               type="button"
               disabled={!ready}
