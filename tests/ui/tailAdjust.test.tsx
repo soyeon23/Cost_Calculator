@@ -55,7 +55,7 @@ describe('급여 정산 기능을 끈 상태', () => {
     expect(screen.getByTestId('bar-left-cash').textContent).toBe('21,000원');
     const tip = screen.getByRole('button', { name: '남은 금액 설명' });
     fireEvent.mouseEnter(tip);
-    expect(screen.getByRole('tooltip').textContent).toBe('과제 만들 때 끝자리 조정 인원을 고르면 0원으로 맞춰집니다');
+    expect(screen.getByRole('tooltip').textContent).toBe('아래에서 끝자리 조정 인원을 고르면 과제 만들 때 0원으로 맞춰집니다');
     fireEvent.mouseLeave(tip);
     click('이 구성으로 과제 만들기');
     expect(select('현금').value).toBe('A');
@@ -64,14 +64,37 @@ describe('급여 정산 기능을 끈 상태', () => {
     create();
     const x = made();
     expect([x.total.cash, x.total.inKind, x.rates]).toEqual([55_221_000, 0, [30, 20]]);
-    // 과제 정보 화면 (급여 정산을 꺼도)
-    expect(screen.getByTestId('project-advanced').textContent).toContain('2차년도 현금 가상A');
+    // 과제 정보 화면 (급여 정산을 꺼도): 접힌 '추가 설정' 밖에 (D97)
+    expect(screen.getByTestId('project-advanced').contains(screen.getByTestId('fund-adjust'))).toBe(false);
     const who = screen.getByLabelText('2차년도 현금 조정 인원') as HTMLSelectElement;
     expect(who.value).toBe('A');
     fireEvent.change(who, { target: { value: 'B' } });
     click('저장');
     expect(made().project.fundAdjust).toEqual({ 2: { cash: { target: 27_621_000, personId: 'B' } } });
     expect(made().total.cash).toBe(55_221_000);
+  });
+
+  it('화면 아래 금액 줄에서 바로 고르고, 검토안에 저장되고, 과제 만들기 창에 이어짐 (D97)', () => {
+    start();
+    const pick = () => screen.getByLabelText('현금 끝자리 조정 인원') as HTMLSelectElement;
+    expect([pick().value, screen.getByTestId('bar-tail').contains(pick())]).toEqual(['A', true]);
+    expect(screen.getByTestId('bar-tail-cash').textContent).toMatch(/^현금21,000원을.*2차 금액에 더해 목표와 맞춤$/);
+    fireEvent.change(pick(), { target: { value: 'B' } });
+    expect(pick().value).toBe('B');
+    click('변경 저장');
+    expect(appStore.getState().dataset.capacityScenarios![0]!.tailPersons).toEqual({ cash: 'B' });
+    click('이 구성으로 과제 만들기');
+    expect(select('현금').value).toBe('B');
+    create();
+    expect(made().project.fundAdjust).toEqual({ 2: { cash: { target: 27_621_000, personId: 'B' } } });
+  });
+
+  it('금액 줄: 남은 금액이 없으면 맞출 금액 없음, 목표가 없으면 줄이 없음', () => {
+    start(data({ targetCash: 55_200_000 }));
+    expect(screen.getByTestId('bar-tail').textContent).toContain('맞출 금액 없음');
+    cleanup();
+    start(data({ plan: { method: 'max' } }));
+    expect(screen.queryByTestId('bar-tail')).toBeNull();
   });
 
   it('조정 안 함이면 금액도 과제도 그대로', () => {

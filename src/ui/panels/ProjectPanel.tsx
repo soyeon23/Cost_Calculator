@@ -5,7 +5,7 @@ import { NEW_HIRE_NOTICE, newHireWindow } from '../../engine/suggest';
 import { projectSchema } from '../../domain/schema';
 import { endDateOf, isYmOrDate, startDateOf } from '../../domain/yearMonth';
 import { resolvePreset } from '../../rules';
-import { fundAdjustTags, projectTags, type Tag } from '../calculator/tags';
+import { projectTags, type Tag } from '../calculator/tags';
 import { filterFundAdjust, fundAdjustList, type FundAdjust } from '../../engine/fundAdjust';
 import { fundTypeOf } from '../../engine/cost';
 import { readDate } from '../../domain/dateInput';
@@ -504,6 +504,17 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         </div>
       )}
 
+      {/* 접힌 '추가 설정'이 아니라 참여 인원 바로 아래에 (D97) */}
+      {p.costMethod === 'finalRate' && p.fundAdjust && (
+        <Section title="끝자리 조정 인원 (현금·현물별)">
+          <FundAdjustField
+            value={p.fundAdjust}
+            people={(kind) => allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id && fundTypeOf(a.fundSource) === kind))}
+            onChange={(fundAdjust) => setP({ ...p, fundAdjust })}
+          />
+        </Section>
+      )}
+
       {settlement && !props.isNew && (
         <Section title="연차별 계상액 · 연구수당 한도">
           <YearAmounts project={props.initial} />
@@ -574,16 +585,6 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
               )}
             </div>
           </Section>
-
-          {p.costMethod === 'finalRate' && p.fundAdjust && (
-            <Section title="끝자리 조정 인원 (현금·현물별)">
-              <FundAdjustField
-                value={p.fundAdjust}
-                people={(kind) => allPersons.filter((x) => assignments.some((a) => a.projectId === p.id && a.personId === x.id && fundTypeOf(a.fundSource) === kind))}
-                onChange={(fundAdjust) => setP({ ...p, fundAdjust })}
-              />
-            </Section>
-          )}
 
           {settlement && (
           <>
@@ -660,7 +661,7 @@ function advancedTags(p: Project, persons: Person[], cashRatioText: string, sett
   const tags: Tag[] = [];
   if (p.projectType !== 'rnd') tags.push({ label: '과제 유형', value: PROJECT_TYPE_LABEL[p.projectType] });
   if (!p.countsTowardLimit) tags.push({ label: '3책5공', value: '산입 안 함' });
-  if (!settlement) return [...tags, ...fundAdjustTags(p, persons)]; // 아래는 금액 항목
+  if (!settlement) return tags; // 아래는 금액 항목
   if (cashRatioText.trim()) tags.push({ label: '현금 최소 비율', value: `${cashRatioText.trim()}%` });
   if (p.laborCostCap !== undefined) tags.push({ label: '전체 기간 협약 인건비', value: `${fmtNum(p.laborCostCap)}원` });
   if (p.stages && p.stages.length > 0) tags.push({ label: '단계', value: `${p.stages.length}개` });

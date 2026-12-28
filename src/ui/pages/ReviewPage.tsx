@@ -261,7 +261,7 @@ function Review() {
         />
       )}
     </div>
-    {result && <ReviewBar key={draft.id} result={result} open={barOpen} folded={folded} onToggle={setBarOpen} />}
+    {result && <ReviewBar key={draft.id} dataset={dataset} scenario={scenario} result={result} open={barOpen} folded={folded} onToggle={setBarOpen} onTail={(kind, id) => edit((s) => ({ ...s, tailPersons: { ...s.tailPersons, [kind]: id } }))} />}
     </div>
   );
 }

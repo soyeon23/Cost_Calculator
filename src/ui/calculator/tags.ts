@@ -49,14 +49,12 @@ export function projectTags(pj: Project, persons: readonly Person[]): Tag[] {
     for (const [year, adj] of Object.entries(pj.finalRateAdjust ?? {})) {
       tags.push({ label: '끝자리 조정', value: `${year}차년도 ${persons.find((p) => p.id === adj.personId)?.name ?? '(없는 인력)'}` });
     }
-    tags.push(...fundAdjustTags(pj, persons));
+    for (const x of fundAdjustList(pj.fundAdjust)) {
+      tags.push({ label: '끝자리 조정', value: `${x.year}차년도 ${x.kind === 'cash' ? '현금' : '현물'} ${persons.find((p) => p.id === x.personId)?.name ?? '(없는 인력)'}` });
+    }
   }
   return tags;
 }
-
-/** 현금·현물별 끝자리 조정 인원 (D96). 급여 정산을 꺼도 보임 */
-export const fundAdjustTags = (pj: Project, persons: readonly Person[]): Tag[] =>
-  pj.costMethod !== 'finalRate' ? [] : fundAdjustList(pj.fundAdjust).map((x) => ({ label: '끝자리 조정', value: `${x.year}차년도 ${x.kind === 'cash' ? '현금' : '현물'} ${persons.find((p) => p.id === x.personId)?.name ?? '(없는 인력)'}` }));
 
 /** 인력 이름표: 퇴사일, 휴직(유형 · 기간) */
 export function personTags(p: Person): Tag[] {

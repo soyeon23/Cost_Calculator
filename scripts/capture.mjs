@@ -228,6 +228,7 @@ try {
     await sleep(300);
     if (!(await ev(`(() => { const b = document.querySelector('button[aria-label=${JSON.stringify(`${opt('create')} 열기`)}]'); b?.click(); return !!b; })()`))) problems.push('검토안 없음');
     await sleep(300);
+    await shot('create-bar');
     await click('이 구성으로 과제 만들기');
     await sleep(300);
     if (!(await ev(`(() => { const t = document.querySelector('[data-testid="tail"]'); t?.scrollIntoView({ block: 'center' }); return !!t; })()`))) problems.push('끝자리 조정 없음');

@@ -12,13 +12,14 @@ const without = <T>(map: Readonly<Record<string, T>>, ids: ReadonlySet<string>):
 function uses(s: CapacityScenario, ids: ReadonlySet<string>): { any: boolean; assumed: boolean } {
   const has = (list: readonly string[] | undefined) => list?.some((id) => ids.has(id)) ?? false;
   const assumed = has(s.assumed?.map((x) => x.personId));
-  const any = assumed || has(s.personIds) || has(s.piPersonId ? [s.piPersonId] : []) || has(Object.keys(s.fixedRates ?? {})) || has(Object.keys(s.funds ?? {})) || has(s.raise?.personIds);
+  const any = assumed || has(s.personIds) || has(s.piPersonId ? [s.piPersonId] : []) || has(Object.keys(s.fixedRates ?? {})) || has(Object.keys(s.funds ?? {})) || has(Object.values(s.tailPersons ?? {})) || has(s.raise?.personIds);
   return { any, assumed };
 }
 
 function cleanScenario(s: CapacityScenario, ids: ReadonlySet<string>): CapacityScenario {
   if (!uses(s, ids).any) return s;
-  const { personIds, piPersonId, fixedRates, funds, raise, assumed, ...rest } = s;
+  const { personIds, piPersonId, fixedRates, funds, raise, assumed, tailPersons, ...rest } = s;
+  const tail = Object.entries(tailPersons ?? {}).filter(([, id]) => !ids.has(id));
   const keep = (list: readonly string[]) => list.filter((id) => !ids.has(id));
   const rates = fixedRates && without(fixedRates, ids);
   const kinds = funds && without(funds, ids);
@@ -27,6 +28,7 @@ function cleanScenario(s: CapacityScenario, ids: ReadonlySet<string>): CapacityS
     ...rest,
     ...(personIds ? { personIds: keep(personIds) } : {}),
     ...(piPersonId && !ids.has(piPersonId) ? { piPersonId } : {}),
+    ...(tail.length > 0 ? { tailPersons: Object.fromEntries(tail) } : {}),
     ...(rates && Object.keys(rates).length > 0 ? { fixedRates: rates } : {}),
     ...(kinds && Object.keys(kinds).length > 0 ? { funds: kinds } : {}),
     ...(raise ? { raise: raise.personIds ? { ...raise, personIds: keep(raise.personIds) } : raise } : {}),

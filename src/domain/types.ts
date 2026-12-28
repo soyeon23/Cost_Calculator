@@ -334,6 +334,8 @@ export interface CapacityScenario {
   fixedRates?: Record<string, number>;
   /** v8까지의 사람별 최대 참여율을 지웠음: 검토안을 처음 열 때 한 번 안내하고 뺌 (D84) */
   capsRemoved?: true;
+  /** 과제를 만들 때 쓸 끝자리 조정 인원 (D97). '' = 조정 안 함, 없으면 배정 금액이 가장 큰 사람 */
+  tailPersons?: { cash?: string; inKind?: string };
   /** 최소 참여율(%): 여유가 이보다 적은 달은 그 사람 제외 */
   minRate?: number;
   /** 목표 인건비(원) */
