@@ -52,10 +52,10 @@ afterEach(async () => {
 describe('급여 정산 기능을 끈 상태', () => {
   it('21,000원 부족: 남은 금액 설명, 기본 가상A, 만들면 합계 = 목표, 과제 정보에 조정 인원 표시·변경·저장', () => {
     start();
-    expect(screen.getByTestId('bar-left-cash').textContent).toBe('21,000원');
+    expect(screen.getByTestId('bar-left-cash').textContent).toBe('0원');
     const tip = screen.getByRole('button', { name: '남은 금액 설명' });
     fireEvent.mouseEnter(tip);
-    expect(screen.getByRole('tooltip').textContent).toBe('아래에서 끝자리 조정 인원을 고르면 과제 만들 때 0원으로 맞춰집니다');
+    expect(screen.getByRole('tooltip').textContent).toBe('목표 − 배정 금액. 아래에서 끝자리 조정 인원을 고르면 남은 금액이 그 사람에게 더해져 0원이 됩니다');
     fireEvent.mouseLeave(tip);
     click('이 구성으로 과제 만들기');
     expect(select('현금').value).toBe('A');
@@ -87,6 +87,26 @@ describe('급여 정산 기능을 끈 상태', () => {
     expect(select('현금').value).toBe('B');
     create();
     expect(made().project.fundAdjust).toEqual({ 2: { cash: { target: 27_621_000, personId: 'B' } } });
+  });
+
+  it('사람을 고르면 저장하지 않아도 바로 남은 금액 0원, 조정 안 함이면 다시 21,000원. 연차별 표·목표 결과도 같은 값 (D98)', () => {
+    start();
+    const bar = () => ['bar-cash', 'bar-total', 'bar-left-cash'].map((id) => screen.getByTestId(id).textContent);
+    const choose = (value: string) => fireEvent.change(screen.getByLabelText('현금 끝자리 조정 인원'), { target: { value } });
+    expect(bar()).toEqual(['55,221,000원', '55,221,000원', '0원']);
+    expect(screen.getByTestId('plan-targets').textContent).toBe('현금 목표 채움 · 잔액 없음 (목표 55,221,000원 · 배정 55,221,000원 · 끝자리 조정 21,000원 포함)');
+    click('연차별 보기 ▴');
+    expect(screen.getByTestId('year-cost-1').textContent).toContain('27,600,000원');
+    expect(screen.getByTestId('year-cost-2').textContent).toContain('27,621,000원');
+    expect(screen.getByTestId('fund-line-cash').textContent).toContain('직접 배정 55,200,000원 · 자동 배정 0원 · 끝자리 조정 21,000원');
+    choose('');
+    expect(bar()).toEqual(['55,200,000원', '55,200,000원', '21,000원']);
+    expect(screen.getByTestId('year-cost-2').textContent).toContain('27,600,000원');
+    choose('B');
+    expect(bar()).toEqual(['55,221,000원', '55,221,000원', '0원']);
+    click('연봉 모두 보기');
+    expect(screen.getByTestId('pick-A').textContent).toContain('36,000,000원');
+    expect(screen.getByTestId('pick-B').textContent).toContain('19,221,000원');
   });
 
   it('금액 줄: 남은 금액이 없으면 맞출 금액 없음, 목표가 없으면 줄이 없음', () => {

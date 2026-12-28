@@ -51,7 +51,7 @@ describe('배정 참여율', () => {
     open(data(saved()));
     type('가상A 배정 참여율', '30');
     click(YEARS_OPEN);
-    expect(text('fund-line-cash')).toMatch(/목표 50,000,000원 · 직접 배정 18,000,000원 · 자동 배정 3[12],\d{3},000원$/);
+    expect(text('fund-line-cash')).toMatch(/목표 50,000,000원 · 직접 배정 18,000,000원 · 자동 배정 3[12],\d{3},000원( · 끝자리 조정 [\d,]+원)?$/);
     const a = () => text('pick-A')!.replace(/\s+/g, ' ');
     expect(a()).toContain('직접30%');
     expect(document.body.innerHTML).not.toMatch(/30%[^<]*18,000,000/);

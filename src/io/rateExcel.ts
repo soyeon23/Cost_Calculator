@@ -11,6 +11,7 @@ import { pairRate } from '../engine/pairRate';
 import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/projectReview';
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
+import { reviewWithTail } from '../engine/reviewTail';
 import { fmtBp } from '../ui/capacity/model';
 import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
@@ -175,7 +176,7 @@ function noteOf(s: RateStatus, byYear: string[]): string {
 /** today = 공고일이 비었을 때의 신청 기준일 (D92) */
 export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptions, 'salary'>, name: string, today: string): SheetData {
   const others = assumedScenarios(d, s.id);
-  const r = computeReview(withAssumptions(d, s.id), s, today);
+  const { result: r } = reviewWithTail(d, s, computeReview(withAssumptions(d, s.id), s, today));
   const amended = r.plan?.amended;
   const amount = o.salary !== 'noAmounts';
   const nameOf = (id: string) => d.persons.find((p) => p.id === id)?.name ?? id;

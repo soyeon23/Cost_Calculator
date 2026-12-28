@@ -145,6 +145,8 @@ export interface ReviewTargetResult {
   kind: FundKind;
   target: number;
   got: number;
+  /** got에 들어 있는 끝자리 조정 금액 (engine/reviewTail.ts, D98) */
+  tail?: number;
   /** 목표를 못 채움. 원인별 금액의 합 = amount (reserve 회사 예비 여유 · cap 1인 상한 · people 인력 부족) */
   short?: { amount: number; reserve: number; cap: number; people: number };
   /** 필요 인력과 직접 배정만으로 목표를 넘음 */
@@ -184,6 +186,8 @@ export interface ReviewPlan {
   inKind: number;
   /** 그중 직접 넣은 배정 참여율의 금액. 나머지가 자동 배정 (D84) */
   direct: { cash: number; inKind: number };
+  /** 그중 끝자리 조정으로 더한 금액 (engine/reviewTail.ts, D98) */
+  tail?: { cash: number; inKind: number };
   /** 필요 인원보다 더 넣은 참여연구원 */
   extra: number;
   noSalary: number;

@@ -206,21 +206,24 @@ export interface FundLine {
   target?: number;
   direct: number;
   auto: number;
-  /** 목표 − 직접 − 자동. 음수 = 목표 초과 */
+  /** 끝자리 조정으로 더한 금액. 없으면 생략 (D98) */
+  tail?: number;
+  /** 목표 − 직접 − 자동 − 끝자리 조정. 음수 = 목표 초과 */
   left?: number;
   over: boolean;
 }
 export function fundLines(plan: ReviewPlan): FundLine[] {
   return (['cash', 'inKind'] as const).map((kind) => {
     const goals = plan.targets.filter((t) => t.kind === kind);
-    const base = { kind, direct: plan.direct[kind], auto: plan[kind] - plan.direct[kind] };
+    const tail = plan.tail?.[kind] ?? 0;
+    const base = { kind, direct: plan.direct[kind], auto: plan[kind] - plan.direct[kind] - tail, ...(tail > 0 ? { tail } : {}) };
     if (goals.length === 0) return { ...base, over: false };
     const target = goals.reduce((n, t) => n + t.target, 0);
     return { ...base, target, left: target - plan[kind], over: goals.some((t) => t.over) };
   });
 }
 export const fundLineText = (x: FundLine) =>
-  [`목표 ${x.target === undefined ? '없음' : `${fmtNum(x.target)}원`}`, `직접 배정 ${fmtNum(x.direct)}원`, `자동 배정 ${fmtNum(x.auto)}원`, ...(x.left === undefined ? [] : [`남은 금액 ${fmtNum(x.left)}원`])].join(' · ');
+  [`목표 ${x.target === undefined ? '없음' : `${fmtNum(x.target)}원`}`, `직접 배정 ${fmtNum(x.direct)}원`, `자동 배정 ${fmtNum(x.auto)}원`, ...(x.tail ? [`끝자리 조정 ${fmtNum(x.tail)}원`] : []), ...(x.left === undefined ? [] : [`남은 금액 ${fmtNum(x.left)}원`])].join(' · ');
 
 /** 연봉 칸: '70,000,000', 기간 중 바뀌면 '70,000,000 → 2028-01 74,000,000' (D87). 표가 넓어지지 않게 변경마다 줄을 바꿈 */
 export const salaryText = (p: Pick<ReviewPerson, 'salaries'>) => p.salaries.map((x, i) => (i === 0 ? fmtNum(x.annual) : `→ ${x.from} ${fmtNum(x.annual)}`)).join('\n');
@@ -242,7 +245,7 @@ export const proposalText = (picks: readonly ReviewPick[], s: Pick<CapacityScena
 const targetName = (t: ReviewTargetResult) => `${t.year ? `${t.year}차년도 ` : ''}${KIND_LABEL[t.kind]} 목표`;
 /** 목표 결과: 부족이면 원인을 나눠서, 채웠으면 잔액 */
 export function targetTexts(t: ReviewTargetResult): { text: string; why?: string; state: 'short' | 'over' | 'ok' } {
-  const got = `목표 ${fmtNum(t.target)}원 · 배정 ${fmtNum(t.got)}원`;
+  const got = `목표 ${fmtNum(t.target)}원 · 배정 ${fmtNum(t.got)}원${t.tail ? ` · 끝자리 조정 ${fmtNum(t.tail)}원 포함` : ''}`;
   if (t.over) return { state: 'over', text: `${targetName(t)}보다 ${fmtNum(t.got - t.target)}원 많음 (${got})`, why: '필요 인력(최소 참여율)과 직접 배정만으로 목표를 넘음' };
   if (!t.short) return { state: 'ok', text: `${targetName(t)} 채움 · ${t.got === t.target ? '잔액 없음' : `잔액 ${fmtNum(t.target - t.got)}원`} (${got})` };
   const { reserve, cap, people } = t.short;

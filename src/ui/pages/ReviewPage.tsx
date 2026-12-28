@@ -9,6 +9,7 @@ import { resolvePreset } from '../../rules';
 import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
 import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
+import { reviewWithTail, type TailState } from '../../engine/reviewTail';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
 import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeChip, KIND_LABEL, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, USABLE_HINT, verdictText, type StaffingForm } from '../capacity/review';
@@ -95,7 +96,8 @@ function Review() {
     return need.staffing ? { ...next, staffing: need.staffing } : next;
   }, [draft, need]);
   const pe = periodError(draft);
-  const result = useMemo(() => (pe ? undefined : computeReview(basis, scenario, today)), [basis, scenario, pe, today]);
+  // 끝자리 조정까지 반영한 금액을 화면 전체가 함께 씀 (D98)
+  const { result, tail } = useMemo((): { result?: ReviewResult; tail?: TailState } => (pe ? {} : reviewWithTail(dataset, scenario, computeReview(basis, scenario, today))), [dataset, basis, scenario, pe, today]);
 
   const edit = (fn: (s: CapacityScenario) => CapacityScenario) => {
     setDraft(fn);
@@ -261,7 +263,7 @@ function Review() {
         />
       )}
     </div>
-    {result && <ReviewBar key={draft.id} dataset={dataset} scenario={scenario} result={result} open={barOpen} folded={folded} onToggle={setBarOpen} onTail={(kind, id) => edit((s) => ({ ...s, tailPersons: { ...s.tailPersons, [kind]: id } }))} />}
+    {result && <ReviewBar key={draft.id} result={result} tail={tail} open={barOpen} folded={folded} onToggle={setBarOpen} onTail={(kind, id) => edit((s) => ({ ...s, tailPersons: { ...s.tailPersons, [kind]: id } }))} />}
     </div>
   );
 }

@@ -2,15 +2,15 @@
  * 신규 과제 검토의 하단 고정 요약 바 (D89): 배정 금액 합계와 목표 대비 남은 금액. 펼치면 위로 연차별 배정 금액 표.
  * 합계라서 연봉을 가려도 보인다. sticky라 자기 높이만큼 자리를 차지하므로, 끝까지 내리면 표의 마지막 행이 가려지지 않는다.
  */
-import { useEffect, useMemo, useState } from 'react';
-import type { CapacityScenario, Dataset } from '../../domain/types';
+import { useEffect, useState } from 'react';
 import type { FundKind } from '../../engine/fundKind';
 import type { ReviewResult } from '../../engine/projectReview';
+import type { TailState } from '../../engine/reviewTail';
 import { FundChip } from '../components/Fund';
 import { InfoTip } from '../components/HintTag';
 import { cx, fmtWon } from '../util';
 import { AmendTag, FundSummary, YearCostTable } from './ReviewPlanFields';
-import { TAIL_HINT, TAIL_TITLE, TailRow, tailState } from './TailPicker';
+import { TAIL_HINT, TAIL_TITLE, TailRow } from './TailPicker';
 import { AMEND_PLAN, APPLY_PLAN, fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
 
 /** 값이 바뀌면 잠깐 강조. 처음 보일 때는 강조하지 않음 */
@@ -24,14 +24,9 @@ function Flash({ text, testId, className }: { text: string; testId: string; clas
   );
 }
 
-/** folded = 왼쪽 입력을 접음: 접힌 막대 폭만큼만 띄움 (D95) */
-export function ReviewBar({ dataset, scenario, result, open, folded, onToggle, onTail }: { dataset: Dataset; scenario: CapacityScenario; result: ReviewResult; open: boolean; folded: boolean; onToggle: (open: boolean) => void; onTail: (kind: FundKind, personId: string) => void }) {
+/** folded = 왼쪽 입력을 접음: 접힌 막대 폭만큼만 띄움 (D95). result는 끝자리 조정(tail)까지 반영한 값 (D98) */
+export function ReviewBar({ result, tail, open, folded, onToggle, onTail }: { result: ReviewResult; tail: TailState | undefined; open: boolean; folded: boolean; onToggle: (open: boolean) => void; onTail: (kind: FundKind, personId: string) => void }) {
   const { plan } = result;
-  /** 과제를 만들 때 남은 금액을 맡을 사람 (D97). 제안대로 만든다고 보고 계산 */
-  const tail = useMemo(() => {
-    const fundOf = new Map(result.persons.map((p) => [p.personId, p.fund]));
-    return tailState(dataset, scenario, (result.proposal ?? []).map((x) => ({ ...x, fund: x.fund ?? fundOf.get(x.personId)! })), scenario.tailPersons);
-  }, [dataset, scenario, result]);
   const shorts = tail?.tails.filter((t) => t.short > 0) ?? [];
   const shown = open && plan !== undefined;
   useEffect(() => {
@@ -79,7 +74,7 @@ export function ReviewBar({ dataset, scenario, result, open, folded, onToggle, o
                     {x.over && <span className="rounded-full bg-orange-50 px-1.5 text-[13px] text-orange-800">목표 초과</span>}
                   </span>
                 ))}
-                <InfoTip label="남은 금액 설명" hint="아래에서 끝자리 조정 인원을 고르면 과제 만들 때 0원으로 맞춰집니다" />
+                <InfoTip label="남은 금액 설명" hint="목표 − 배정 금액. 아래에서 끝자리 조정 인원을 고르면 남은 금액이 그 사람에게 더해져 0원이 됩니다" />
               </>
             )}
           </p>
@@ -97,7 +92,7 @@ export function ReviewBar({ dataset, scenario, result, open, folded, onToggle, o
           {tail && tail.tails.length > 0 && (
             <div className="order-1 flex w-full flex-wrap items-center gap-x-4 gap-y-1 border-t border-sage-200 pt-2" data-testid="bar-tail">
               <span className="inline-flex items-center gap-1 font-semibold text-brand-900">
-                {TAIL_TITLE} <InfoTip label="끝자리 조정 설명" hint={`${TAIL_HINT}\n'이 구성으로 과제 만들기'를 누를 때 적용`} />
+                {TAIL_TITLE} <InfoTip label="끝자리 조정 설명" hint={`${TAIL_HINT}\n고르면 바로 위 금액에 반영되고, 과제를 만들 때도 같은 금액`} />
               </span>
               {shorts.length === 0 && <span className="text-slate-600">맞출 금액 없음</span>}
               {shorts.map((t) => (
