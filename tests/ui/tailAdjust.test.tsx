@@ -50,7 +50,8 @@ afterEach(async () => {
 });
 
 describe('급여 정산 기능을 끈 상태', () => {
-  it('21,000원 부족: 남은 금액 설명, 기본 가상A, 만들면 합계 = 목표, 과제 정보에 조정 인원 표시·변경·저장', () => {
+  // 화면을 여러 번 그리는 느린 테스트라, 여러 묶음을 동시에 돌리면 기본 5초를 넘을 수 있음
+  it('21,000원 부족: 남은 금액 설명, 기본 가상A, 만들면 합계 = 목표, 과제 정보에 조정 인원 표시·변경·저장', { timeout: 20_000 }, () => {
     start();
     expect(screen.getByTestId('bar-left-cash').textContent).toBe('0원');
     const tip = screen.getByRole('button', { name: '남은 금액 설명' });

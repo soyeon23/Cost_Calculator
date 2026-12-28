@@ -10,6 +10,7 @@ import { openSalaryRecord } from '../../src/engine/estimate';
 import { appStore } from '../../src/store';
 import { navStore } from '../../src/ui/nav';
 import { RateSheetPage } from '../../src/ui/sheet/RateSheetPage';
+import { sinceText } from '../../src/ui/sheet/screen';
 import { assignment, dataset, external, person, project, salary } from '../engine/fixtures';
 import { appendixData } from '../engine/rateFixture';
 
@@ -70,14 +71,16 @@ describe('가정 포함 보기 (D80)', () => {
   });
   const toggle = () => screen.getByRole('checkbox', { name: /가정 포함 보기/ }) as HTMLInputElement;
 
-  it('기본 꺼짐. 켜면 읽기 전용 (가정) 열과 합계·잔여·3책5공에 반영, 시작 전이면 안내, 끄면 그대로', () => {
+  // 화면을 여러 번 그리는 느린 테스트라, 여러 묶음을 동시에 돌리면 기본 5초를 넘을 수 있음
+  it('기본 꺼짐. 켜면 읽기 전용 (가정) 열과 합계·잔여·3책5공에 반영, 시작 전이면 안내, 끄면 그대로', { timeout: 20_000 }, () => {
     open(withA());
     const saved = current();
     expect(toggle().checked).toBe(false);
     expect(heads().join()).not.toContain('(가정)');
     fireEvent.click(toggle());
-    expect(heads().join()).toContain('(가정) 신규A2027-01~2027-12시작 전');
+    expect(heads().join()).toContain('(가정) 신규A시작 전2027-01~2027-12');
     expect(text('total-E')).toBe('0%'); // 기준 시점 2026-12-23에는 시작 전
+    expect(text('left-E')).toBe('100%→ 1월부터 70%'); // 가정도 앞으로 줄어드는 잔여에 반영 (D101)
     expect(text('sheet-assumed')).toContain('기준 시점(2026-12-23)에 시작 전인 가정 1건은 합계에 없음');
     fireEvent.click(screen.getByRole('button', { name: '2027-01-01 기준으로 보기' }));
     expect(text('sheet-assumed')).toBe('가정 포함: 신규A(2027-01~12) · 실제 배정은 그대로');
@@ -95,6 +98,86 @@ describe('가정 포함 보기 (D80)', () => {
     open(appendixData(), { assumed: true });
     expect(screen.queryByRole('checkbox', { name: /가정 포함 보기/ })).toBeNull();
     expect(screen.queryByTestId('sheet-assumed')).toBeNull();
+  });
+});
+
+describe('앞으로 줄어드는 잔여 (D101)', () => {
+  /** 가상A: 지금 과제 없음, 2027-03부터 80%. 가상B: 지금 40%, 2027-03부터 50% 더, 2027-06부터 20% 더(초과) */
+  const later = (): Dataset => {
+    const from = (start: string) => [{ year: 1, start, end: '2027-12' }];
+    return base({
+      projects: [project({ id: 'x', name: '과제X', periods: YEARS }), project({ id: 'y', name: '과제Y', periods: from('2027-03') }), project({ id: 'z', name: '과제Z', periods: from('2027-06-16') })],
+      assignments: [
+        asg('y', 80, { id: '1', start: '2027-03' }),
+        asg('x', 40, { id: '2', personId: 'b' }),
+        asg('y', 50, { id: '3', personId: 'b', start: '2027-03' }),
+        asg('z', 20, { id: '4', personId: 'b', start: '2027-06-16' }),
+      ],
+    });
+  };
+  it("'100% → 3월부터 20%', 더 낮아지면 최저도, 막대의 진한 몫은 가장 낮은 값. 까닭은 설명에", () => {
+    open(later());
+    expect(text('left-a')).toBe('100%→ 3월부터 20%');
+    expect(text('left-b')).toBe('60%→ 3월부터 10% · 최저 -10%');
+    expect(screen.getByTestId('later-a').className).toContain('text-orange-700');
+    expect(screen.getByTestId('later-b').className).toContain('text-red-700'); // 앞으로 상한을 넘음
+    expect((screen.getByTestId('left-a').querySelector('[data-fill-later]') as HTMLElement).style.width).toBe('20%');
+    act(() => screen.getByTestId('later-b').focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('앞으로의 잔여 (이미 넣은 과제 기준)\n2027-03-01부터 10% (과제Y 0% → 50%)\n2027-06-16부터 -10% (과제Z 0% → 20%)\n2028-01-01부터 100% (과제X 40% → 0%, 과제Y 50% → 0%, 과제Z 20% → 0%)');
+  });
+  it('요약 카드와 금액도 앞으로의 값을 함께. 연봉을 가리면 사람별 금액은 없음', () => {
+    open(later());
+    expect(text('card-left')).toBe('잔여 합 · 재직 2명 기준약 1.6명분 160%→ 앞으로 약 0.2명분');
+    expect(text('card-amount')).toContain('69,600,000원→ 앞으로 9,600,000원');
+    expect(screen.queryByTestId('later-amount-a')).toBeNull();
+    showAll();
+    expect([text('left-amount-a'), text('left-amount-b')]).toEqual(['48,000,000→ 9,600,000', '21,600,000→ 0']);
+  });
+  it('지금 잔여가 같으면 줄어드는 사람이 아래. 줄어들지 않으면(늘기만 하면) 표시 없음', () => {
+    const d = later();
+    open({ ...d, assignments: d.assignments.filter((a) => a.personId === 'a') });
+    expect(rowIds()).toEqual(['b', 'a']);
+    expect(text('left-b')).toBe('100%');
+    setDate('2027-06');
+    expect(text('left-a')).toBe('20%'); // 과제Y가 끝나면 늘어남
+  });
+  it('기준 시점에서 12개월 뒤는 연도까지, 달 중간이면 날짜까지', () => {
+    expect(['2027-03-01', '2027-06-16', '2027-12-01', '2028-01-01', '2028-02-10'].map((x) => sinceText(x, '2026-12-23'))).toEqual(['3월부터', '6월 16일부터', '2027-12부터', '2028-01부터', '2028-02-10부터']);
+  });
+});
+
+describe('연구 인력만 보기 (D101)', () => {
+  const staff = (): Dataset =>
+    base({
+      persons: [
+        person({ id: 'a', name: '가상A', position: '선임연구원' }),
+        person({ id: 'b', name: '가상B', position: '영업팀장' }),
+        person({ id: 'c', name: '가상C', position: '생산팀장' }), // 과제에 참여 중
+        person({ id: 'e', name: '가상E', position: '' }), // 직급을 모름
+      ],
+      assignments: [asg('x', 30, { personId: 'c' })],
+    });
+  const box = () => within(screen.getByTestId('sheet-research')).getByRole('checkbox') as HTMLInputElement;
+  it('기본 꺼짐. 켜면 참여한 적 없는 비연구직만 표·요약·합계 줄에서 빠지고 누구인지 설명에', () => {
+    open(staff());
+    expect([box().checked, rowIds()]).toEqual([false, ['a', 'b', 'e', 'c']]);
+    expect(text('card-left')).toContain('재직 4명 기준약 3.7명분');
+    fireEvent.click(box());
+    expect(rowIds()).toEqual(['a', 'e', 'c']);
+    expect(text('sheet-research')).toContain('연구 인력만 보기 · 1명 숨김');
+    expect(text('card-left')).toContain('재직 3명 기준약 2.7명분');
+    expect(text('sheet-summary')).toContain('연구 인력 3명');
+    act(() => screen.getByRole('button', { name: '연구 인력만 보기 설명' }).focus());
+    expect(screen.getByRole('tooltip').textContent).toContain('빼는 사람: 가상B(영업팀장)');
+  });
+  it('뺄 사람이 없으면 단추 없음, 다른 화면에서 그 사람으로 이동하면 풀림', () => {
+    open(staff(), { researchOnly: true });
+    expect(rowIds()).not.toContain('b');
+    act(() => navStore.getState().focus({ kind: 'row', personId: 'b' }));
+    expect(rowIds()).toContain('b');
+    cleanup();
+    open(base());
+    expect(screen.queryByTestId('sheet-research')).toBeNull();
   });
 });
 
@@ -129,10 +212,10 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
   it('요약 카드 4개: 값, 누르면 해당 인원만, 다시 누르면 전체 (D82)', () => {
     open(appendixData());
     expect(['left', 'amount', 'low', 'noSalary'].map((k) => text(`card-${k}`))).toEqual([
-      '잔여 합401% 약 4.0명분동시수행 상한 1명의 40% 포함 (새 과제 불가)',
-      '추가 가능 인건비 (연간)28,800,000원연봉 있는 1명 기준',
+      '잔여 합 · 동시수행 상한 1명의 40% 포함 (새 과제 불가)약 4.0명분 401%',
+      '추가 가능 인건비 (연간) · 연봉 있는 1명 기준28,800,000원',
       '잔여 5% 이하 인원1명',
-      '연봉 미입력 인원7명잔여 341%는 금액에서 제외',
+      '연봉 미입력 인원 · 잔여 341%는 금액에서 제외7명',
     ]);
     const card = (k: string) => screen.getByTestId(`card-${k}`);
     fireEvent.click(card('low'));
@@ -235,7 +318,7 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     expect(['A', 'B', 'C', 'G'].map((id) => text(`left-${id}`))).toEqual(['36%', '70%', '100%', '50%']);
     expect(heads().some((h) => h!.startsWith('과제Y'))).toBe(false);
     fireEvent.click(screen.getByLabelText('끝난 과제 1개 보기'));
-    expect(heads()).toContain('과제Y2025-09~2027-08종료');
+    expect(heads()).toContain('과제Y종료2025-09~2027-08');
     setDate('가나다');
     expect(text('sheet-note')).toContain('2026-12-23');
     fireEvent.click(screen.getByRole('button', { name: '오늘로' }));
@@ -311,7 +394,8 @@ describe('표 보기', () => {
     expect(text('limit-a')).toBe('책임 0/3 · 참여 2/5');
     showAll();
     expect([text('left-b'), text('left-amount-b')]).toEqual(['-', '-']);
-    expect(text('sheet-summary')).toContain('합계 1명입사 전·퇴사·휴직 1명 제외');
+    expect(text('sheet-summary')).toContain('합계 1명 · 1명 제외');
+    expect(screen.getByTitle('입사 전·퇴사·휴직 1명 제외')).toBeTruthy();
   });
 
   it("연봉·사람별 금액은 열째로 숨기고 '연봉 보기' 하나로 함께 표시. ●●●·눈 아이콘 없음, 합계는 늘 표시 (D71·D82)", async () => {

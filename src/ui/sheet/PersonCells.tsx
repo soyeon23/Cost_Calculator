@@ -78,12 +78,12 @@ export function PersonCell(props: {
         {props.hideAnnual ? '' : row.annual}
         <button
           type="button"
-          className="text-[13px] text-brand-700 hover:underline"
+          className="px-1 text-base leading-5 text-brand-700 hover:underline"
           title={`${annualLock(p) ?? '연봉 가림'} · 인력 상세에서 수정`}
           aria-label={`${label}: ${annualLock(p) ?? '연봉 가림'} · 인력 상세에서 수정`}
           onClick={() => navStore.getState().openPanel({ kind: 'person', id: p.id, section: 'salary' })}
         >
-          상세 ›
+          {props.hideAnnual ? '상세 ›' : '›'}
         </button>
       </span>
     );
@@ -122,7 +122,7 @@ export function AddPersonInput(props: { exists: (name: string) => boolean; onAdd
       <input
         aria-label="사람 추가: 이름"
         placeholder="+ 사람 추가"
-        className={cx(inputCls, 'w-36', SCROLL_MARGIN)}
+        className={cx(inputCls, 'h-7 w-32', SCROLL_MARGIN)}
         value={name}
         onChange={(e) => setName(e.target.value)}
         onPaste={props.onPaste}

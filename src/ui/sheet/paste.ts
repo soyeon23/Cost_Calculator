@@ -131,7 +131,7 @@ type Target = { kind: Column } | { kind: 'from' } | { kind: 'rate'; projectId: s
 const FUND_HEAD = /^(지급|재원|현금\/?현물)구분$|^지급방식$/;
 const RATE_HEAD = /^참여율(\(%\))?$/;
 /** 이 앱의 표·엑셀에 있는 계산된 열: 알리지 않고 넘어감 */
-const COMPUTED = /^(합계|소계|총계|참여율합계|총참여율|외부과제|잔여|잔여참여율|3책5공|상태|(연간)?추가가능인건비|no\.?|번호|순번)$/;
+const COMPUTED = /^(합계|소계|총계|참여율합계|총참여율|외부과제|잔여|잔여참여율|앞으로줄어드는잔여|3책5공|상태|(연간)?추가가능인건비|no\.?|번호|순번)$/;
 
 /** 이름 비교: 띄어쓰기·대소문자 무시. aliases = 사용자가 '이 과제'라고 고른 머리글 (norm한 이름 → 과제 id) */
 function projectOf(d: Dataset, text: string, aliases: PasteInput['aliases']): Project | 'many' | undefined {

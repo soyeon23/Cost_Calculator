@@ -102,6 +102,18 @@ describe('참여율 현황 시트', () => {
   });
 });
 
+it("앞으로 줄어드는 잔여 (D101): 해당하는 사람이 있으면 연도까지 적은 열과 합계 비고, 다시 붙여넣어도 알림 없음", () => {
+  const base = appendixData();
+  const d = { ...base, assignments: base.assignments.map(({ autoSpan: _, ...a }) => (a.id === 'C-y' ? { ...a, start: '2027-03' } : a)) };
+  const t = read(d).rows('참여율 현황');
+  const at = t[4]!.indexOf('앞으로 줄어드는 잔여');
+  const row = (name: string) => t.find((r) => r[0] === name)!;
+  expect([row('가상C')[at - 1], row('가상C')[at], row('가상E')[at]]).toEqual([100, '2027-03부터 82%', null]);
+  expect(row('합계').at(-1)).toContain('잔여 약 4.2명분(앞으로 1명이 줄어 약 4.0명분)');
+  const plan = planPaste(d, { cells: t.slice(4).map((r) => r.map((c) => (c === null ? '' : String(c)))), cols: visibleColumns(d, { date: TODAY }), ym: '2026-12', newId: () => 'n' });
+  expect(plan.problems.map((x) => x.column)).toEqual(['비고', '이름']);
+});
+
 describe('열 설정 반영 (D94)', () => {
   const heads = (over: Partial<ExportOptions>, d = data()) => read(d, over).rows('참여율 현황')[4]!.filter(Boolean);
   const PROJECTS = ['과제X', '과제Y', '다른과제 g1', '다른과제 g2', '다른과제 g3', '다른과제 h1'];
@@ -112,7 +124,7 @@ describe('열 설정 반영 (D94)', () => {
     expect(t.find((r) => r[0] === '가상C')!.slice(0, 5)).toEqual(['가상C', '연구원', '2026-04-10', null, '현물']);
   });
   it("'모든 열'은 끌 수 있는 열·협약변경 확보·외부 과제·끝난 과제까지", () => {
-    expect(heads({ columns: 'all', shown: [], date: '2027-09-01' })).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', ...PROJECTS, '외부 과제(%)', '합계(%)', '잔여(%)', '협약변경 시 확보(%) · 참고', '연간 추가 가능 인건비', '3책5공', '상태', '비고']);
+    expect(heads({ columns: 'all', shown: [], date: '2027-09-01' })).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', ...PROJECTS, '외부 과제(%)', '합계(%)', '잔여(%)', '앞으로 줄어드는 잔여', '협약변경 시 확보(%) · 참고', '연간 추가 가능 인건비', '3책5공', '상태', '비고']);
     expect(heads({ shown: [], date: '2027-09-01' })).not.toContain('과제Y');
   });
   it('연봉 선택이 우선: 빼면 모든 열이어도 연봉·금액 없음', () => {

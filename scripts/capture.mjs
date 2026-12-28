@@ -11,6 +11,7 @@
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 //   --open-review <검토안 이름>[,<이전 검토안 이름>] 을 붙이면 저장한 검토안을 열어 배정 참여율을 바꿔 가며 캡처
 //   --widths <검토안 이름> 을 붙이면 신규 과제 검토를 폭 1440·1280·1100·700으로 바꿔 가며 가로 넘침을 재고 캡처 (--at 1440,1280 이면 그 폭만)
+//   --sheet 를 붙이면 참여율 현황에서 한 화면에 보이는 사람 수와 가로 넘침을 폭 1536·1440·1280마다 재고 캡처
 //   --create <검토안 이름> 을 붙이면 과제 만들기 창의 끝자리 조정 인원과 만든 과제의 정보 화면을 캡처
 //   --amend <검토안 이름> 을 붙이면 공고일 기준 최대와 협약변경 반영 계획, 참여율 현황의 '협약변경 시 +n%'를 캡처
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
@@ -238,6 +239,27 @@ try {
     await sleep(500);
     await ev(`(() => { const d = document.querySelector('[data-testid="project-advanced"]'); if (d) d.open = true; document.querySelector('[data-testid="fund-adjust"]')?.scrollIntoView({ block: 'center' }); })()`);
     await shot('create-project');
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
+    ws.close();
+  } else if (args.includes('--sheet')) {
+    // --sheet: 참여율 현황에서 한 화면에 다 보이는 사람 수와 표의 가로 넘침을 폭마다 잼 (D101)
+    for (const width of opt('at', '1536,1440,1280').split(',').map(Number)) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1.25, mobile: false });
+      for (const mode of ['', 'salary', 'research']) {
+        if (mode === 'salary' && !(await click('연봉 보기'))) continue;
+        if (mode === 'research' && !(await tick('연구 인력만 보기'))) continue;
+        await sleep(300);
+        const m = JSON.parse(await ev(`JSON.stringify((() => { const b = document.querySelector('[data-testid="sheet-scroll"]'), r = document.documentElement;
+          const foot = Math.min(document.querySelector('[data-testid="sheet-summary"] td')?.getBoundingClientRect().top ?? Infinity, r.clientHeight);
+          return { rows: [...document.querySelectorAll('[data-testid^="sheet-row-"]')].filter((x) => x.getBoundingClientRect().bottom <= foot + 1).length, over: b.scrollWidth - b.clientWidth, page: r.scrollWidth - r.clientWidth }; })())`));
+        console.log(`${width}${mode && ` ${mode}`}: 보이는 사람 ${m.rows}명 · 표 넘침 ${m.over} · 페이지 넘침 ${m.page}`);
+        await shot(`sheet-${width}${mode && `-${mode}`}`);
+        if (mode === 'salary') await click('연봉 가리기');
+        if (mode === 'research') await ev(`document.querySelector('[data-testid="sheet-research"] input')?.click()`);
+      }
+    }
+    await ev(`document.querySelector('[data-testid^="later-"]')?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    await shot('sheet-later-tip');
     console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
     ws.close();
   } else if (opt('widths')) {

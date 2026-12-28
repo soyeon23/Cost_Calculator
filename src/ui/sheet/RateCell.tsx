@@ -116,7 +116,7 @@ export function RateCell(props: {
     requestAnimationFrame(() => ref.current?.focus());
   };
   const shared = { 'data-editing': text !== null || undefined, onKeyDown, onContextMenu: props.onContextMenu, title: props.title } as const;
-  const look = cx('num rounded', props.fit ? (cell.kind === 'mixed' ? 'min-w-16' : 'w-16') : 'w-full min-w-16', 'border border-transparent bg-transparent px-1.5 text-right hover:border-sage-300 focus:border-brand-600 focus:bg-white focus:outline-none', SCROLL_MARGIN, props.over && 'font-semibold text-red-700');
+  const look = cx('num rounded', props.fit ? (cell.kind === 'mixed' ? 'min-w-14 px-1' : 'w-14 px-1') : 'w-full min-w-16 px-1.5', 'border border-transparent bg-transparent text-right hover:border-sage-300 focus:border-brand-600 focus:bg-white focus:outline-none', SCROLL_MARGIN, props.over && 'font-semibold text-red-700');
 
   return (
     <span className="relative block">

@@ -39,7 +39,8 @@ const limitIn = (id: string) => {
 };
 
 describe('연구책임자 지정', () => {
-  it("과제 화면과 인력 정보에서 하나씩 → '책임 2/3 · 참여 2/5' 주황, 이전 책임자는 해제, 서로 같은 값, 검토 판정 반영", () => {
+  // 화면을 여러 번 그리는 느린 테스트라, 여러 묶음을 동시에 돌리면 기본 5초를 넘을 수 있음
+  it("과제 화면과 인력 정보에서 하나씩 → '책임 2/3 · 참여 2/5' 주황, 이전 책임자는 해제, 서로 같은 값, 검토 판정 반영", { timeout: 20_000 }, () => {
     load(appendixData()); // 과제X·Y 책임자는 가상H
     render(<ProjectPanel projectId="x" />);
     expect([box('가상H 연구책임자').checked, box('가상D 연구책임자').checked]).toEqual([true, false]);

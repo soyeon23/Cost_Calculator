@@ -1,11 +1,12 @@
 /** 참여율 현황의 줄 순서와 '상태' 글자: 화면과 엑셀 내보내기가 함께 씀 (D82·D94). 순수 함수 */
 import type { Dataset, Issue, Person } from '../../domain/types';
-import { ymOf } from '../../domain/yearMonth';
+import { ymOf, ymToIndex } from '../../domain/yearMonth';
 import { assumedScenarios, withAssumptions } from '../../engine/assumptions';
 import type { UnderMin } from '../../engine/minRate';
 import { pairRate, pairRateAt } from '../../engine/pairRate';
 import type { RateStatus } from '../../engine/rateStatus';
 import { employmentOf, UNDECIDED_RATE_TAG, type Employment } from '../cards/employment';
+import { bpToPct } from '../cards/model';
 import type { SheetView } from '../nav';
 import { assumedColumns, fundKindText, visibleColumns } from './model';
 import { DEFAULT_SORT, orderIds, STATUS_KEYS, statusValue, type SheetSort } from './order';
@@ -43,6 +44,21 @@ export function sheetOrder(d: Dataset, whole: Dataset, status: ReadonlyMap<strin
   };
   return orderIds(d.persons, sort, value);
 }
+
+/** 바뀌는 때: 기준일에서 12개월 안이면 '3월부터'(중간이면 '3월 15일부터'), 그 뒤는 '2028-03부터' (D101) */
+export function sinceText(from: string, date?: string): string {
+  const day = Number(from.slice(8));
+  if (date && ymToIndex(ymOf(from)) - ymToIndex(ymOf(date)) < 12) return `${Number(from.slice(5, 7))}월${day === 1 ? '' : ` ${day}일`}부터`;
+  return `${day === 1 ? ymOf(from) : from}부터`;
+}
+
+/** 잔여 옆 '3월부터 20%', 그 뒤 더 낮아지면 '최저 0%'도. date가 없으면(엑셀) 늘 연도까지 */
+export const dropParts = (s: Pick<RateStatus, 'drop' | 'lowest'>, date?: string): string[] | undefined =>
+  s.drop && [`${sinceText(s.drop.from, date)} ${bpToPct(s.drop.remainingBp)}`, ...(s.lowest!.remainingBp < s.drop.remainingBp ? [`최저 ${bpToPct(s.lowest!.remainingBp)}`] : [])];
+
+/** 잔여가 바뀌는 날과 이유 한 줄씩: '2027-03-01부터 20% (과제A 0% → 80%)' */
+export const stepLines = (s: Pick<RateStatus, 'steps'>): string[] =>
+  s.steps.map((x) => `${x.from}부터 ${bpToPct(x.remainingBp)}${x.causes.length > 0 ? ` (${x.causes.map((c) => `${c.name} ${bpToPct(c.fromBp)} → ${bpToPct(c.toBp)}`).join(', ')})` : ''}`);
 
 export const OVER_TAG = '월 상한 초과';
 export const YEAR_CHECK_TAG = '연차별 확인 권장';

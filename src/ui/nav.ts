@@ -34,6 +34,8 @@ export interface SheetView {
   sort?: SheetSort;
   /** 요약 카드로 거르기 */
   filter?: SheetFilter;
+  /** '연구 인력만 보기': 참여 이력 없는 비연구직을 표와 요약에서 뺌 (기본 꺼짐, D101) */
+  researchOnly?: boolean;
 }
 
 /** 사람별 배정 창을 열 때 (D63) */
@@ -114,7 +116,7 @@ export const navStore = createStore<NavState>()((set) => ({
     if (appStore.getState().settings.settlement === true) return set({ tab: 'calc', highlight: target ? { ...target, seq: ++seq } : undefined, ...(panel ? { panel } : {}) });
     // 급여 정산 기능을 끄면 계산기가 없으므로 참여율 현황의 그 사람 줄로. 배정이 원인이면 배정 창을 엶 (D70)
     // 요약 카드로 거른 채면 그 사람이 안 보일 수 있어 필터를 풂
-    set((s) => ({ tab: 'sheet', sheet: { ...s.sheet, filter: undefined }, ...(panel ? { panel } : {}), ...(target?.kind === 'cell' ? { assign: { personId: target.personId, projectId: target.projectId } } : {}) }));
+    set((s) => ({ tab: 'sheet', sheet: { ...s.sheet, filter: undefined, researchOnly: undefined }, ...(panel ? { panel } : {}), ...(target?.kind === 'cell' ? { assign: { personId: target.personId, projectId: target.projectId } } : {}) }));
     if (target && target.kind !== 'project') scrollToElement(`sheet-${target.personId}`);
   },
 }));

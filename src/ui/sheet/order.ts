@@ -1,5 +1,5 @@
 /** 참여율 현황의 줄 순서와 요약 카드 필터 (D82). 화면용 순수 함수, 값은 모두 engine/rateStatus.ts에서 받는다 */
-import type { Person } from '../../domain/types';
+import type { Dataset, Person } from '../../domain/types';
 import type { RateStatus } from '../../engine/rateStatus';
 
 /** 열 key(과제 열은 과제 id) 또는 total · left · amount · limit · state */
@@ -26,6 +26,15 @@ export function matches(filter: SheetFilter, s: RateStatus): boolean {
   return filter === 'low' ? isLow(s) : s.amount === undefined;
 }
 
+/**
+ * '연구 인력만 보기' (D101): 과제에 참여한 적이 있거나(외부 과제 포함), 직급에 '연구'가 들어가거나, 연구책임자 가능으로 표시한 사람.
+ * 직급이 비어 있으면 알 수 없으므로 숨기지 않는다.
+ */
+export function isResearcher(d: Pick<Dataset, 'assignments' | 'externalParticipations'>, p: Person): boolean {
+  const position = p.position.trim();
+  return position === '' || position.includes('연구') || p.piCapable === true || [...d.assignments, ...d.externalParticipations].some((x) => x.personId === p.id);
+}
+
 type SortValue = string | number | undefined;
 
 /** 값이 없는 사람(잔여는 입사 전·퇴사·휴직)은 방향과 관계없이 맨 아래, 같은 값은 등록 순 */
@@ -44,6 +53,8 @@ export function statusValue(key: string, s: RateStatus): SortValue {
   if (key === 'total') return s.totalBp;
   if (key === 'limit') return s.concurrent * 1000 + s.pi;
   if (s.presence !== 'active') return undefined;
-  return key === 'amount' ? s.amount : s.remainingBp;
+  // 지금 값이 같으면 앞으로 줄어드는 사람을 덜 남은 것으로 (D101). bp는 정수라 소수 부분은 같은 값끼리만 가른다
+  const later = (now: number, low: number | undefined) => now - (low === undefined ? 0 : (now - low) / 1e10);
+  return key === 'amount' ? s.amount && later(s.amount, s.lowest?.amount) : later(s.remainingBp, s.lowest?.remainingBp);
 }
 export const STATUS_KEYS = ['total', 'left', 'amount', 'limit'] as const;

@@ -19,7 +19,7 @@ import { fullRange } from '../ui/calculator/tags';
 import { employmentOf } from '../ui/cards/employment';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, visibleColumns, type OptionalColumn, type RateColumn, type SheetCol } from '../ui/sheet/model';
 import { DEFAULT_SORT, type SheetSort } from '../ui/sheet/order';
-import { sheetOrder, stateTags } from '../ui/sheet/screen';
+import { dropParts, sheetOrder, stateTags } from '../ui/sheet/screen';
 import { fmtWon, getReport, todayDate } from '../ui/util';
 import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
 import { fileStamp } from './fileName';
@@ -53,6 +53,8 @@ const WON = '#,##0';
 const PRESENCE: Record<Presence, string> = { active: '', beforeHire: '입사 전', afterResign: '', leave: '' };
 /** 연봉 인상 시 협약변경으로 확보 가능한 참여율 (참고값, D93). 화면처럼 값이 있는 사람이 있을 때만, '모든 열'이면 늘 */
 const GAIN_LABEL = '협약변경 시 확보(%) · 참고';
+/** 이미 넣은 과제 때문에 앞으로 줄어드는 잔여 (D101). 화면처럼 해당하는 사람이 있을 때만, '모든 열'이면 늘 */
+const DROP_LABEL = '앞으로 줄어드는 잔여';
 const STATE = { active: '', before: ' · 시작 전', ended: ' · 종료', none: '' } as const;
 const pct = (bp: number) => bp / 100;
 /** 참여율 합 칸의 형식: 천 단위 쉼표, 소수는 있을 때만 */
@@ -73,6 +75,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   const info = visible.filter((c): c is Exclude<SheetCol, RateColumn> => c.kind !== 'rate');
   const status = computeRateStatus(d, o.date);
   const gains = computeAmendGain(real, o.date);
+  const dropping = [...status.values()].some((s) => s.presence === 'active' && s.drop);
   const external = all || [...status.values()].some((s) => s.externalBp > 0);
   const checked = getReport(d);
   const issues = checked.ok ? checked.report.issues : [];
@@ -84,7 +87,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   const byId = new Map(d.persons.map((p) => [p.id, p]));
 
   const lead = info.map((c) => c.label);
-  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', ...(all || gains.size > 0 ? [GAIN_LABEL] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '3책5공', '상태', '비고'];
+  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', ...(all || dropping ? [DROP_LABEL] : []), ...(all || gains.size > 0 ? [GAIN_LABEL] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '3책5공', '상태', '비고'];
   const at = (label: string) => (lead.includes(label) ? lead.indexOf(label) : lead.length + cols.length * 2 + tail.indexOf(label));
   const width = lead.length + cols.length * 2 + tail.length;
 
@@ -120,6 +123,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
       ...(external ? [s.externalBp > 0 ? pct(s.externalBp) : null] : []),
       pct(s.totalBp),
       absent ? null : pct(s.remainingBp),
+      ...(tail.includes(DROP_LABEL) ? [absent ? null : (dropParts(s)?.join(' · ') ?? null)] : []),
       ...(tail.includes(GAIN_LABEL) ? [gain ? pct(gain.bp) : null] : []),
       ...(amount ? [absent ? null : (s.amount ?? '연봉 미입력')] : []),
       limitText(s),
@@ -135,7 +139,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   if (salary) total[at('연봉')] = `연봉 있음 ${sum.withSalary}명`;
   if (amount) total[at('연간 추가 가능 인건비')] = sum.amount;
   total[at('비고')] = [
-    `잔여 ${headcount(sum.remainingBp)}`,
+    `잔여 ${headcount(sum.remainingBp)}${sum.later.people > 0 ? `(앞으로 ${sum.later.people}명이 줄어 ${headcount(sum.later.remainingBp)})` : ''}`,
     ...(sum.left > 0 ? [`입사 전·퇴사·휴직 ${sum.left}명 제외`] : []),
     ...(sum.noSalary > 0 ? [`연봉 없는 ${sum.noSalary}명의 잔여 ${fmtBp(sum.noSalaryBp)}는 금액에서 제외`] : []),
     ...(sum.limited.people > 0 ? [`동시수행 상한 ${sum.limited.people}명의 잔여 ${fmtBp(sum.limited.remainingBp)} 포함`] : []),
@@ -154,7 +158,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
     rows,
     amountCols: [],
     formats,
-    colWidths: [...info.map((c) => (c.kind === 'annual' ? 15 : 12)), ...cols.flatMap(() => [16, 16]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' || t === '상태' || t === GAIN_LABEL ? 24 : t.includes('인건비') ? 20 : 11))],
+    colWidths: [...info.map((c) => (c.kind === 'annual' ? 15 : 12)), ...cols.flatMap(() => [16, 16]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' || t === '상태' || t === GAIN_LABEL || t === DROP_LABEL ? 24 : t.includes('인건비') ? 20 : 11))],
     merges: [
       ...cols.flatMap((_, i) => [3, 4].map((r) => merge(r, lead.length + i * 2, r, lead.length + i * 2 + 1))),
       ...[...lead.keys(), ...tail.map((_, i) => lead.length + cols.length * 2 + i)].map((c) => merge(4, c, 5, c)),

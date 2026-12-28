@@ -1,8 +1,9 @@
 /** 참여율 현황: 기준일의 합계·잔여·3책5공·추가 가능 인건비 (개편 4차 G2 부록, D66). 모두 가상 */
 import { describe, expect, it } from 'vitest';
+import type { Assignment, ExternalParticipation } from '../../src/domain/types';
 import { openSalaryRecord } from '../../src/engine/estimate';
 import { computeRateStatus, summarizeRates } from '../../src/engine/rateStatus';
-import { external, preset } from './fixtures';
+import { assignment, external, preset } from './fixtures';
 import { appendixData, TODAY } from './rateFixture';
 
 const at = (d = appendixData(), date = TODAY) => computeRateStatus(d, date);
@@ -26,6 +27,7 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
   it('합계 줄: 잔여 401% (4.01명), 연봉 있는 1명 28,800,000원, 연봉 없는 7명 341%, 동시수행 상한 1명 40%', () => {
     expect(summarizeRates(at().values())).toEqual({
       people: 8, left: 0, remainingBp: 40_100, withSalary: 1, amount: 28_800_000, noSalary: 7, noSalaryBp: 34_100, limited: { people: 1, remainingBp: 4000, amount: 0 },
+      later: { people: 0, remainingBp: 40_100, amount: 28_800_000 },
     });
   });
   it('기준 시점을 바꾸면 그날 진행 중인 과제만: 과제Y가 끝난 2027-09-01', () => {
@@ -39,6 +41,61 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     expect([...at(d)].filter(([, s]) => s.checkYears).map(([id]) => id)).toEqual(['A']);
     const split = d.assignments.flatMap(({ autoSpan: _, ...a }) => (a.id === 'B-x' ? [{ ...a, end: '2026-12' }, { ...a, id: 'z', start: '2027-01', rate: 50 }] : [a]));
     expect(at({ ...d, assignments: split }).get('B')!.checkYears).toBe(true);
+  });
+});
+
+describe('앞으로 바뀌는 잔여 (D101)', () => {
+  const E = (over: (Partial<Assignment> & Pick<Assignment, 'projectId'>)[], ext: Partial<ExternalParticipation>[] = [], people: Parameters<typeof appendixData>[0] = {}) => {
+    const d = appendixData(people);
+    return at({
+      ...d,
+      assignments: [...d.assignments, ...over.map((a, i) => assignment({ id: `e${i}`, personId: 'E', ...a }))],
+      externalParticipations: ext.map((x) => external({ personId: 'E', ...x })),
+    }).get('E')!;
+  };
+  it("지금 100%, 2027-03부터 80% → drop 20%. 끝나면 다시 늘어나는 것도 steps에", () => {
+    const s = E([{ projectId: 'g1', start: '2027-03', end: '2027-10', rate: 80 }]);
+    expect(s.remainingBp).toBe(10_000);
+    expect(s.steps).toEqual([
+      { from: '2027-03-01', remainingBp: 2000, causes: [{ name: '다른과제 g1', fromBp: 0, toBp: 8000 }] },
+      { from: '2027-11-01', remainingBp: 10_000, causes: [{ name: '다른과제 g1', fromBp: 8000, toBp: 0 }] },
+    ]);
+    expect([s.drop, s.lowest]).toEqual([s.steps[0], s.steps[0]]);
+  });
+  it('늘었다가 원래로 돌아오는 것은 줄어드는 것이 아님, 이어지는 배정과 0%·미정은 바뀐 날이 아님', () => {
+    const s = E([
+      { projectId: 'g1', start: '2026-01', end: '2026-12', rate: 30 },
+      { projectId: 'g2', start: '2027-03', end: '2027-05', rate: 30 },
+      { projectId: 'g3', start: '2027-04', end: '2027-05', rate: 0 },
+      { projectId: 'h1', start: '2027-04', end: '2027-05', rate: null },
+    ]);
+    expect(s.steps.map((x) => [x.from, x.remainingBp / 100])).toEqual([['2027-01-01', 100], ['2027-03-01', 70], ['2027-06-01', 100]]);
+    expect(s.drop).toBeUndefined();
+    const joined = E([{ projectId: 'g1', start: '2026-01', end: '2026-12', rate: 30 }, { projectId: 'g1', start: '2027-01', end: '2028-12', rate: 30 }]);
+    expect(joined.steps.map((x) => x.from)).toEqual(['2029-01-01']);
+  });
+  it('여러 번 줄면 처음(drop)과 가장 낮은 때(lowest), 외부 과제 포함, 금액은 기준일 연봉으로', () => {
+    const s = E([{ projectId: 'g1', start: '2027-03', end: '2027-12', rate: 20 }], [{ title: '외부Z', start: '2027-06-16', end: '2027-09', rate: 50 }], { persons: (p) => (p.id === 'E' ? { ...p, salaryHistory: [openSalaryRecord(48_000_000)] } : p) });
+    expect([s.drop!.from, s.drop!.remainingBp]).toEqual(['2027-03-01', 8000]);
+    expect(s.lowest).toEqual({ from: '2027-06-16', remainingBp: 3000, causes: [{ name: '외부Z', fromBp: 0, toBp: 5000 }], amount: 14_400_000 });
+    expect(summarizeRates([s]).later).toEqual({ people: 1, remainingBp: 3000, amount: 14_400_000 });
+  });
+  it('퇴사 뒤의 변화는 보지 않음', () => {
+    expect(E([{ projectId: 'g1', start: '2027-03', end: '2027-12', rate: 80 }], [], { persons: (p) => (p.id === 'E' ? { ...p, resignDate: '2027-02-28' } : p) }).steps).toEqual([]);
+  });
+  it('무작위: 어느 날의 잔여든 그날을 기준일로 다시 계산한 값과 같음', () => {
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const ym = (i: number) => `${2026 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+    for (let round = 0; round < 40; round++) {
+      const d = appendixData();
+      const data = { ...d, assignments: d.projects.map((p, i) => { const s = 6 + rnd(24); return assignment({ id: `r${i}`, personId: 'E', projectId: p.id, start: ym(s), end: ym(s + rnd(12)), rate: rnd(41) }); }) };
+      const s = at(data).get('E')!;
+      for (let i = 12; i < 48; i++) {
+        const day = `${ym(i)}-01`;
+        expect((s.steps.filter((x) => x.from <= day).at(-1) ?? s).remainingBp).toBe(at(data, day).get('E')!.remainingBp);
+      }
+    }
   });
 });
 

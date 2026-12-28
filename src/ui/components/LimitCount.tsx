@@ -12,11 +12,16 @@ const Part = ({ label, n, max }: { label: string; n: number; max: number }) => (
   </span>
 );
 
-/** stacked = 좁은 열: 두 줄로 (낭독은 같은 문구) */
-export const LimitCount = ({ s, stacked }: { s: LimitCounts; stacked?: boolean }) => (
+/** stacked = 좁은 열: 두 줄로 (낭독은 같은 문구). 'narrow' = 화면이 1500px 이하일 때만. 두 줄이면 감싼 칸에 relative가 있어야 함(sr-only) */
+export const LimitCount = ({ s, stacked }: { s: LimitCounts; stacked?: boolean | 'narrow' }) => (
   <>
     <Part label="책임" n={s.pi} max={s.maxPI} />
-    {stacked ? (
+    {stacked === 'narrow' ? (
+      <>
+        <span className="max-[1500px]:sr-only"> · </span>
+        <br className="min-[1500.01px]:hidden" />
+      </>
+    ) : stacked ? (
       <>
         <span className="sr-only"> · </span>
         <br />

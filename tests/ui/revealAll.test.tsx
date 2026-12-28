@@ -61,7 +61,8 @@ function expectAll(shown: boolean) {
   act(() => navStore.setState({ panel: undefined }));
 }
 
-it('모두 보기 → 참여율 현황·신규 과제 검토·과제 화면에 금액 표시, 모두 가리기 → 다시 가림', () => {
+// 화면을 여러 번 그리는 느린 테스트라, 여러 묶음을 동시에 돌리면 기본 5초를 넘을 수 있음
+it('모두 보기 → 참여율 현황·신규 과제 검토·과제 화면에 금액 표시, 모두 가리기 → 다시 가림', { timeout: 20_000 }, () => {
   render(<App />);
   expectAll(false);
   click('금액 모두 보기');
