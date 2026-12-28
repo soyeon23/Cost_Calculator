@@ -30,10 +30,10 @@ export function withAssumptions(d: Dataset, except?: string): Dataset {
 export type AssumptionProblem = { personId: string; kind: 'missing' | 'absent' | 'limit' | 'over' | 'fund' };
 
 /** 켠 뒤에 데이터나 다른 가정이 바뀌어 더는 맞지 않는 사람. 자동으로 끄지 않고 '다시 확인 필요'로 알린다 */
-export function assumptionProblems(d: Dataset, s: AssumedScenario): AssumptionProblem[] {
+export function assumptionProblems(d: Dataset, s: AssumedScenario, today?: string): AssumptionProblem[] {
   const { personIds: _all, staffing: _need, plan: _plan, fixedRates: _fixed, ...rest } = s; // 정해 둔 사람만 보므로 대상 인원·필요 인력·배정 방식·배정 참여율은 뺌
   const over = (x: ReviewPick, p: ReviewPerson) => (x.years ? p.byYear.some((y) => Math.round((x.years![y.year] ?? 0) * 100) > y.usableBp) : Math.round(x.rate * 100) > p.usableBp);
-  const review = new Map(computeReview(withAssumptions(d, s.id), rest).persons.map((p) => [p.personId, p]));
+  const review = new Map(computeReview(withAssumptions(d, s.id), rest, today).persons.map((p) => [p.personId, p]));
   return s.assumed.flatMap((x): AssumptionProblem[] => {
     const p = review.get(x.personId);
     const kind = !p

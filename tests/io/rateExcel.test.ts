@@ -136,13 +136,30 @@ describe('신규 과제 검토 시트', () => {
     const h = t.findIndex((r) => r[0] === '이름');
     expect(t[h]!.filter(Boolean)).toEqual(['이름', '직급', '투입 가능(%)', '기존 과제 종료 시점', '3책5공', '최대 인건비', '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', '이번 배정 금액', '1차 금액']);
     expect(t.slice(h + 1, h + 9).map((r) => [r[0], r[2]])).toEqual([['가상E', 100], ['가상C', 82], ['가상H', 70], ['가상B', 60], ['가상F', 25], ['가상D', 23], ['가상A', 1], ['가상G', 40]]);
-    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09~ 70% (과제Y)', '책임 0/3 · 참여 2/5', 28_800_000, '현물', '현물만', '현금 근거 없음 · 현물 고정', '가능', null, 60, 20, 60, 40, 9_600_000, 9_600_000]);
+    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09~ 협약변경 시 최대 70% (과제Y)','책임 0/3 · 참여 2/5', 28_800_000, '현물', '현물만', '현금 근거 없음 · 현물 고정', '가능', null, 60, 20, 60, 40, 9_600_000, 9_600_000]);
     expect([value('배정 방식'), value('배정 후 회사 전체 잔여')]).toEqual(['최소로 배정', '311% (약 3.1명분) (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 40%)']);
     const cash = read({ ...data(), company: { size: 'sme', specialistRegistered: true } }).rows('신규 과제 검토_2027 신규_과제');
     expect(cash.find((r) => r[0] === '가상B')!.slice(6, 9)).toEqual(['현금', '현금 가능(전문연구사업자)', "제안 현금 · 직급 '연구원': 현물 우선 직급 아님"]);
     expect(cash.find((r) => r[0] === '최대 인건비 · 현금')![1]).toBe(28_800_000);
     expect(wb.Sheets['신규 과제 검토_2027 신규_과제']![XLSX.utils.encode_cell({ r: h + 4, c: 5 })].z).toBe('#,##0');
   });
+});
+
+it('협약변경 반영 계획: 신청 계획 옆에 따로, 공고일이 비면 오늘 기준 (D92)', () => {
+  const plan = (amend: boolean): CapacityScenario => ({
+    id: 's', name: '신규', start: '2027-01-01', end: '2028-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-23T09:00', personIds: ['B'], funds: { B: 'inKind' },
+    plan: { method: 'target', ...(amend ? { amend: true } : {}) }, targetInKind: 200_000_000, targetByYear: { 1: { inKind: 100_000_000 }, 2: { inKind: 100_000_000 } },
+  });
+  const sheet = (amend: boolean) => read({ ...data(), capacityScenarios: [plan(amend)] }).rows('신규 과제 검토_신규');
+  const row = (t: ReturnType<typeof sheet>, k: string) => t.find((r) => r[0] === k)!.filter((x) => x !== null);
+  const on = sheet(true);
+  expect(row(on, '공고일 (신청 기준일)')[1]).toBe('입력 안 함 · 오늘 2026-12-23 기준');
+  // 가상B 48,000,000 × 60%, 2차에는 과제X·Y가 끝나 100%
+  expect(row(on, '1차').slice(-7)).toEqual([0, 28_800_000, 28_800_000, 0, 28_800_000, 28_800_000, '']);
+  expect(row(on, '2차').slice(-7)).toEqual([0, 28_800_000, 28_800_000, 0, 48_000_000, 48_000_000, '협약변경 필요']);
+  expect(row(on, '총합').slice(-7)).toEqual([0, 57_600_000, 57_600_000, 0, 76_800_000, 76_800_000, '']);
+  expect(row(on, '가상B').at(-1)).toBe('2차 100%');
+  expect(sheet(false).flat().join()).not.toContain('협약변경 반영');
 });
 
 it('기존 과제 종료 시점이 여러 개면 셀 안에서 줄바꿈 (D88)', () => {
@@ -152,7 +169,7 @@ it('기존 과제 종료 시점이 여러 개면 셀 안에서 줄바꿈 (D88)',
   const ws = wb.Sheets['신규 과제 검토_2027 신규_과제']!;
   const t = XLSX.utils.sheet_to_json<(string | number | null)[]>(ws, { header: 1, defval: null });
   const r = t.findIndex((x) => x[0] === '가상B');
-  expect(t[r]![3]).toBe('2027-09~ 70% (과제Y)\n2028-01~ 100% (과제X)');
+  expect(t[r]![3]).toBe('2027-09~ 협약변경 시 최대 70% (과제Y)\n2028-01~ 협약변경 시 최대 100% (과제X)');
   expect(ws['!rows']![r]!.hpt).toBe(33);
   // 그 칸이 쓰는 서식에 줄바꿈이 켜져 있음
   const zip = XLSX.CFB.read(bytes, { type: 'array' });

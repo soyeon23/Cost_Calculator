@@ -44,6 +44,7 @@ function fillNeed(lead = 'E') {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 28) }); // 공고일이 비면 오늘이 기준 (D92)
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   navStore.setState({ panel: undefined, tab: 'capacity', showSecrets: false });
   appStore.setState({ ready: true });
@@ -51,6 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   void appStore.getState().setSettlement(false);
   void appStore.getState().setHideAmounts(false);
@@ -64,7 +66,7 @@ describe('검토 결과', () => {
     fillNeed();
     const rows = within(screen.getByRole('table', { name: '사람별 검토 결과' })).getAllByRole('row').slice(1);
     const cells = rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent!.trim()));
-    expect(cells.map((c) => [c[0]!.replace(/^▸/, '').slice(0, 3), c[2], c[3], c[4], c[7]])).toEqual([
+    expect(cells.map((c) => [c[0]!.replace(/^▸/, '').slice(0, 3), c[2], c[3]!.replace('협약변경 시 최대 ', ''), c[4], c[7]])).toEqual([
       ['가상E', '100%', '', '책임 0/3 · 참여 0/5', '가능'],
       ['가상C', '82%', '2027-09~ 100% (과제Y)', '책임 0/3 · 참여 1/5', '가능'],
       ['가상H', '70%', '2027-09~ 80% (과제Y)', '책임 3/3 · 참여 3/5', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
@@ -95,9 +97,9 @@ describe('검토 결과', () => {
       fireEvent.mouseLeave(el);
       return hint;
     };
-    expect(tip(screen.getByRole('button', { name: '기존 과제 종료 시점 설명' }))).toBe('수행 중인 과제가 끝나는 달과, 그 뒤 이 과제에 넣을 수 있는 참여율');
+    expect(tip(screen.getByRole('button', { name: '기존 과제 종료 시점 설명' }))).toBe('수행 중인 과제가 끝나면 협약변경으로 이 과제 참여율을 늘릴 수 있는 시점과 최대치');
     const cell = within(screen.getByTestId('later-B'));
-    expect(cell.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['2027-09~ 70% (과제Y)', '2028-01~ 100% (과제X)']);
+    expect(cell.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['2027-09~ 협약변경 시 최대 70% (과제Y)', '2028-01~ 협약변경 시 최대 100% (과제X)']);
     expect(cell.getAllByRole('button').map(tip)).toEqual(['과제Y', '과제X']);
   });
 
@@ -446,7 +448,7 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     type('2차 현금 목표', '30000000');
     expect(text('plan-targets')).toMatch(/^1차년도 현금 목표 채움.*2차년도 현금 목표 채움/);
     expect(text('review-proposal')).toMatch(/가상C\(참여연구원 1차 [\d.]+% · 2차 [\d.]+%\)/);
-    expect(text('review-C')).toMatch(/최대 1차 82% · 2차 100%/); // 2차에는 기존 과제가 끝남
+    expect(text('review-C')).toMatch(/최대 82%/); // 2차에는 기존 과제가 끝나지만 신청은 공고일(여기서는 오늘) 기준 (D92)
     click('검토안 저장');
     expect(current().capacityScenarios![0]).toMatchObject({ targetCash: 45_000_000, targetByYear: { 1: { cash: 15_000_000 }, 2: { cash: 30_000_000 } } });
     click('이 구성으로 과제 만들기');

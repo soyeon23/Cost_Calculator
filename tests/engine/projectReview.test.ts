@@ -57,7 +57,7 @@ describe('기존 과제 종료 시점과 과제 이름 (D88)', () => {
   const later = (rows: [projectId: string, start: string, end: string, rate: number | null][]) => {
     const d = appendixData();
     const x = { ...d, assignments: rows.map(([projectId, start, end, rate], i) => assignment({ id: `e${i}`, personId: 'E', projectId, start, end, rate })) };
-    return laterText(review(x, { end: '2028-12-31' }).of('E'));
+    return laterText(review(x, { end: '2028-12-31' }).of('E')).replaceAll('협약변경 시 최대 ', '');
   };
   it('다른 달에 끝나면 두 줄, 하나면 한 줄. 과제 이름은 항상', () => {
     expect(later([['y', '2026-01', '2027-08', 11], ['x', '2026-01', '2027-12', 20]])).toBe('2027-09~ 80% (과제Y)\n2028-01~ 100% (과제X)');

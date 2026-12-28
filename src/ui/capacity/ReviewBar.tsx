@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
 import type { ReviewResult } from '../../engine/projectReview';
 import { FundChip } from '../components/Fund';
 import { cx, fmtWon } from '../util';
-import { FundSummary, YearCostTable } from './ReviewPlanFields';
-import { fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
+import { AmendTag, FundSummary, YearCostTable } from './ReviewPlanFields';
+import { AMEND_PLAN, APPLY_PLAN, fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
 
 /** 값이 바뀌면 잠깐 강조. 처음 보일 때는 강조하지 않음 */
 function Flash({ text, testId, className }: { text: string; testId: string; className?: string }) {
@@ -46,6 +46,7 @@ export function ReviewBar({ result, open, onToggle }: { result: ReviewResult; op
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm tabular-nums">
           <p className="flex flex-wrap items-center gap-x-2" data-testid="bar-amounts">
+            {plan?.amended && <span className="font-semibold text-slate-700">{APPLY_PLAN}</span>}
             <FundChip kind="cash" /> <Flash testId="bar-cash" text={plan ? fmtWon(plan.cash) : '-'} className="font-semibold" />
             <span className="text-slate-400">·</span>
             <FundChip kind="inKind" /> <Flash testId="bar-inKind" text={plan ? fmtWon(plan.inKind) : '-'} className="font-semibold" />
@@ -81,6 +82,24 @@ export function ReviewBar({ result, open, onToggle }: { result: ReviewResult; op
           >
             {shown ? '연차별 접기 ▾' : '연차별 보기 ▴'}
           </button>
+          {plan?.amended && (
+            // 신청 계획과 섞이지 않게 한 줄을 따로 (D92)
+            <p className="flex w-full flex-wrap items-center gap-x-2" data-testid="bar-amended">
+              <span className="font-semibold text-orange-800">{AMEND_PLAN}</span>
+              <FundChip kind="cash" /> <Flash testId="bar-amended-cash" text={fmtWon(plan.amended.cash)} className="font-semibold" />
+              <span className="text-slate-400">·</span>
+              <FundChip kind="inKind" /> <Flash testId="bar-amended-inKind" text={fmtWon(plan.amended.inKind)} className="font-semibold" />
+              <span className="text-slate-400">·</span>
+              <span className="text-slate-600">합계</span> <Flash testId="bar-amended-total" text={fmtWon(plan.amended.cash + plan.amended.inKind)} className="text-base font-bold" />
+              {plan.amended.changed.length > 0 ? (
+                <>
+                  <span className="text-slate-600">({plan.amended.changed.map((x) => `${x.year}차`).join('·')})</span> <AmendTag />
+                </>
+              ) : (
+                <span className="text-slate-600">늘릴 연차 없음 (목표를 채웠거나 늘어나는 참여율이 없음)</span>
+              )}
+            </p>
+          )}
         </div>
       </div>
     </section>

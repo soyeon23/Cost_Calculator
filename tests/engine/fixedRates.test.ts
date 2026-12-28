@@ -96,10 +96,10 @@ describe('배정 참여율 직접 입력', () => {
   });
 });
 
-it("'최대 n%'의 근거: 가장 빠듯한 달의 기존 참여율과 기간", () => {
+it("'최대 n%'의 근거: 사업기간 중 남은 참여율이 가장 적은 달 기준 (D92)", () => {
   const p = (id: string, s = scenario()) => review(s).persons.find((x) => x.personId === id)!;
-  expect([p('B').assignBp, p('B').maxWhy]).toEqual([9000, { capBp: 10_000, usedBp: 1000, from: '2027-04', to: '2027-08' }]);
-  expect(maxHint(p('B'), false)).toBe('1인 상한 100% − 기존 참여율 10% (2027-04~2027-08 겹침)\n겹치는 과제가 가장 많은(가장 빠듯한) 달 기준');
-  expect(maxWhyText(p('A').maxWhy)).toBe('1인 상한 100% · 겹치는 기존 과제 없음');
-  expect(maxWhyText(p('B', scenario({ margin: { personCap: 90 } })).maxWhy)).toBe('1인 상한 90% − 기존 참여율 10% (2027-04~2027-08 겹침)');
+  expect([p('B').assignBp, p('B').maxWhy]).toEqual([9000, { capBp: 10_000, usedBp: 1000, span: { from: '2027-04', to: '2027-08' } }]);
+  expect(maxHint(p('B'), false)).toBe('최대 90% = 1인 상한 100% − 기존 참여율 10% (남은 참여율이 가장 적은 2027-04~2027-08 기준)');
+  expect(maxWhyText(p('A'))).toBe('최대 100% = 1인 상한 100% (기존 참여 과제 없음)');
+  expect(maxWhyText(p('B', scenario({ margin: { personCap: 90 } })))).toBe('최대 80% = 1인 상한 90% − 기존 참여율 10% (남은 참여율이 가장 적은 2027-04~2027-08 기준)');
 });

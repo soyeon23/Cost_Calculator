@@ -9,6 +9,9 @@ import { isLow, LOW_LEFT_BP, type SheetFilter } from './order';
 
 export const FILTER_LABEL: Record<SheetFilter, string> = { amount: '추가 가능 인건비가 있는 인원', low: `잔여 ${LOW_LEFT_BP / 100}% 이하`, noSalary: '연봉 미입력' };
 
+/** 연봉 인상 시 협약변경으로 확보 가능한 참여율의 안내 (D93) */
+export const GAIN_NOTE = '연봉 인상분만큼 기존 과제 참여율을 낮추는 협약변경을 하면 확보되는 참여율';
+
 interface CardProps {
   label: string;
   note?: string;
@@ -43,11 +46,11 @@ function FilterCard({ filter, ...body }: CardProps & { filter: SheetFilter }) {
 }
 
 /** status는 배열로 받는다: Map의 values()는 한 번 읽으면 비어서, 두 번 그리면(StrictMode) 0명이 된다 */
-export function SheetCards({ summary: s, status }: { summary: RateSummary; status: readonly RateStatus[] }) {
+export function SheetCards({ summary: s, status, gainBp }: { summary: RateSummary; status: readonly RateStatus[]; /** 협약변경 시 추가 확보 가능 합. 0이면 카드 없음 (참고값, D93) */ gainBp: number }) {
   const low = status.filter(isLow);
   const over = low.filter((x) => x.remainingBp < 0).length;
   return (
-    <div role="group" aria-label="요약" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div role="group" aria-label="요약" className={cx('grid grid-cols-2 gap-3', gainBp > 0 ? 'lg:grid-cols-5' : 'lg:grid-cols-4')}>
       <div data-testid="card-left" className={cx(BOX, 'border-sage-200')}>
         <Body label="잔여 합" note={s.limited.people > 0 ? `동시수행 상한 ${s.limited.people}명의 ${bpToPct(s.limited.remainingBp)} 포함 (새 과제 불가)` : `재직 ${s.people}명 기준`}>
           {bpToPct(s.remainingBp)} <span className="text-sm font-medium text-slate-600">{headcount(s.remainingBp)}</span>
@@ -62,6 +65,13 @@ export function SheetCards({ summary: s, status }: { summary: RateSummary; statu
       <FilterCard filter="noSalary" label="연봉 미입력 인원" note={s.noSalary > 0 ? `잔여 ${bpToPct(s.noSalaryBp)}는 금액에서 제외` : undefined} warn={s.noSalary > 0}>
         {s.noSalary}명
       </FilterCard>
+      {gainBp > 0 && (
+        <div data-testid="card-gain" className={cx(BOX, 'border-dashed border-sage-300')} title={GAIN_NOTE}>
+          <Body label="협약변경 시 추가 확보 가능 합" note="참고 · 잔여 합·금액에 넣지 않음">
+            {bpToPct(gainBp)}
+          </Body>
+        </div>
+      )}
     </div>
   );
 }

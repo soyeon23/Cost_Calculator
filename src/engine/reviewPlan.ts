@@ -69,6 +69,8 @@ export interface PlanOptions {
   reserveBp: number;
   targets: PlanTarget[];
   rounding: RoundingRule;
+  /** 이미 정한 배정에서 시작해 목표까지 올리기만 함 (협약변경 반영 계획, D92). 필요 인력·직접 배정은 이 안에 들어 있음 */
+  start?: ReadonlyMap<string, readonly number[]>;
 }
 
 export interface PlanRun {
@@ -93,14 +95,14 @@ export const present = (p: PlanPerson) => p.segs.some((x) => x.active);
 
 /** 배정 후 동시수행 상한에 닿아 있는지 */
 export const blockedAfter = (p: PlanPerson, rates: ReadonlyMap<string, number[]>) => p.segs.some((x, i) => x.active && (rateOf(rates, p, i) > 0 ? x.wouldLimit : x.limited));
-/** 배정 후 잔여: 가장 빠듯한 구간의 값 */
+/** 배정 후 잔여: 남은 참여율이 가장 적은 구간의 값 */
 export const leftAfter = (p: PlanPerson, rates: ReadonlyMap<string, number[]>) => Math.min(...p.segs.flatMap((x, i) => (x.active ? [Math.max(0, x.usableBp - rateOf(rates, p, i))] : [])));
 /** 회사 전체에서 새 과제에 쓸 수 있는 배정 후 잔여 (동시수행 상한에 닿은 사람은 뺌) */
 export const freeAfter = (all: readonly PlanPerson[], rates: ReadonlyMap<string, number[]>) => all.reduce((n, p) => (present(p) && !blockedAfter(p, rates) ? n + leftAfter(p, rates) : n), 0);
 
 export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   const count = all[0]?.segs.length ?? 0;
-  const rates = new Map<string, number[]>();
+  const rates = new Map<string, number[]>([...(o.start ?? [])].map(([id, row]) => [id, [...row]]));
   const set = (p: PlanPerson, i: number, bp: number) => {
     const row = rates.get(p.id) ?? Array.from({ length: count }, () => 0);
     row[i] = bp;
@@ -116,11 +118,11 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   const byOrder = (a: PlanPerson, b: PlanPerson) => last(a) - last(b) || useful(b) - useful(a) || (o.method === 'target' && o.order === 'salary' ? b.annual - a.annual : 0) || b.assignBp - a.assignBp;
   const pool = all.filter((p) => p.canMember && p.fixedBp === undefined && p.id !== o.lead?.id).sort(byOrder);
   const lead = o.lead && all.find((p) => p.id === o.lead!.id);
-  if (lead) fillAll(lead, o.lead!.bp);
+  if (lead && !o.start) fillAll(lead, o.lead!.bp);
   /** 올릴 책임자: '책임자도 올리기'를 켰고 직접 넣은 값이 없을 때만 */
   const raised = lead && o.raiseLead && lead.fixedBp === undefined ? [lead] : [];
   const fixed = all.filter((p) => p.fixedBp && p.id !== o.lead?.id);
-  fixed.forEach((p) => fillAll(p, p.fixedBp!));
+  if (!o.start) fixed.forEach((p) => fillAll(p, p.fixedBp!));
 
   // 1. 필요 인력: 직접 넣은 사람을 먼저 세고, 모자란 만큼 채움
   const short = { member: 0, rateBp: 0 };
@@ -128,7 +130,9 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   let minBp = 0;
   /** 직접 넣은 사람 중 필요 인원으로 센 수 */
   let met = 0;
-  if (o.staffing?.kind === 'total') {
+  if (o.start) {
+    // 필요 인력은 시작 배정에서 이미 채움
+  } else if (o.staffing?.kind === 'total') {
     met = fixed.length;
     let left = Math.round(o.staffing.rate * 100) - fixed.reduce((n, p) => n + p.fixedBp!, 0); // 총 필요 참여율은 100%를 넘을 수 있어 rateToBp를 쓰지 않음
     for (const p of pool) {

@@ -4,8 +4,9 @@
  *
  * 사람마다
  * - 참여 가능한 달 = 과제 기간 ∩ 재직 기간 중 휴직이 아닌 달
- * - 투입 가능 참여율 = 상한 − (그 기간에 겹치는 기존 과제 참여율 합이 가장 높은 날의 값). 외부 과제 포함, 미정은 0%
- * - 늘어나는 시점 = 그날부터 끝까지는 더 많이 넣을 수 있는 날
+ * - 투입 가능 참여율 = 상한 − max(공고일에 진행 중인 기존 과제 참여율 합, 사업기간 중 가장 높은 날의 합). 외부 과제 포함, 미정은 0%.
+ *   공고일(신청 기준일)이 비면 오늘. 공고일에 진행 중이면 사업기간 전에 끝나는 과제도 들어감 (D92). 연차마다 볼 때도 같음. 3책5공은 사업기간만 봄
+ * - 기존 과제 종료 시점(later) = 그날부터 끝까지는 더 많이 넣을 수 있는 날. 신청 때는 못 쓰고 협약변경으로 늘릴 수 있음
  * - 3책5공 = 달마다 센 과제 수의 최댓값. 검증(CONCURRENT_OVER·PI_OVER)·기존 여력과 같은 함수로 세고 판정
  * - 최대 인건비 =달마다 연봉 ÷ 12 × 투입 가능 참여율의 합(월 중 시작·종료는 일할). 사람 × 연차마다 프리셋 반올림 1회 후 더함(D86, 이번 배정 금액도 같음)
  * - 재원: 회사가 전문연구사업자로 신고했으면 과제 기간에 재직하는 전원 현금 가능(제65조④제2호, 입사일·공고일이 없어도, D76).
@@ -38,15 +39,14 @@ export type ReviewReason = 'beforeHire' | 'afterResign' | 'leave' | 'limit' | 'l
 /** 책임자로 정할 수 없는 이유. unset = 아직 고르지 않음, missing = 대상 인원이 아님, rateLow·rateHigh = 넣은 책임자 참여율이 최소보다 작음·최대보다 큼 */
 export type LeadProblem = 'unset' | 'missing' | 'absent' | 'limit' | 'low' | 'cap' | 'rateLow' | 'rateHigh';
 
-/** '이번 배정 최대'의 근거: 1인 상한 − 가장 빠듯한 달의 기존 참여율 (D84) */
+/** '이번 배정 최대'의 근거: 1인 상한 − 기존 참여율. 공고일(신청 기준일)과 사업기간 중 남은 참여율이 더 적은 쪽, 같으면 공고일 (D84·D92) */
 export interface MaxWhy {
   capBp: number;
   usedBp: number;
-  /** 그 값이 이어지는 달. 처음 나오는 구간 */
-  from: YearMonth;
-  to: YearMonth;
-  /** 같은 값인 달이 떨어져 더 있음 */
-  more?: true;
+  /** 공고일이 기준일 때: 그날과 그날 진행 중인 기존 과제의 참여율. today = 공고일이 비어 오늘로 계산 */
+  base?: { date: string; today?: true; projects: { name: string; bp: number }[] };
+  /** 사업기간 중의 달이 기준일 때: 그 값이 이어지는 달. 처음 나오는 구간. more = 떨어져 더 있음 */
+  span?: { from: YearMonth; to: YearMonth; more?: true };
 }
 
 /** 직접 넣은 배정 참여율을 쓸 수 없는 이유. over = 이번 배정 최대를 넘음 */
@@ -74,10 +74,11 @@ export interface ReviewPerson {
   /** 이번 배정 최대의 근거. 참여할 수 있는 달이 없으면 없음 */
   maxWhy?: MaxWhy;
   /** 연차마다의 투입 가능 참여율과 이번 배정 최대 */
-  byYear: { year: number; usableBp: number; assignBp: number; maxWhy?: MaxWhy }[];
+  byYear: { year: number; usableBp: number; assignBp: number; maxWhy?: MaxWhy; /** 협약변경을 하면 늘어나는 이번 배정 최대. 늘어나는 연차(2차부터)만 (D92) */ amendBp?: number }[];
   /** 인력 정보에서 '연구책임자 가능'으로 체크 */
   piCapable?: true;
-  /** 기존 과제가 끝나 여유가 늘어나는 시점들: 그날부터 끝까지 넣을 수 있는 참여율과 늘어난 이유인 과제. 같은 달에 끝나면 하나로 묶음 (D88) */
+  /** 기존 과제가 끝나 협약변경으로 늘릴 수 있는 시점들: 그날부터 끝까지 넣을 수 있는 참여율과 늘어난 이유인 과제. 같은 달에 끝나면 하나로 묶음.
+   *  공고일 뒤 새 과제가 시작하기 전에 끝나는 과제도 들어감 (D88·D92) */
   later: { from: string; bp: number; projects: LaterProject[] }[];
   /** 재직 기간이 과제 기간의 일부일 때만: 참여할 수 있는 기간 */
   span?: Span;
@@ -162,6 +163,17 @@ export interface ReviewPlanYear {
   people: Record<string, { rateBp: number; months: number; amount?: number }>;
 }
 
+/** 협약변경 반영 계획 (D92): 신청 계획에서 시작해, 기존 과제가 끝난 뒤의 연차를 늘어난 최대까지 목표를 향해 올린 것. 1차는 늘 신청 계획 그대로 */
+export interface AmendedPlan {
+  cash: number;
+  inKind: number;
+  years: ReviewPlanYear[];
+  /** 사람마다 이번 금액 합 */
+  people: Record<string, { amount?: number }>;
+  /** 신청 계획보다 참여율이 늘어 협약변경이 필요한 연차와 사람 */
+  changed: { year: number; personIds: string[] }[];
+}
+
 export interface ReviewPlan {
   method: PlanOptions['method'];
   targets: ReviewTargetResult[];
@@ -179,6 +191,8 @@ export interface ReviewPlan {
   people: Record<string, { totalBp: number; leftBp: number; amount?: number }>;
   /** 연차별 배정 금액 (D86). 세로 합 = cash·inKind, 사람마다 연차 금액의 합 = people의 amount */
   years: ReviewPlanYear[];
+  /** 연차별 목표에서 '협약변경 반영 계획 보기'를 켰을 때만. 위의 값들은 늘 신청 계획 */
+  amended?: AmendedPlan;
   after: {
     /** 과제 기간에 재직하는 전원의 배정 후 잔여 합 */
     leftBp: number;
@@ -196,7 +210,15 @@ export interface ReviewPlan {
 /** 연구책임자는 한 명 (이전에 저장한 검토안의 2명 이상도 한 명으로 봄, D81) */
 const minOf = (x: { minRate: number } | undefined) => (x ? Math.max(1, rateToBp(x.minRate)) : undefined);
 
-export function computeReview(d: Dataset, s: CapacityScenario): ReviewResult {
+/** 신청 기준일 (D92): 공고일, 비어 있으면 오늘. 사업기간이 끝난 뒤의 날짜는 기준이 될 수 없어 쓰지 않음 */
+export interface ReviewBase {
+  date: string;
+  today?: true;
+}
+export const reviewBase = (s: Pick<CapacityScenario, 'announceDate'>, today: string | undefined): ReviewBase | undefined => (s.announceDate ? { date: s.announceDate } : today ? { date: today, today: true } : undefined);
+
+/** today = 공고일이 비었을 때의 기준일(YYYY-MM-DD). 앱의 모든 호출이 넘긴다. 둘 다 없으면 사업기간 안만 봄 */
+export function computeReview(d: Dataset, s: CapacityScenario, today?: string): ReviewResult {
   const project = scenarioProject(s);
   const whole = autoSpan(project, {});
   const empty: ReviewResult = { project, months: 0, persons: [], summary: { people: 0, usableBp: 0, inKind: 0, cash: 0, noSalary: 0, undecided: 0 } };
@@ -205,7 +227,8 @@ export function computeReview(d: Dataset, s: CapacityScenario): ReviewResult {
   const chosen = s.personIds ? new Set(s.personIds) : undefined;
   const items = new Map(computePersonMonthRates(d).map((r) => [`${r.personId}|${r.month}`, r.items]));
   // 회사 전체 잔여는 대상 인원이 아닌 사람까지 봄
-  const look = (over: CapacityScenario) => d.persons.map((p) => reviewPerson(d, over, project, whole, months, items, p));
+  const base = reviewBase(s, today);
+  const look = (over: CapacityScenario) => d.persons.map((p) => reviewPerson(d, over, project, whole, months, items, p, base && base.date <= endDateOf(whole.end) ? base : undefined));
   const all = look(s);
   const persons = all.filter((x) => !chosen || chosen.has(x.review.personId)).map((x) => x.review);
 
@@ -239,9 +262,9 @@ interface Look {
   annual: number;
 }
 /** months = 그 연차에 참여할 수 있는 달 수 (재직 중이고 휴직이 아닌 달) */
-type YearSeg = PlanSeg & { months: number };
+type YearSeg = PlanSeg & { months: number; /** 협약변경을 하면 늘어나는 값 (2차부터, D92) */ amend?: Pick<PlanSeg, 'usableBp' | 'assignBp' | 'usedBp'> };
 
-function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: Span, months: YearMonth[], items: ReadonlyMap<string, Items>, p: Person): Look {
+function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: Span, months: YearMonth[], items: ReadonlyMap<string, Items>, p: Person, announce: ReviewBase | undefined): Look {
   const mine = autoSpan(project, p); // 재직 기간과 겹치지 않으면 null
   const from = startDateOf((mine ?? whole).start);
   const to = endDateOf((mine ?? whole).end);
@@ -251,7 +274,10 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const presetOf = (projectId: string) => resolvePreset(d.presets, d.projects.find((x) => x.id === projectId)?.rulePresetId);
 
   const personCapBp = rateToBp(s.margin?.personCap ?? 100);
-  // 투입 가능 참여율: 참여율이 바뀌는 날마다 잔여를 보고 가장 낮은 값
+  /** 신청 기준일. 그날 재직하지 않으면 진행 중인 과제가 없는 것과 같아 쓰지 않음 */
+  const basis = announce && mine && !(p.hireDate && announce.date < p.hireDate) && !(p.resignDate && announce.date > p.resignDate) ? announce : undefined;
+  const onDay = (x: { start: string; end: string }, date: string) => x.start <= date && date <= x.end;
+  // 투입 가능 참여율: 신청 기준일과, 사업기간 중 참여율이 바뀌는 날마다 잔여를 보고 가장 낮은 값 (D92)
   const rows = [
     ...d.assignments
       .filter((a) => a.personId === p.id)
@@ -263,30 +289,42 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   ]
     .filter((x) => isYmOrDate(x.start) && isYmOrDate(x.end))
     .map((x) => ({ ...x, start: startDateOf(x.start), end: endDateOf(x.end) }))
-    .filter((x) => x.start <= to && x.end >= from);
-  const cuts = [...new Set([from, ...rows.flatMap((x) => [x.start, dayAfter(x.end)]), ...active.map((m) => `${m}-01`)])].filter((x) => x >= from && x <= to).sort();
-  const steps = cuts
-    .filter((date) => activeSet.has(ymOf(date)))
-    .map((date) => {
-      const now = rows.filter((x) => x.start <= date && date <= x.end);
-      const { maxRate } = strictestLimits([own, ...now.flatMap((x) => x.preset ?? [])]);
-      const used = now.reduce((n, x) => n + rateToBp(x.rate ?? 0), 0);
-      return { from: date, used, bp: Math.max(0, rateToBp(maxRate) - used), cap: Math.min(rateToBp(maxRate), personCapBp) };
-    });
-  const usableBp = steps.length === 0 ? 0 : Math.min(...steps.map((x) => x.bp));
+    // 공고일 뒤에 시작해 사업기간 전에 끝나는 과제는 어느 쪽에도 걸리지 않음
+    .filter((x) => (x.start <= to && x.end >= from) || (basis && onDay(x, basis.date)));
+  const stepAt = (date: string) => {
+    const now = rows.filter((x) => onDay(x, date));
+    const { maxRate } = strictestLimits([own, ...now.flatMap((x) => x.preset ?? [])]);
+    const used = now.reduce((n, x) => n + rateToBp(x.rate ?? 0), 0);
+    return { from: date, used, bp: Math.max(0, rateToBp(maxRate) - used), cap: Math.min(rateToBp(maxRate), personCapBp) };
+  };
+  const changes = rows.flatMap((x) => [x.start, dayAfter(x.end)]);
+  const steps = [...new Set([from, ...changes, ...active.map((m) => `${m}-01`)])]
+    .filter((x) => x >= from && x <= to && activeSet.has(ymOf(x)))
+    .sort()
+    .map(stepAt);
+  const atBase = basis && stepAt(basis.date);
+  /** 신청 때 쓸 수 있는 값은 어느 구간이든 신청 기준일도 함께 봄. 참여할 달이 없는 구간은 0 */
+  const withBase = (list: typeof steps) => (list.length === 0 || !atBase ? list : [atBase, ...list]);
+  const usableOf = (list: typeof steps) => (list.length === 0 ? 0 : Math.min(...list.map((x) => x.bp)));
+  const usableBp = usableOf(withBase(steps));
   /** 이번 배정 최대: 배정 후 총 참여율이 1인 상한을 넘지 않는 값 */
   const assignOf = (list: typeof steps) => (list.length === 0 ? 0 : Math.max(0, Math.min(...list.map((x) => x.cap - x.used))));
-  /** 그 값을 정한 가장 빠듯한 달 (steps는 달마다 적어도 하나) */
+  /** 그 값을 정한 날: 신청 기준일, 사업기간에 남은 참여율이 더 적은 달이 있으면 그 달 (steps는 달마다 적어도 하나) */
   const whyOf = (list: typeof steps): { maxWhy?: MaxWhy } => {
     if (list.length === 0) return {};
     const least = Math.min(...list.map((x) => x.cap - x.used));
+    if (basis && atBase && atBase.cap - atBase.used <= least) {
+      const bpOf = new Map<string, { name: string; bp: number }>();
+      for (const x of rows) if (x.rate && onDay(x, basis.date)) bpOf.set(x.key, { name: x.name, bp: (bpOf.get(x.key)?.bp ?? 0) + rateToBp(x.rate) });
+      return { maxWhy: { capBp: atBase.cap, usedBp: atBase.used, base: { ...basis, projects: [...bpOf.values()] } } };
+    }
     const tight = list.map((x) => x.cap - x.used === least);
     const first = tight.indexOf(true);
     const next = tight.indexOf(false, first);
     const end = next === -1 ? list.length : next;
-    return { maxWhy: { capBp: list[first]!.cap, usedBp: list[first]!.used, from: ymOf(list[first]!.from), to: ymOf(list[end - 1]!.from), ...(tight.includes(true, end) ? { more: true } : {}) } };
+    return { maxWhy: { capBp: list[first]!.cap, usedBp: list[first]!.used, span: { from: ymOf(list[first]!.from), to: ymOf(list[end - 1]!.from), ...(tight.includes(true, end) ? { more: true } : {}) } } };
   };
-  const assignBp = assignOf(steps);
+  const assignBp = assignOf(withBase(steps));
   /** 두 날 사이에 끝났거나 참여율이 줄어든 과제. 참여율이 있는 과제만, 하나도 없으면(미정·0%인데 상한이 더 엄격했던 과제) 끝난 과제 전부 */
   const freed = (before: string, date: string): LaterProject[] => {
     const at = (day: string) => rows.filter((x) => x.start <= day && day <= x.end);
@@ -300,14 +338,17 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const later: ReviewPerson['later'] = [];
   let endMonth = '';
   let lastBp = usableBp;
-  steps.forEach((x, i) => {
-    const bp = Math.min(...steps.slice(i).map((y) => y.bp));
+  // 신청 기준일부터 사업기간 시작 전까지 바뀌는 날도 봄 (신청 때는 못 쓰지만 협약변경으로 늘릴 수 있음, D92)
+  const before = basis && steps.length > 0 && basis.date < from ? [...new Set([basis.date, ...changes])].filter((x) => x >= basis.date && x < from).sort().map(stepAt) : [];
+  const line = [...before, ...steps];
+  line.forEach((x, i) => {
+    const bp = Math.min(...line.slice(i).map((y) => y.bp));
     if (bp <= lastBp) return;
     lastBp = bp;
     const month = ymOf(dayBefore(x.from));
     const same = month === endMonth ? later.pop() : undefined;
     endMonth = month;
-    const names = [...(same?.projects ?? []), ...freed(steps[i - 1]!.from, x.from)];
+    const names = [...(same?.projects ?? []), ...freed(line[i - 1]!.from, x.from)];
     later.push({ from: asStart(x.from), bp, projects: names.filter((n, j) => names.findIndex((m) => m.name === n.name && m.reduced === n.reduced) === j) });
   });
 
@@ -375,9 +416,11 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
       months: own.length,
       parts: perBp === undefined ? [] : [perBp],
       active: inside.length > 0,
-      usableBp: inside.length === 0 ? 0 : Math.min(...inside.map((x) => x.bp)),
-      assignBp: assignOf(inside),
-      usedBp: Math.max(0, ...inside.map((x) => x.used)),
+      usableBp: usableOf(withBase(inside)),
+      assignBp: assignOf(withBase(inside)),
+      usedBp: Math.max(0, ...withBase(inside).map((x) => x.used)),
+      // 협약변경은 과제가 시작한 뒤에 하므로 1차는 신청한 값 그대로
+      ...(ymOf(a) > ymOf(whole.start) && assignOf(inside) > assignOf(withBase(inside)) ? { amend: { usableBp: usableOf(inside), assignBp: assignOf(inside), usedBp: Math.max(0, ...inside.map((x) => x.used)) } } : {}),
       ...(perBp !== undefined ? { perBp } : {}),
       limited: load.some((x) => x.concurrent >= x.max),
       wouldLimit: load.some((x) => x.concurrent + (s.countsTowardLimit ? 1 : 0) >= x.max),
@@ -400,7 +443,7 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     usableBp,
     assignBp,
     ...whyOf(steps),
-    byYear: project.periods.map((x, i) => ({ year: x.year, usableBp: years[i]!.usableBp, assignBp: years[i]!.assignBp, ...whyOf(steps.filter((y) => y.from >= startDateOf(x.start) && y.from <= endDateOf(x.end))) })),
+    byYear: project.periods.map((x, i) => ({ year: x.year, usableBp: years[i]!.usableBp, assignBp: years[i]!.assignBp, ...whyOf(steps.filter((y) => y.from >= startDateOf(x.start) && y.from <= endDateOf(x.end))), ...(years[i]!.amend ? { amendBp: years[i]!.amend.assignBp } : {}) })),
     ...(p.piCapable ? { piCapable: true } : {}),
     later,
     ...(partial ? { span: mine } : {}),
@@ -520,7 +563,22 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
     if (!byYear || rates.every((bp, i) => !segs[i]!.active || bp / 100 === rate)) return { personId, role, rate };
     return { personId, role, rate, years: Object.fromEntries(rates.flatMap((bp, i) => (bp > 0 ? [[project.periods[i]!.year, bp / 100]] : []))) };
   });
-  return { ...verdict, ...(picks.length > 0 ? { proposal: picks } : {}), plan: { ...describe(people, run, options, project, new Map(looks.map((x) => [x.review.personId, x.years]))), ...explain() } };
+  return { ...verdict, ...(picks.length > 0 ? { proposal: picks } : {}), plan: { ...describe(people, run, options, project, new Map(looks.map((x) => [x.review.personId, x.years]))), ...explain(), ...amend() } };
+
+  /** 신청 계획에서 시작해, 늘릴 수 있는 사람이 있는 연차만 목표까지 더 올림 (D92) */
+  function amend(): Pick<ReviewPlan, 'amended'> {
+    if (!byYear || !s.plan?.amend) return {};
+    const yearsOf = new Map(looks.map((x) => [x.review.personId, x.years]));
+    const wider = people.map((p) => ({ ...p, segs: yearsOf.get(p.id)!.map((x): PlanSeg => ({ ...x, ...x.amend })) }));
+    const open = targets.filter((t) => people.some((p) => p.fund === t.kind && yearsOf.get(p.id)![t.seg]!.amend));
+    const next = runPlan(wider, { ...options, targets: open, start: run.rates });
+    const { cash, inKind, years, people: after } = describe(wider, next, options, project, yearsOf);
+    const changed = project.periods.flatMap((x, i) => {
+      const personIds = [...next.rates].flatMap(([id, row]) => (row[i]! > (run.rates.get(id)?.[i] ?? 0) ? [id] : []));
+      return personIds.length > 0 ? [{ year: x.year, personIds }] : [];
+    });
+    return { amended: { cash, inKind, years, changed, people: Object.fromEntries([...next.rates.keys()].map((id) => [id, after[id]?.amount === undefined ? {} : { amount: after[id].amount }])) } };
+  }
 
   /** 목표마다 채운 금액·부족 원인, 현물 → 현금 참고 */
   function explain(): Pick<ReviewPlan, 'targets' | 'toCash'> {

@@ -48,7 +48,7 @@ export interface SeekParticipant {
   name: string;
   /** 적용 기간 첫 구간의 참여율 (bp) */
   currentBp: number;
-  /** 참여율 여유: 적용 기간 중 가장 빠듯한 달의 (상한 − 다른 배정·외부 과제 합계) (bp) */
+  /** 참여율 여유: 적용 기간 중 남은 참여율이 가장 적은 달의 (상한 − 다른 배정·외부 과제 합계) (bp) */
   headroomBp: number;
 }
 

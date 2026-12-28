@@ -294,6 +294,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
         noExtra: z.literal(true).optional(),
         raisePI: z.literal(true).optional(),
         piRate: percent.optional(),
+        amend: z.literal(true).optional(),
       })
       .optional(),
     margin: z

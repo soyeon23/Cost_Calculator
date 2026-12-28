@@ -22,11 +22,13 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 let confirm: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 28) });
   confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   navStore.setState({ tab: 'sheet', panel: undefined, assign: undefined, showSecrets: false, sheet: { shown: [], date: TODAY } });
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

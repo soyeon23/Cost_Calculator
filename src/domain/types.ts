@@ -289,6 +289,8 @@ export interface ReviewPlanInput {
   raisePI?: true;
   /** 책임자 참여율(%). 없으면 최소 참여율 */
   piRate?: number;
+  /** 연차별 목표에서 '협약변경 반영 계획 보기' (기본 꺼짐, D92) */
+  amend?: true;
 }
 
 /** 여유 남기기 (D81). 관리 기준이며 규정 수치가 아님 */

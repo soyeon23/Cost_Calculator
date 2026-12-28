@@ -232,7 +232,7 @@ function GoalSeekForm(props: { projectId: string; projectYear: number; target?: 
           <li className="font-medium text-slate-700">{RATE_BASIS_NOTE}</li>
           <li>0.01% 단위 · 목표 금액 이하 + 잔액 최소 (정확히 맞지 않는 잔액은 정상)</li>
           <li>적용 시작일 앞 구간과 다음 연차는 바꾸지 않음 (그 날에서 배정을 나눔) · 한 사람의 적용 기간 참여율은 하나</li>
-          <li>참여율 여유 = 월 참여율 상한 − 다른 과제 합계(외부 과제 포함), 적용 기간 중 가장 빠듯한 달 기준</li>
+          <li>참여율 여유 = 월 참여율 상한 − 다른 과제 합계(외부 과제 포함), 적용 기간 중 남은 참여율이 가장 적은 달 기준</li>
         </ul>
 
         <div className="flex justify-end gap-2">

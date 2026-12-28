@@ -6,6 +6,7 @@ import { useMemo, useRef, useState, type ClipboardEvent, type MouseEvent, type R
 import { readDate } from '../../domain/dateInput';
 import type { Assignment, Dataset, Person } from '../../domain/types';
 import { startDateOf, ymOf } from '../../domain/yearMonth';
+import { computeAmendGain, type AmendGain } from '../../engine/amendGain';
 import { assumedScenarios, withAssumptions } from '../../engine/assumptions';
 import { unifyFund } from '../../engine/fundKind';
 import { leadIds, setLeads } from '../../engine/lead';
@@ -36,7 +37,7 @@ import { CellMenu, type MenuGroup } from './CellMenu';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
 import { DEFAULT_SORT, isLow, matches, nextSort, orderIds, STATUS_KEYS, statusValue } from './order';
 import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
-import { FILTER_LABEL, SheetCards } from './SummaryCards';
+import { FILTER_LABEL, GAIN_NOTE, SheetCards } from './SummaryCards';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
 import { CellMarks, focusCell, RateCell } from './RateCell';
@@ -89,6 +90,9 @@ export function RateSheetPage() {
   const result = getReport(whole);
   const statusList = useMemo(() => [...status.values()], [status]);
   const summary = useMemo(() => summarizeRates(statusList), [statusList]);
+  // 연봉 인상 시 협약변경으로 확보 가능한 참여율 (참고값, D93). 아직 협약이 없는 가정 과제는 넣지 않음
+  const gains = useMemo(() => computeAmendGain(d, date), [d, date]);
+  const gainBp = [...gains.values()].reduce((n, x) => n + x.bp, 0);
   const month = ymOf(date);
   const scope: StatusScope = { start: month, end: month, label: month, thisMonth: true };
   const area = useRef<HTMLDivElement>(null);
@@ -300,7 +304,7 @@ export function RateSheetPage() {
         </span>
       </div>
       {showAssumed && <AssumedNote text={assumedText(assumed)} columns={extra} date={date} />}
-      <SheetCards summary={summary} status={statusList} />
+      <SheetCards summary={summary} status={statusList} gainBp={gainBp} />
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
         <span className="inline-flex items-center gap-1" data-testid="sheet-note">
           {date} 기준 · 외부 과제 포함
@@ -416,7 +420,7 @@ export function RateSheetPage() {
                   {extra.map((c) => (
                     <AssumedCell key={c.key} assignments={whole.assignments.filter((a) => a.personId === p.id && a.projectId === c.projectId)} col={c} person={p} detail={settlement} />
                   ))}
-                  <StatusCells s={s} person={p} showPay={showPay} />
+                  <StatusCells s={s} person={p} showPay={showPay} gain={gains.get(p.id)} />
                   <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
                     <span className="inline-flex items-center gap-1">
                       {e.status !== '참여 중' && <HintTag text={e.status} hint={employmentReason(d, p, scope)} />}
@@ -611,7 +615,7 @@ const FundChips = ({ text }: { text: string }) => (
 );
 
 /** 합계 · 잔여 · 추가 가능 인건비(연봉을 보일 때만) · 3책5공 */
-function StatusCells({ s, person: p, showPay }: { s: RateStatus; person: Person; showPay: boolean }) {
+function StatusCells({ s, person: p, showPay, gain }: { s: RateStatus; person: Person; showPay: boolean; gain: AmendGain | undefined }) {
   const absent = s.presence === 'active' ? undefined : ABSENT[s.presence];
   const blocked = s.limit?.concurrent !== undefined;
   const hint = [...(s.externalBp > 0 ? [`외부 과제 ${bpToPct(s.externalBp)} 포함`] : []), ...(s.undecided ? ['참여율 미정은 0%로 보고 합산'] : [])].join('\n');
@@ -636,6 +640,15 @@ function StatusCells({ s, person: p, showPay }: { s: RateStatus; person: Person;
               <span className={cx('block h-full rounded-full', blocked ? 'bg-slate-400' : isLow(s) ? 'bg-orange-500' : 'bg-brand-400')} style={{ width: `${Math.max(0, Math.min(100, s.remainingBp / 100))}%` }} data-fill />
             </span>
           </span>
+        )}
+        {gain && (
+          <HintText
+            testId={`gain-${p.id}`}
+            hint={[...gain.projects.map((x) => `${x.name} ${bpToPct(x.fromBp)} → ${bpToPct(x.toBp)} (+${bpToPct(x.fromBp - x.toBp)})`), GAIN_NOTE, '참고값 · 잔여와 금액에는 넣지 않음'].join('\n')}
+            className="ml-auto block text-xs whitespace-nowrap text-slate-500 underline decoration-dotted underline-offset-2"
+          >
+            협약변경 시 +{bpToPct(gain.bp)}
+          </HintText>
         )}
       </td>
       {showPay && (

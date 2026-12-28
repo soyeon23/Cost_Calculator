@@ -18,6 +18,7 @@ const scenario: CapacityScenario = {
 };
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 28) }); // 공고일이 비면 오늘이 기준 (D92)
   navStore.setState({ ...navStore.getInitialState() });
   await act(async () => {
     await appStore.getState().init();
@@ -38,6 +39,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   cleanup();
+  vi.useRealTimers();
   await act(async () => {
     await appStore.getState().setHideAmounts(false);
     await appStore.getState().setSettlement(false);

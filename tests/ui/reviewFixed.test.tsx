@@ -36,9 +36,13 @@ const open = (d: Dataset, name = '신규') => {
   click(`${name} 열기`);
 };
 
-beforeEach(() => void vi.spyOn(window, 'confirm').mockReturnValue(true));
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 28) }); // 공고일이 비면 오늘이 기준 (D92)
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+});
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -90,7 +94,7 @@ describe('배정 참여율', () => {
   it("'최대 n%'에 근거", () => {
     open(data(saved()));
     fireEvent.mouseEnter(screen.getByTestId('max-B'));
-    expect(screen.getByRole('tooltip').textContent).toContain('1인 상한 100% − 기존 참여율 10% (2027-04~2027-08 겹침)');
+    expect(screen.getByRole('tooltip').textContent).toBe('최대 90% = 1인 상한 100% − 기존 참여율 10% (남은 참여율이 가장 적은 2027-04~2027-08 기준)');
   });
 });
 

@@ -141,7 +141,7 @@ export function remainingScope(s: Pick<Scope, 'start' | 'end'>, baseMonth: YearM
 export interface Remaining {
   /** 재직·휴직 아님인 달 수. 0이면 계산할 달이 없음 */
   months: number;
-  /** 가장 빠듯한 달의 잔여 참여율 (bp). 상한을 넘은 달은 0 */
+  /** 잔여가 가장 적은 달의 잔여 참여율 (bp). 상한을 넘은 달은 0 */
   minBp: number;
   /** 달마다 잔여가 다름 */
   varies: boolean;

@@ -11,10 +11,10 @@ import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
-import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_HINT, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { amendParts,ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, LATER_MAX, assumeBlock, assumedText,canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_HINT, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ReviewBar } from '../capacity/ReviewBar';
-import { AfterCell, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
+import { AfterCell, AmendTag, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
 import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
 import { HintText, InfoTip } from '../components/HintTag';
@@ -22,7 +22,7 @@ import { LimitCount, LimitTip } from '../components/LimitCount';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretScope } from '../components/Secret';
 import { navStore } from '../nav';
-import { btn, cx, fmtWon, inputCls, newId } from '../util';
+import { btn, cx, fmtWon, inputCls, newId, todayDate } from '../util';
 import { CapacityPage } from './CapacityPage';
 
 export function ReviewPage() {
@@ -74,12 +74,14 @@ function Review() {
   /** 가정으로 켜려는 검토안 (확인 창) */
   const [assuming, setAssuming] = useState<{ scenario: CapacityScenario; result: ReviewResult }>();
   // 지금 보는 검토안을 뺀 나머지 가정을 더한 데이터 (계산에만 씀, D80)
+  /** 공고일이 비었을 때의 신청 기준일 (D92) */
+  const today = todayDate();
   const others = assumedScenarios(dataset, draft.id);
   const basis = useMemo(() => withAssumptions(dataset, draft.id), [dataset, draft.id]);
   /** 저장한 검토안마다: 켜져 있으면 맞지 않게 된 점, 꺼져 있으면 저장한 값의 검토 결과 */
   const states = useMemo(
-    () => new Map((dataset.capacityScenarios ?? []).map((s) => [s.id, s.assumed ? { problems: assumptionProblems(dataset, s as AssumedScenario) } : { result: computeReview(withAssumptions(dataset, s.id), s) }])),
-    [dataset],
+    () => new Map((dataset.capacityScenarios ?? []).map((s) => [s.id, s.assumed ? { problems: assumptionProblems(dataset, s as AssumedScenario, today) } : { result: computeReview(withAssumptions(dataset, s.id), s, today) }])),
+    [dataset, today],
   );
   const personName = (id: string) => dataset.persons.find((p) => p.id === id)?.name;
 
@@ -91,7 +93,7 @@ function Review() {
     return need.staffing ? { ...next, staffing: need.staffing } : next;
   }, [draft, need]);
   const pe = periodError(draft);
-  const result = useMemo(() => (pe ? undefined : computeReview(basis, scenario)), [basis, scenario, pe]);
+  const result = useMemo(() => (pe ? undefined : computeReview(basis, scenario, today)), [basis, scenario, pe, today]);
 
   const edit = (fn: (s: CapacityScenario) => CapacityScenario) => {
     setDraft(fn);
@@ -317,7 +319,8 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
         <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => edit((s) => ({ ...s, countsTowardLimit: e.target.checked }))} />
         3책5공 산입
       </label>
-      <Field label="공고일 (선택)" hint={dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "6개월 전 이후 입사자를 '현금 가능'으로 표시"}>
+      <div className="space-y-0.5">
+      <Field label={ANNOUNCE_LABEL} hint={ANNOUNCE_HINT}>
         <DateTextInput
           ariaLabel="공고일"
           placeholder="YYYY-MM-DD"
@@ -331,6 +334,13 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
           }
         />
       </Field>
+      {!draft.announceDate && (
+        <p className="text-xs text-orange-700" data-testid="announce-empty">
+          {announceEmpty(todayDate())}
+        </p>
+      )}
+      <p className="text-xs text-slate-500">{dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "공고일 6개월 전 이후 입사자를 '현금 가능'으로 표시"}</p>
+      </div>
       </Step>
 
       <Step n={2} title="필요 인력 (선택)">
@@ -483,10 +493,11 @@ function SalaryCell({ person: p }: { person: ReviewResult['persons'][number] }) 
 function LaterCell({ person: p }: { person: ReviewResult['persons'][number] }) {
   if (p.later.length === 0) return null;
   return (
-    <ul className="grid w-max grid-cols-[auto_auto_auto] gap-x-1.5" aria-label={`${p.name} ${LATER_TITLE}`}>
+    <ul className="grid w-max grid-cols-[auto_auto_auto_auto] items-baseline gap-x-1 text-[13px]" aria-label={`${p.name} ${LATER_TITLE}`}>
       {p.later.map((x) => (
         <li key={x.from} className="contents">
           <span className="whitespace-nowrap">{x.from}~ </span>
+          <span className="whitespace-nowrap text-slate-600">{LATER_MAX} </span>
           <span className="min-w-9 text-right whitespace-nowrap">{fmtBp(x.bp)} </span>
           <HintText hint={x.projects.map(laterName).join('\n')} className="flex text-left whitespace-nowrap text-slate-600">
             (
@@ -615,7 +626,9 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                 배정 참여율 <InfoTip label="배정 참여율 설명" hint={'직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음'} />
               </th>
               <th className={cx(th, 'text-right')}>이번 배정</th>
-              <th className={cx(th, 'text-right')}>배정 후 합계</th>
+              <th className={cx(th, 'text-right')}>
+                배정 후 합계 <InfoTip label="배정 후 합계 설명" hint={'기존 참여율 + 이번 배정 · 신청 계획 기준\n기존 참여율은 공고일과 사업기간 중 더 높은 쪽이라, 그 뒤 기존 과제가 끝나면 실제 합계는 더 낮음'} />
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -624,12 +637,14 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               const fixed = scenario.fixedRates?.[p.personId];
               const error = errorOf(p.personId);
               const amount = r.plan?.people[p.personId]?.amount;
-              const open = pick !== undefined && opened.has(p.personId);
+              const amended = amendParts(r.plan, p.personId);
+              const canOpen = pick !== undefined || amended.length > 0;
+              const open = canOpen && opened.has(p.personId);
               return (
               <SecretScope key={p.personId}>
               <tr data-testid={`review-${p.personId}`} className={cx('border-t border-sage-100', p.reason && !pick && 'bg-slate-50 text-slate-500')}>
                 <td className={cx(td, 'whitespace-nowrap')}>
-                  {pick && (
+                  {canOpen && (
                     <button type="button" aria-expanded={open} aria-label={`${p.name} 연차별 배정 ${open ? '접기' : '펼치기'}`} title="연차별 참여율과 금액" className="mr-1 text-slate-500 hover:text-slate-800" onClick={() => flip(p.personId)}>
                       {open ? '▾' : '▸'}
                     </button>
@@ -690,9 +705,19 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                     {pick && ' '}
                     {pick && (amount === undefined ? <span className="text-[13px] text-slate-500">· 연봉 미입력</span> : <span className="whitespace-nowrap"><Secret kind="personAmount" text={`· ${fmtWon(amount)}`} maskedText="" label={`${p.name} 이번 배정 금액`} /></span>)}
                   </span>
+                  {amended.length > 0 && (
+                    <span className="block text-[13px]" data-testid={`amend-${p.personId}`}>
+                      <AmendTag />
+                      {amended.map((x) => (
+                        <span key={x} className="block whitespace-nowrap">
+                          {x}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                   <span className="block text-[13px]">
                     <HintText hint={maxHint(p, byYear)} testId={`max-${p.personId}`} className="text-slate-500 underline decoration-dotted underline-offset-2">
-                      최대 {pick?.years ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}
+                      최대 {byYear && new Set(p.byYear.map((y) => y.assignBp)).size > 1 ? p.byYear.map((y) => `${y.year}차 ${fmtBp(y.assignBp)}`).join(' · ') : fmtBp(p.assignBp)}
                     </HintText>
                   </span>
                 </td>

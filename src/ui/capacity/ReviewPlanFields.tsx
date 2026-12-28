@@ -1,5 +1,5 @@
 /** 신규 과제 검토의 배정 방식·연구책임자·여유 남기기 입력과 배정 결과 (D81). 계산은 engine/reviewPlan.ts */
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { CapacityScenario, ReviewMargin, ReviewPlanInput } from '../../domain/types';
 import { scenarioProject } from '../../engine/capacity';
 import { leadProblem, leadRate, type ReviewPerson, type ReviewResult } from '../../engine/projectReview';
@@ -9,7 +9,7 @@ import { Secret, SecretGroup } from '../components/Secret';
 import { InfoTip } from '../components/HintTag';
 import { cx, fmtNum, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
 import { fmtBp, withYearTargets } from './model';
-import { afterLeftText, fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts, YEAR_COST_TITLE, yearCostNote } from './review';
+import { AMEND_HINT, AMEND_OPTION, AMEND_PLAN, AMEND_TAG, APPLY_PLAN, afterLeftText,fundLines, fundLineText, KIND_LABEL, leadCandidates, leadWhy, LIMIT_LAST_LABEL, METHOD_HINT, METHOD_LABEL, ORDER_LABEL, RESERVE_LABEL, reserveText, tallyText, targetTexts, YEAR_COST_TITLE, yearCostNote } from './review';
 
 type Edit = (fn: (s: CapacityScenario) => CapacityScenario) => void;
 /** 값이 undefined인 항목은 뺌 */
@@ -127,6 +127,13 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
               </tbody>
             </table>
           )}
+          {byYear && (
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={plan.amend === true} onChange={(e) => setPlan({ amend: e.target.checked || undefined })} />
+              {AMEND_OPTION}
+              <InfoTip label={`${AMEND_OPTION} 설명`} hint={AMEND_HINT} />
+            </label>
+          )}
           <Field label="올리는 순서">
             <select aria-label="올리는 순서" className={inputCls} value={plan.order ?? 'room'} onChange={(e) => setPlan({ order: e.target.value === 'room' ? undefined : (e.target.value as 'salary' | 'even') })}>
               {(['room', 'salary', 'even'] as const).map((k) => (
@@ -160,7 +167,7 @@ export function MarginFields({ draft, edit }: { draft: CapacityScenario; edit: E
   return (
     <div className="space-y-1.5 text-sm">
       <label className={row}>
-        <span title="신규 과제 기간에 겹치는 기존 과제 + 가정 포함 과제 + 이번 배정">배정 후 1인 참여율 상한</span>
+        <span title="공고일에 진행 중이거나 사업기간에 진행되는 기존 과제 + 가정 포함 과제 + 이번 배정">배정 후 1인 참여율 상한</span>
         <span className="whitespace-nowrap">
           <PercentInput ariaLabel="1인 참여율 상한" className="w-16" placeholder="100" value={m.personCap} onChange={(v) => set({ personCap: v })} /> %
         </span>
@@ -206,24 +213,45 @@ export function FundSummary({ plan }: { plan: NonNullable<ReviewResult['plan']> 
 const cellTh = 'px-2 py-1 font-medium whitespace-nowrap';
 const cellTd = 'px-2 py-1 whitespace-nowrap';
 
-/** 연차별 배정 금액 (D86): 연차마다 현금 / 현물 / 합계. 합계라 연봉을 가려도 보임 */
+/** 협약변경을 해야 쓸 수 있는 참여율·금액 (D92) */
+export const AmendTag = () => <span className="rounded-full bg-orange-50 px-1.5 text-xs font-normal whitespace-nowrap text-orange-800">{AMEND_TAG}</span>;
+
+/** 연차별 배정 금액 (D86): 연차마다 현금 / 현물 / 합계. 합계라 연봉을 가려도 보임. 협약변경 반영 계획을 켜면 오른쪽에 따로 (D92) */
 export function YearCostTable({ result }: { result: ReviewResult }) {
   const plan = result.plan!;
+  const { amended } = plan;
+  const more = (year: number) => amended!.years.find((y) => y.year === year)!;
   const row = (cash: number, inKind: number) => [cash, inKind, cash + inKind].map((v, i) => <td key={i} className={cx(cellTd, 'text-right')}>{fmtWon(v)}</td>);
   return (
     <div className="overflow-x-auto rounded-xl border border-sage-200 bg-white p-3 text-sm">
       <h3 className="mb-1 font-semibold">{YEAR_COST_TITLE}</h3>
       <table className="w-full tabular-nums" aria-label={YEAR_COST_TITLE}>
         <thead className="bg-sage-50 text-left text-[13px] text-slate-600">
+          {amended && (
+            <tr>
+              <td colSpan={2} />
+              <th colSpan={3} className={cx(cellTh, 'text-right')}>
+                {APPLY_PLAN}
+              </th>
+              <th colSpan={4} className={cx(cellTh, 'border-l border-sage-300')}>
+                {AMEND_PLAN}
+              </th>
+            </tr>
+          )}
           <tr>
             <th className={cellTh}>연차</th>
             <th className={cellTh}>기간</th>
-            {(['cash', 'inKind'] as const).map((k) => (
-              <th key={k} className={cx(cellTh, 'text-right')}>
-                <FundChip kind={k} />
-              </th>
+            {(amended ? [APPLY_PLAN, AMEND_PLAN] : [APPLY_PLAN]).map((group) => (
+              <Fragment key={group}>
+                {(['cash', 'inKind'] as const).map((k) => (
+                  <th key={k} className={cx(cellTh, 'text-right')}>
+                    <FundChip kind={k} />
+                  </th>
+                ))}
+                <th className={cx(cellTh, 'text-right')}>합계</th>
+              </Fragment>
             ))}
-            <th className={cx(cellTh, 'text-right')}>합계</th>
+            {amended && <td />}
           </tr>
         </thead>
         <tbody>
@@ -234,12 +262,16 @@ export function YearCostTable({ result }: { result: ReviewResult }) {
                 {y.start}~{y.end} <span className="text-[13px] text-slate-500">({y.months}개월)</span>
               </td>
               {row(y.cash, y.inKind)}
+              {amended && row(more(y.year).cash, more(y.year).inKind)}
+              {amended && <td className={cellTd}>{amended.changed.some((x) => x.year === y.year) && <AmendTag />}</td>}
             </tr>
           ))}
           <tr data-testid="year-cost-total" className="border-t border-sage-300 font-semibold">
             <td className={cellTd}>총합</td>
             <td className={cellTd}>{result.months}개월</td>
             {row(plan.cash, plan.inKind)}
+            {amended && row(amended.cash, amended.inKind)}
+            {amended && <td />}
           </tr>
         </tbody>
       </table>
@@ -253,6 +285,16 @@ export function YearCostTable({ result }: { result: ReviewResult }) {
 /** 사람별 표에서 펼친 줄: 그 사람의 연차별 참여율과 금액 (D86) */
 export function PersonYears({ plan, person }: { plan: NonNullable<ReviewResult['plan']>; person: ReviewPerson }) {
   const total = plan.people[person.personId]?.amount;
+  const { amended } = plan;
+  /** 신청 계획에는 없고 협약변경 반영 계획에만 들어간 사람은 신청 쪽이 모두 '-' */
+  const applied = plan.years.some((y) => y.people[person.personId]);
+  const cells = (x: { rateBp: number; amount?: number } | undefined, money: (text: string) => ReactNode) => (
+    <>
+      <td className={cx(cellTd, 'text-right')}>{x && x.rateBp > 0 ? fmtBp(x.rateBp) : '-'}</td>
+      <td className={cx(cellTd, 'text-right')}>{!x || x.rateBp === 0 ? '-' : x.amount === undefined ? '연봉 미입력' : money(fmtWon(x.amount))}</td>
+    </>
+  );
+  const sum = (amount: number | undefined, money: (text: string) => ReactNode) => (amount === undefined ? '연봉 미입력' : money(fmtWon(amount)));
   return (
     <SecretGroup label={`${person.name} 연차별 금액`}>
       {(money, eye) => (
@@ -264,20 +306,29 @@ export function PersonYears({ plan, person }: { plan: NonNullable<ReviewResult['
               <th className={cx(cellTh, 'text-right')}>참여 개월</th>
               <th className={cx(cellTh, 'text-right')}>참여율</th>
               <th className={cx(cellTh, 'text-right')}>금액 {eye}</th>
+              {amended && (
+                <>
+                  <th className={cx(cellTh, 'text-right')}>{AMEND_PLAN} 참여율</th>
+                  <th className={cx(cellTh, 'text-right')}>{AMEND_PLAN} 금액</th>
+                  <td />
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
-            {plan.years.map((y) => {
-              const x = y.people[person.personId]!;
+            {plan.years.map((y, i) => {
+              const x = y.people[person.personId];
+              const next = amended?.years[i]!.people[person.personId];
               return (
                 <tr key={y.year} className="border-t border-sage-100" data-testid={`person-year-${person.personId}-${y.year}`}>
                   <td className={cellTd}>{y.year}차</td>
                   <td className={cellTd}>
                     {y.start}~{y.end}
                   </td>
-                  <td className={cx(cellTd, 'text-right')}>{x.rateBp > 0 ? `${x.months}개월` : '-'}</td>
-                  <td className={cx(cellTd, 'text-right')}>{x.rateBp > 0 ? fmtBp(x.rateBp) : '-'}</td>
-                  <td className={cx(cellTd, 'text-right')}>{x.rateBp === 0 ? '-' : x.amount === undefined ? '연봉 미입력' : money(fmtWon(x.amount))}</td>
+                  <td className={cx(cellTd, 'text-right')}>{(next ?? x)?.rateBp ? `${(next ?? x)!.months}개월` : '-'}</td>
+                  {cells(x, money)}
+                  {amended && cells(next, money)}
+                  {amended && <td className={cellTd}>{(next?.rateBp ?? 0) > (x?.rateBp ?? 0) && <AmendTag />}</td>}
                 </tr>
               );
             })}
@@ -285,7 +336,15 @@ export function PersonYears({ plan, person }: { plan: NonNullable<ReviewResult['
               <td className={cellTd} colSpan={4}>
                 합계
               </td>
-              <td className={cx(cellTd, 'text-right')}>{total === undefined ? '연봉 미입력' : money(fmtWon(total))}</td>
+              <td className={cx(cellTd, 'text-right')}>{applied ? sum(total, money) : '-'}</td>
+              {amended && (
+                <>
+                  <td className={cx(cellTd, 'text-right')} colSpan={2}>
+                    {sum(amended.people[person.personId]?.amount, money)}
+                  </td>
+                  <td />
+                </>
+              )}
             </tr>
           </tbody>
         </table>
@@ -306,7 +365,7 @@ export function PlanResult({ scenario, plan, nameOf }: { scenario: CapacityScena
   return (
     <div className="space-y-2 rounded-xl border border-sage-200 bg-white p-3 text-sm" data-testid="plan-result">
       <h3 className="font-semibold">
-        배정 결과 · {METHOD_LABEL[plan.method]}
+        배정 결과{plan.amended && ` · ${APPLY_PLAN}`} · {METHOD_LABEL[plan.method]}
         {plan.method === 'target' && plan.targets.length > 0 && <span className="text-[13px] font-normal text-slate-600"> ({ORDER_LABEL[scenario.plan?.order ?? 'room']})</span>}
       </h3>
       {plan.targets.length > 0 && (

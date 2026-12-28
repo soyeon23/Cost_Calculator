@@ -10,6 +10,7 @@
 //   --specialist 를 붙이면 회사 설정의 '전문연구사업자 신고'를 켜고 캡처
 //   --settlement 를 붙이면 '급여 정산 기능 사용'을 켜고 계산기·계상표·협약 비교까지 캡처(또는 엑셀에 포함)
 //   --open-review <검토안 이름>[,<이전 검토안 이름>] 을 붙이면 저장한 검토안을 열어 배정 참여율을 바꿔 가며 캡처
+//   --amend <검토안 이름> 을 붙이면 공고일 기준 최대와 협약변경 반영 계획, 참여율 현황의 '협약변경 시 +n%'를 캡처
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
@@ -217,6 +218,35 @@ try {
     await sleep(300);
     await ev(`document.querySelector('[aria-label$=" 열기"]')?.click()`);
     await shot('lead-review', true);
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
+    ws.close();
+  } else if (opt('amend')) {
+    // --amend "검토안 이름": 연봉 인상 시 확보 가능한 참여율, 공고일 기준 최대, 협약변경 반영 계획 (D92·D93). 이전 화면이면 없는 것은 건너뜀
+    const hover = (sel, kind) => ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el?.dispatchEvent(new MouseEvent('${kind}', { bubbles: true })); return !!el; })()`);
+    const tip = async (sel, name) => {
+      await ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`);
+      if (await hover(sel, 'mouseover')) await shot(name);
+      await hover(sel, 'mouseout');
+    };
+    await type('기준 시점', '2027-03-01');
+    await shot('amend-sheet');
+    await tip('[data-testid^="gain-"]', 'amend-sheet-tip');
+    await click('신규 과제 검토');
+    await sleep(300);
+    await ev(`document.querySelector('button[aria-label=${JSON.stringify(`${opt('amend')} 열기`)}]')?.click()`);
+    await shot('amend-off', true);
+    await tip('[data-testid^="max-"]', 'amend-max-why');
+    if (await ev(`(() => { const l = [...document.querySelectorAll('label')].find((x) => x.textContent.includes('협약변경 반영 계획 보기')); l?.querySelector('input').click(); return !!l; })()`)) {
+      await click('▸');
+      await shot('amend-on', true);
+      await click('연차별 보기 ▴');
+      await shot('amend-bar-open');
+      await ev('window.scrollTo(0, document.documentElement.scrollHeight)');
+      await sleep(200);
+      const m = JSON.parse(await ev(`JSON.stringify({ row: [...document.querySelectorAll('[aria-label="사람별 검토 결과"] tbody tr')].at(-1).getBoundingClientRect().bottom, bar: document.querySelector('[data-review-bar]').getBoundingClientRect().top, over: document.documentElement.scrollWidth - document.documentElement.clientWidth })`));
+      console.log(`마지막 행 아래 ${Math.round(m.row)} · 바 위 ${Math.round(m.bar)} · 가로 넘침 ${m.over}`);
+      if (m.row > m.bar) problems.push('마지막 행이 바에 가려짐');
+    }
     console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
     ws.close();
   } else if (openReview) {

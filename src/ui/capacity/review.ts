@@ -78,11 +78,12 @@ export const headcount = (bp: number) => {
   return tenths === 0 && bp > 0 ? '0.1명분 미만' : `약 ${(tenths / 10).toFixed(1)}명분`;
 };
 
-/** 기존 과제 종료 시점 (D88): 시점마다 한 줄 '2027-09~ 89% (A과제·B과제)' */
+/** 기존 과제 종료 시점 (D88·D92): 시점마다 한 줄 '2027-09~ 협약변경 시 최대 89% (A과제·B과제)' */
 export const LATER_TITLE = '기존 과제 종료 시점';
-export const LATER_HINT = '수행 중인 과제가 끝나는 달과, 그 뒤 이 과제에 넣을 수 있는 참여율';
+export const LATER_HINT = '수행 중인 과제가 끝나면 협약변경으로 이 과제 참여율을 늘릴 수 있는 시점과 최대치';
+export const LATER_MAX = '협약변경 시 최대';
 export const laterName = (x: LaterProject) => (x.reduced ? `${x.name} 참여율 감소` : x.name);
-export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}~ ${fmtBp(x.bp)} (${x.projects.map(laterName).join('·')})`).join('\n');
+export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}~ ${LATER_MAX} ${fmtBp(x.bp)} (${x.projects.map(laterName).join('·')})`).join('\n');
 export type LimitCounts = Pick<ReviewPerson, 'concurrent' | 'maxConcurrent' | 'pi' | 'maxPI'>;
 /** 3책5공 글자: 모든 화면·엑셀이 같은 형식 (D91). 화면은 components/LimitCount.tsx */
 export const limitText = (s: LimitCounts) => `책임 ${s.pi}/${s.maxPI} · 참여 ${s.concurrent}/${s.maxConcurrent}`;
@@ -153,15 +154,41 @@ export const PLAN_NOTICE = '참여율은 실제 업무 비중으로 정해야 �
 /** '최대 인건비'의 뜻 (D84) */
 export const maxCostHint = (months: number) => `남은 참여율을 전부 이 과제에 넣었을 때 · 사업기간 ${months}개월 합계`;
 
-/** '최대 n%'의 근거: '1인 상한 100% − 기존 참여율 10% (2027-04~2027-08 겹침)' (D84) */
-export function maxWhyText(w: MaxWhy | undefined): string {
+/** '최대 n%'의 근거 (D84·D92): '최대 90% = 1인 상한 100% − 기존 참여율 10% (공고일 2027-02-15 기준: A과제 10%)' */
+export function maxWhyText({ assignBp, maxWhy: w }: Pick<ReviewPerson, 'assignBp' | 'maxWhy'>): string {
   if (!w) return '사업기간에 참여할 수 있는 달 없음';
-  if (w.usedBp === 0) return `1인 상한 ${fmtBp(w.capBp)} · 겹치는 기존 과제 없음`;
-  return `1인 상한 ${fmtBp(w.capBp)} − 기존 참여율 ${fmtBp(w.usedBp)} (${w.from === w.to ? w.from : `${w.from}~${w.to}`}${w.more ? ' 등' : ''} 겹침)`;
+  const max = `최대 ${fmtBp(assignBp)} = 1인 상한 ${fmtBp(w.capBp)}`;
+  if (w.usedBp === 0) return `${max} (기존 참여 과제 없음)`;
+  const why = w.base
+    ? `${w.base.today ? '오늘' : '공고일'} ${w.base.date} 기준: ${w.base.projects.map((x) => `${x.name} ${fmtBp(x.bp)}`).join(', ')}`
+    : `남은 참여율이 가장 적은 ${w.span!.from === w.span!.to ? w.span!.from : `${w.span!.from}~${w.span!.to}`}${w.span!.more ? ' 등' : ''} 기준`;
+  return `${max} − 기존 참여율 ${fmtBp(w.usedBp)} (${why})`;
 }
 /** 한 사람의 '최대 n%' 근거. 연차마다 따로 배정하면 연차마다 한 줄 */
-export const maxHint = (p: Pick<ReviewPerson, 'maxWhy' | 'byYear'>, byYear: boolean) =>
-  [...(byYear ? p.byYear.map((y) => `${y.year}차: ${maxWhyText(y.maxWhy)}`) : [maxWhyText(p.maxWhy)]), ...((byYear ? p.byYear.map((y) => y.maxWhy) : [p.maxWhy]).some((w) => w && w.usedBp > 0) ? ['겹치는 과제가 가장 많은(가장 빠듯한) 달 기준'] : [])].join('\n');
+export const maxHint = (p: Pick<ReviewPerson, 'assignBp' | 'maxWhy' | 'byYear'>, byYear: boolean) =>
+  byYear ? p.byYear.map((y) => `${y.year}차: ${maxWhyText(y)}${y.amendBp !== undefined ? ` · 협약변경 시 최대 ${fmtBp(y.amendBp)}` : ''}`).join('\n') : maxWhyText(p);
+
+// ───────── 신청 기준일과 협약변경 (D92) ─────────
+export const ANNOUNCE_LABEL = '공고일 (신청 기준일)';
+export const ANNOUNCE_HINT = '이 날짜에 진행 중인 과제를 기준으로 신청 가능한 참여율을 계산합니다';
+export const announceEmpty = (today: string) => `공고일을 넣으면 그 날짜 기준으로 계산 (지금은 오늘 ${today} 기준)`;
+export const APPLY_PLAN = '신청 계획';
+export const AMEND_PLAN = '협약변경 반영';
+export const AMEND_TAG = '협약변경 필요';
+export const AMEND_OPTION = '협약변경 반영 계획 보기';
+export const AMEND_HINT = '기존 과제가 끝난 뒤의 연차(2차부터)를 늘어난 최대 참여율까지, 연차별 목표에 맞춰 올린 계획\n신청 계획은 그대로 두고 따로 보여 줌 · 과제 만들기와 가정으로 포함은 신청 계획 기준';
+/** 협약변경으로 늘어난 연차의 참여율: ['2차 60%', '3~4차 70%']. 이어지는 연차의 값이 같으면 묶음 */
+export function amendParts(plan: ReviewPlan | undefined, personId: string): string[] {
+  const runs: { from: number; to: number; bp: number }[] = [];
+  for (const { year, personIds } of plan?.amended?.changed ?? []) {
+    if (!personIds.includes(personId)) continue;
+    const bp = plan!.amended!.years.find((y) => y.year === year)!.people[personId]!.rateBp;
+    const last = runs.at(-1);
+    if (last && last.bp === bp && last.to === year - 1) last.to = year;
+    else runs.push({ from: year, to: year, bp });
+  }
+  return runs.map((x) => `${x.from === x.to ? x.from : `${x.from}~${x.to}`}차 ${fmtBp(x.bp)}`);
+}
 
 /** 직접 넣은 배정 참여율의 오류: 칸 아래 문구 */
 export const fixedErrorText = (e: FixedError) => (e.kind === 'over' ? `최대 ${fmtBp(e.maxBp)}` : e.kind === 'limit' ? '3책5공 상한이라 배정할 수 없음' : '사업기간에 재직하지 않거나 휴직');
