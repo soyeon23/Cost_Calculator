@@ -9,6 +9,10 @@ import { projectTags, type Tag } from '../calculator/tags';
 import { readDate } from '../../domain/dateInput';
 import { nextPeriod, planResplit, resplitMessage, samePeriod, samePeriods, splitAgreement } from '../../engine/periods';
 import { yearRatesLost } from '../../engine/yearRates';
+import { leadIds, setLeads } from '../../engine/lead';
+import { pairRate } from '../../engine/pairRate';
+import { confirmLead } from '../confirmLead';
+import { pairText, projectName } from '../sheet/model';
 import { AgreementSection } from './AgreementSection';
 import { compareLaborCost } from '../../engine/laborCost';
 import { agreedDetail, agreedText, allowanceRateOf, projectYears } from '../cards/projectTable';
@@ -83,6 +87,50 @@ function periodErrors(rows: PeriodRow[]): string[] {
   return errs;
 }
 
+/** 참여 인원과 '연구책임자' 체크 (과제당 1명, D91) */
+function ProjectPeople({ projectId, leads, onLeads }: { projectId: string; leads: string[]; onLeads: (ids: string[]) => void }) {
+  const d = useApp((s) => s.dataset);
+  const people = d.persons.filter((x) => d.assignments.some((a) => a.projectId === projectId && a.personId === x.id));
+  if (people.length === 0) return null;
+  const pick = (x: Person, on: boolean) => {
+    const others = leads.filter((id) => id !== x.id);
+    if (!on) return onLeads(others);
+    const project = d.projects.find((p) => p.id === projectId)!;
+    if (confirmLead(projectName(project), others.map((id) => d.persons.find((y) => y.id === id)?.name ?? ''), x.name)) onLeads([x.id]);
+  };
+  return (
+    <>
+      <div className="max-h-64 overflow-auto rounded-lg border border-sage-200 bg-white">
+        <table className="w-full text-sm" aria-label="참여 인원">
+          <thead className="sticky top-0 bg-sage-50 text-left text-[13px] text-slate-600">
+            <tr>
+              <th className="px-2 py-1 font-normal">이름</th>
+              <th className="px-2 py-1 text-right font-normal">참여율</th>
+              <th className="px-2 py-1 font-normal">연구책임자</th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((x) => (
+              <tr key={x.id} className="border-t border-sage-100">
+                <td className="px-2 py-1">
+                  {x.name} <span className="text-[13px] text-slate-500">{x.position}</span>
+                </td>
+                <td className="px-2 py-1 text-right tabular-nums">{pairText(pairRate(d, { personId: x.id, projectId }))}</td>
+                <td className="px-2 py-1">
+                  <input type="checkbox" aria-label={`${x.name} 연구책임자`} checked={leads.includes(x.id)} onChange={(e) => pick(x, e.target.checked)} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className={cx('text-[13px]', leads.length > 1 ? 'text-orange-700' : 'text-slate-500')}>
+        {leads.length > 1 ? `연구책임자가 ${leads.length}명 · 과제당 1명만 남기세요` : '연구책임자는 과제당 1명 · [저장]하면 3책5공에 반영'}
+      </p>
+    </>
+  );
+}
+
 export function ProjectPanel({ projectId }: { projectId: string }) {
   const projects = useApp((s) => s.dataset.projects);
   const presets = useApp((s) => s.dataset.presets);
@@ -103,6 +151,10 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const upsertProject = useApp((s) => s.upsertProject);
   const upsertAssignment = useApp((s) => s.upsertAssignment);
   const deleteProject = useApp((s) => s.deleteProject);
+  const setAssignments = useApp((s) => s.setAssignments);
+  /** 여기서 바꾼 연구책임자. [저장]할 때 반영 (D91) */
+  const [leadDraft, setLeadDraft] = useState<string[]>();
+  const leads = leadDraft ?? leadIds({ assignments }, props.initial.id);
 
   const [p, setP] = useState<Project>(props.initial);
   const [rows, setRows] = useState<PeriodRow[]>(() =>
@@ -240,6 +292,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
         }
       }
     }
+    if (leadDraft) setAssignments((d) => setLeads(d, saved.id, leadDraft));
     // 새 과제는 패널을 닫지 않고 참여 인원으로 이어 감 (D54)
     if (props.isNew) {
       navStore.getState().openPanel({ kind: 'project', id: saved.id });
@@ -250,7 +303,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
   const people = new Set(assignments.filter((a) => a.projectId === p.id).map((a) => a.personId)).size;
   /** 참여율 현황 표를 이 과제로 걸러 엶 (끝난 과제여도 열이 보임) */
   const openSheet = () => {
-    if (JSON.stringify([p, rows, agree]) !== opened && !window.confirm('저장하지 않은 과제 변경이 있습니다.\n저장하지 않고 이동할까요?')) return;
+    if ((leadDraft || JSON.stringify([p, rows, agree]) !== opened) && !window.confirm('저장하지 않은 과제 변경이 있습니다.\n저장하지 않고 이동할까요?')) return;
     navStore.getState().setSheet({ projectId: p.id });
     navStore.getState().setTab('sheet');
     props.onClose();
@@ -441,6 +494,7 @@ function ProjectForm(props: { initial: Project; isNew: boolean; onClose: () => v
                 참여율 현황에서 이 과제 보기
               </button>
             </div>
+            <ProjectPeople projectId={p.id} leads={leads} onLeads={setLeadDraft} />
             {!samePeriods(rows, props.initial.periods) && <p className="text-[13px] text-orange-800">연차 기간을 저장하면 참여율 칸과 자동 참여 기간도 바뀜</p>}
           </Section>
         </div>

@@ -13,6 +13,7 @@ import { rateToBp } from '../../engine/cost';
 import { NO_TOTAL, totalText, yearTotals } from '../../engine/rateSheet';
 import { resolvePreset } from '../../rules';
 import { FUND_SOURCE_LABEL, NEW_HIRE_NOTICE, selectableFundSources, SPECIALIST_NOTICE, suggestFundSource } from '../../engine/suggest';
+import { leadIds, setLeads } from '../../engine/lead';
 import { mainFundSource, pairRate, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { autoPeriod, autoSpan, outsideSpans, removeYear, setPairAttrs, setYearLines, setYearRate, trimOutside, yearCells, yearLines, type Attrs, type Span, type YearCell, type YearLine } from '../../engine/yearRates';
 import { computeRemaining, remainingScope } from '../../engine/yearView';
@@ -22,6 +23,7 @@ import { overlapsRanges } from '../calculator/split';
 import { fullRange } from '../calculator/tags';
 import { LimitTag, RemainingRate } from '../cards/PersonRow';
 import { FUND_TONE, fundSelectCls } from '../components/Fund';
+import { confirmLead } from '../confirmLead';
 import { navStore, useNav, type AssignRequest } from '../nav';
 import { btn, cx, getReport, inputCls, LEVEL_TEXT, newId, RATE_TONE_TEXT, rateTone, todayDate } from '../util';
 import { byStart, cutLines, halve, lineError, linesOverlap, mergeLines, moveEdge } from './lines';
@@ -139,6 +141,9 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
     setLines(key, saved.length === merged.lines.length ? lines.map((l, i) => ({ ...l, id: saved[merged.groups[i]!]!.id })) : lines);
   };
   const setAttrs = (p: Project, attrs: Attrs) => {
+    // 연구책임자는 과제당 1명 (D91). 다른 사람의 해제는 [적용]할 때
+    const others = attrs.role === 'PI' ? leadIds(d, p.id).filter((id) => id !== person.id) : [];
+    if (!confirmLead(projectName(p), others.map((id) => d.persons.find((x) => x.id === id)?.name ?? ''), person.name)) return;
     setMessage(undefined);
     if (draft.some((a) => a.personId === person.id && a.projectId === p.id)) setDraft(setPairAttrs(now, person.id, p.id, attrs));
     setPending((m) => new Map(m).set(p.id, { ...m.get(p.id), ...attrs })); // 나중에 참여율을 넣어도 마지막에 고른 값으로
@@ -173,7 +178,10 @@ function Dialog({ req, d, person }: { req: AssignRequest; d: Dataset; person: Pe
       bad?.focus();
       return setMessage('고칠 칸이 있음 · 빨간 칸을 고친 뒤 적용하세요');
     }
-    if (draft !== d.assignments) update((x) => ({ ...x, assignments: draft }));
+    // 여기서 연구책임자로 고른 과제는 다른 책임자를 참여연구원으로 (참여율을 넣지 않아 배정이 없으면 그대로 둠)
+    let next = draft;
+    for (const [projectId, a] of pending) if (a.role === 'PI' && leadIds({ assignments: next }, projectId).includes(person.id)) next = setLeads({ assignments: next }, projectId, [person.id]);
+    if (next !== d.assignments) update((x) => ({ ...x, assignments: next }));
     close();
   };
 

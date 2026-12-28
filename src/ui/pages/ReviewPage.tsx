@@ -18,7 +18,7 @@ import { AfterCell, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResul
 import { ExportButton } from '../components/ExportDialog';
 import { FUND_TONE, FundChip, fundSelectCls, FundWords } from '../components/Fund';
 import { HintText, InfoTip } from '../components/HintTag';
-import { LIMIT_HEAD_HINT, LimitCount } from '../components/LimitCount';
+import { LimitCount, LimitTip } from '../components/LimitCount';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret, SecretScope } from '../components/Secret';
 import { navStore } from '../nav';
@@ -516,7 +516,8 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
   const s = r.summary;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const pickOf = (id: string) => r.proposal?.find((x) => x.personId === id);
-  const limitBp = useApp((x) => resolvePreset(x.dataset.presets, scenario.rulePresetId).maxTotalRate) * 100;
+  const presets = useApp((x) => x.dataset.presets);
+  const limitBp = resolvePreset(presets, scenario.rulePresetId).maxTotalRate * 100;
   const maxCost = maxCostHint(monthRange(ymOf(scenario.start), ymOf(scenario.end)).length);
   const errorOf = (id: string) => r.fixedErrors?.find((x) => x.personId === id);
   const byYear = scenario.plan?.method === 'target' && scenario.targetByYear !== undefined;
@@ -602,8 +603,8 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               <th className={th}>
                 {LATER_TITLE} <InfoTip label={`${LATER_TITLE} 설명`} hint={LATER_HINT} />
               </th>
-              <th className={th} title={LIMIT_HEAD_HINT}>
-                3책5공
+              <th className={th}>
+                3책5공 <LimitTip presets={presets} />
               </th>
               <th className={cx(th, 'text-right')}>
                 최대 인건비 <InfoTip label="최대 인건비 설명" hint={maxCost} />

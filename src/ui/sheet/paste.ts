@@ -16,6 +16,7 @@
  * - 참여율 숫자가 모두 0~1이면 엑셀 % 서식(0.51 = 51%)일 수 있어 '비율로 읽기'를 기본으로, 사용자가 '그대로 읽기'로 바꿀 수 있다.
  *   1보다 큰 숫자가 하나라도 있으면 모두 그대로 읽고 1 이하 값은 '확인 필요'. '51%'처럼 %가 붙은 값은 늘 그대로.
  */
+import { readDate } from '../../domain/dateInput';
 import type { Dataset, FundSource, Person, Project } from '../../domain/types';
 import { mainFundSource, pairRate, setPairRate, type PairRate } from '../../engine/pairRate';
 import { samePeriod } from '../../engine/periods';
@@ -24,6 +25,7 @@ import { autoSpan, refitAuto, setPairAttrs } from '../../engine/yearRates';
 import { fullRange } from '../calculator/tags';
 import { annualLock, COLUMN_LABEL, COLUMNS, emptyRow, isBlank, readWon, rowErrors, tidy, toPersons, toRow, type Column, type PeopleRow } from '../people/model';
 import { fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, RATE_HINT, rateLabel, type OptionalColumn, type SheetCol } from './model';
+import { isTotalName, planSalary, type SalaryColumns, type SalaryOnly } from './salaryPaste';
 
 export type RatioMode = 'ratio' | 'asis';
 
@@ -36,6 +38,10 @@ export interface PasteChange {
   secret?: boolean;
   /** 확인 필요 이유 */
   check?: string;
+  /** 연봉만 수정: 연봉이 내려감 */
+  down?: true;
+  /** 연봉만 수정: 언제부터 적용하는지 */
+  note?: string;
 }
 export interface PasteProblem {
   /** 붙여넣은 범위의 줄 번호 (1부터, 머리글 포함) */
@@ -64,6 +70,8 @@ export interface PasteMissing {
 export interface PastePlan {
   /** 이름 열이 없어 아무것도 넣지 않음 */
   needsName?: true;
+  /** 이름·연봉만 있어 연봉만 바꿈 (D90) */
+  salaryOnly?: SalaryOnly;
   missing: PasteMissing[];
   changes: PasteChange[];
   held: PasteHeld[];
@@ -113,8 +121,12 @@ const norm = (t: string) => t.replace(/\s+/g, '').toLowerCase();
 const plain = (t: string) => t.replace(/\(.*?\)|\*/g, '').trim();
 const FIELD_BY_LABEL = new Map(COLUMNS.map((c) => [COLUMN_LABEL[c], c]));
 
+/** 연봉의 적용 시작 월 (연봉만 수정할 때만 씀, D90) */
+const FROM_HEAD = /^(연봉)?적용(시작)?(연?월|일)$|^(연봉)?적용시작$/;
+const FROM_LABEL = '적용 시작 월';
+
 /** 붙여넣은 열이 뜻하는 것. fund의 projectIds = 지급구분이 붙는 과제 */
-type Target = { kind: Column } | { kind: 'rate'; projectId: string; label: string } | { kind: 'fund'; projectIds: string[]; label: string } | { kind: 'missing'; name: string } | { kind: 'skip' };
+type Target = { kind: Column } | { kind: 'from' } | { kind: 'rate'; projectId: string; label: string } | { kind: 'fund'; projectIds: string[]; label: string } | { kind: 'missing'; name: string } | { kind: 'skip' };
 
 const FUND_HEAD = /^(지급|재원|현금\/?현물)구분$|^지급방식$/;
 const RATE_HEAD = /^참여율(\(%\))?$/;
@@ -198,6 +210,11 @@ function readHead(d: Dataset, cells: string[][], aliases: PasteInput['aliases'])
       lost = undefined;
       return { kind: field };
     }
+    if (FROM_HEAD.test(norm(plain(top)))) {
+      group = undefined;
+      lost = undefined;
+      return { kind: 'from' };
+    }
     if (top === '' && sub === '') return undefined;
     if (top !== '') lost = undefined;
     else if (lost !== undefined) return FUND_HEAD.test(norm(plain(sub))) ? { kind: 'skip' } : { kind: 'missing', name: lost };
@@ -262,6 +279,29 @@ function hasAnnualAt(cells: string[][], col: number): boolean {
   return col > 0 && won.length > 0 && won.every((t) => (readWon(t) ?? 0) > 100);
 }
 
+/** 과제 열 없이 이름·연봉(+ 적용 시작 월)만 있는지. 있으면 그 열의 자리 (D90) */
+function salaryColumns(cells: string[][], head: Head, start: SheetCol | undefined): SalaryColumns | undefined {
+  const body = cells.slice(head.lines);
+  const empty = (i: number) => body.every((r) => isEmpty(r[i] ?? ''));
+  if (head.lines > 0) {
+    const kinds = head.targets.map((t) => t?.kind);
+    const at = { name: kinds.indexOf('name'), annual: kinds.indexOf('annual'), from: kinds.indexOf('from') };
+    const only = kinds.every((k, i) => (k === undefined ? empty(i) : ['name', 'annual', 'from', 'skip'].includes(k)));
+    return only && at.name >= 0 && at.annual >= 0 ? { name: at.name, annual: at.annual, ...(at.from >= 0 ? { from: at.from } : {}) } : undefined;
+  }
+  if (start && start.kind !== 'name' && start.kind !== 'annual') return undefined;
+  const isDay = (t: string) => /^\d{8}$/.test(t) && readDate(t).ok; // 입사일(20250401)을 연봉으로 읽지 않게
+  const month = body.some((r) => !isEmpty(r[2] ?? ''));
+  const ok =
+    body.every((r) => r.slice(3).every((t) => t === '') && (!r[0] || looksLikeName(r[0]))) &&
+    body.some((r) => r[0]) &&
+    hasAnnualAt(body.map((r) => r.map((t) => (isEmpty(t) ? '' : t))), 1) &&
+    !body.every((r) => isEmpty(r[1] ?? '') || isDay(r[1]!)) &&
+    body.every((r) => isEmpty(r[2] ?? '') || (readWon(r[2]!) ?? 0) <= 0 || readDate(r[2]!).ok) &&
+    (!month || body.some((r) => readDate(r[2] ?? '').ok));
+  return ok ? { name: 0, annual: 1, ...(month ? { from: 2 } : {}) } : undefined;
+}
+
 export interface PasteInput {
   cells: string[][];
   cols: readonly SheetCol[];
@@ -286,6 +326,12 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
   const at = input.at ?? { col: 0 };
   const problems: PasteProblem[] = [];
   const head = readHead(d, cells, input.aliases);
+  // 이름·연봉만: 연봉만 수정. '+ 사람 추가' 줄에 붙여넣거나 등록된 사람이 없으면 사람을 새로 넣으려는 것이라 아래로
+  const salary = d.persons.length > 0 && (!input.at || input.at.personId !== undefined) ? salaryColumns(cells, head, input.at && input.cols[input.at.col]) : undefined;
+  if (salary) {
+    const plan = planSalary(d, cells.slice(head.lines).map((line, i) => ({ line, no: i + head.lines + 1 })), salary, ym);
+    return { ...plan, problems: [...head.unknown.map((u) => ({ line: 1, column: u.text, text: u.text, reason: '연봉만 수정이라 쓰지 않음' })), ...plan.problems] };
+  }
   const full = input.colsWithAnnual;
   const cols = full && head.lines === 0 && at.col === 0 && hasAnnualAt(cells, full.findIndex((c) => c.kind === 'annual')) ? full : input.cols;
 
@@ -335,7 +381,7 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
       const name = (line[nameAt] ?? '').trim();
       if (!name) return void fail('이름', '', '이름이 비어 있어 이 줄은 넣지 않음');
       const same = d.persons.filter((p) => p.name.trim() === name);
-      if (same.length === 0 && /^(합|소|총|누)?계$|^총\s*합계$/.test(name.replace(/\s/g, ''))) return void fail('이름', name, '합계 줄이라 넣지 않음');
+      if (same.length === 0 && isTotalName(name)) return void fail('이름', name, '합계 줄이라 넣지 않음');
       if (same.length > 1) return void fail('이름', name, `같은 이름 ${same.length}명 · 표에서 직접 입력하세요`);
       if (used.has(name)) return void fail('이름', name, `${used.get(name)}번째 줄과 같은 이름 · 이 줄은 넣지 않음`);
       used.set(name, no);
@@ -379,7 +425,11 @@ export function planPaste(d: Dataset, input: PasteInput): PastePlan {
         if (!isEmpty(text) && readPastedRate(text, ratio) !== undefined) lostCells.set(c.name, lostCells.get(c.name)! + 1);
         return;
       }
+      if (c.kind === 'from') return;
       if (text === '' || (c.kind === 'rate' && isEmpty(text))) return void kept++;
+      // 적용 시작 월을 무시하고 현재 연봉을 바꾸지 않게
+      const month = c.kind === 'annual' ? (line[map.findIndex((t) => t?.kind === 'from')] ?? '') : '';
+      if (!isEmpty(month)) return void fail(FROM_LABEL, month,'연봉 변경은 이름·연봉·적용 시작 월만 따로 붙여넣으세요 · 이 줄의 연봉은 넣지 않음');
       if (c.kind !== 'rate') return void pastedFields.push({ col: c.kind, text });
       const { projectId } = c;
       if (clash.has(projectId)) return; // 위에서 알림

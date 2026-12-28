@@ -81,7 +81,7 @@ describe('가정 포함 보기 (D80)', () => {
     expect(text('sheet-assumed')).toContain('기준 시점(2026-12-23)에 시작 전인 가정 1건은 합계에 없음');
     fireEvent.click(screen.getByRole('button', { name: '2027-01-01 기준으로 보기' }));
     expect(text('sheet-assumed')).toBe('가정 포함: 신규A(2027-01~12) · 실제 배정은 그대로');
-    expect([text('total-E'), text('left-E'), text('limit-E')]).toEqual(['30%', '70%', '1/5 · 1/3']);
+    expect([text('total-E'), text('left-E'), text('limit-E')]).toEqual(['30%', '70%', '책임 1/3 · 참여 1/5']);
     expect([text('total-C'), text('left-C'), text('total-B')]).toEqual(['38%', '62%', '40%']);
     expect(text('assumed-sa-E')).toBe('연구책임자현물30%');
     expect(text('assumed-sa-B')).toBe('·');
@@ -107,10 +107,10 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     ]);
     expect(text('left-amount-B')).toBe('28,800,000');
     expect(text('left-amount-A')).toBe('연봉 미입력');
-    expect(['D', 'G', 'H'].map((id) => text(`limit-${id}`))).toEqual(['2/5 · 0/3', '5/5 · 0/3', '3/5 · 3/3']);
+    expect(['D', 'G', 'H'].map((id) => text(`limit-${id}`))).toEqual(['책임 0/3 · 참여 2/5', '책임 0/3 · 참여 5/5', '책임 3/3 · 참여 3/5']);
     // 상한까지 하나 남았거나 닿은 쪽만 색 (D82)
     const colored = (id: string) => [...screen.getByTestId(`limit-${id}`).querySelectorAll('.text-orange-700')].map((x) => x.textContent);
-    expect([colored('D'), colored('G'), colored('H')]).toEqual([[], ['5/5'], ['3/3']]);
+    expect([colored('D'), colored('G'), colored('H')]).toEqual([[], ['참여 5/5'], ['책임 3/3']]);
     act(() => within(screen.getByTestId('limit-G')).getByRole('button').focus());
     expect(screen.getByRole('tooltip').textContent).toBe('동시수행 5개 · 새 과제에 참여할 수 없음');
     // 상태는 예외만
@@ -247,9 +247,9 @@ describe('표 보기', () => {
   it('열: 이름 · 연봉 · 과제마다 하나(과제명 + 사업기간) · 합계 · 잔여 · 추가 가능 인건비 · 3책5공 · 상태, 과제·열 설정', () => {
     open(base({ assignments: [asg('x', 10, { fundSource: 'cashMinistry' }), asg('y', 10, { id: 'y1' })] }));
     // 연봉을 가린 동안에는 연봉·추가 가능 인건비 열이 없음 (D82)
-    expect(heads()).toEqual(['이름', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '3책5공', '상태', '메뉴']);
+    expect(heads()).toEqual(['이름', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '3책5공 ?', '상태', '메뉴']);
     showAll();
-    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공', '상태', '메뉴']);
+    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공 ?', '상태', '메뉴']);
     fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: 'y' } });
     for (const c of ['직급', '입사일', '퇴사일', '지급구분']) fireEvent.click(screen.getByLabelText(c));
     expect(heads().slice(0, 7)).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', `과제Y${SPAN}`]);
@@ -262,7 +262,7 @@ describe('표 보기', () => {
     const name = '이름이 아주 긴 가상 품질예측 인공지능 플랫폼 개발 과제';
     open(base({ projects: [project({ id: 'x', code: 'RS-0000-1', name, periods: YEARS }), project({ id: 'n', name: '기간 없음', periods: [] })] }));
     expect(heads().slice(1, 3)).toEqual([`${name}${SPAN}`, '기간 없음사업기간 없음']);
-    act(() => within(screen.getAllByRole('columnheader')[1]!).getByRole('button').focus());
+    act(() => within(screen.getAllByRole('columnheader')[1]!).getAllByRole('button')[0]!.focus());
     expect(screen.getByRole('tooltip').textContent).toContain(`${name}\n과제번호 RS-0000-1\n사업기간 ${SPAN}`);
   });
 
@@ -308,7 +308,7 @@ describe('표 보기', () => {
     open({ ...d, persons: [d.persons[0]!, { ...d.persons[1]!, resignDate: '2026-11-30' }] });
     expect(text('total-a')).toBe('65%');
     expect(screen.getByTestId('total-a').title).toBe('외부 과제 25% 포함');
-    expect(text('limit-a')).toBe('2/5 · 0/3');
+    expect(text('limit-a')).toBe('책임 0/3 · 참여 2/5');
     showAll();
     expect([text('left-b'), text('left-amount-b')]).toEqual(['-', '-']);
     expect(text('sheet-summary')).toContain('합계 1명입사 전·퇴사·휴직 1명 제외');
@@ -593,6 +593,30 @@ describe('붙여넣기', () => {
     expect(current().persons.map((p) => p.name)).toEqual(['가상A', '가상B', '가상N']);
     expect(text('total-a')).toBe('77%');
     ctrlZ();
+    expect(current()).toBe(before);
+  });
+
+  it('연봉만 수정 (D90): 가린 상태에서도 미리보기에 금액, 내린 사람 주황, 닫으면 다시 가림, 되돌리기 한 번에 전원 복구', () => {
+    open(base({ assignments: [asg('x', 40)] }));
+    const before = current();
+    const paste = () => {
+      fireEvent.click(screen.getByRole('button', { name: '엑셀에서 붙여넣기' }));
+      fireEvent.change(dialog().getByLabelText('엑셀에서 복사한 내용'), { target: { value: '이름\t연봉\n가상A\t50,000,000\n가상B\t30,000,000\n가상Z\t10,000,000' } });
+    };
+    paste();
+    expect(dialog().getByTestId('paste-summary').textContent).toBe('연봉만 수정 · 바뀌는 사람 2명 · 변경 없음 0명 · 찾을 수 없음 1명');
+    expect(dialog().getByText('48,000,000 → 50,000,000').className).not.toContain('orange');
+    expect(dialog().getByText('36,000,000 → 30,000,000 (내림)').className).toContain('text-orange-700');
+    expect(dialog().getByTestId('paste-not-found').textContent).toContain('가상Z');
+    fireEvent.click(dialog().getByRole('button', { name: '취소' }));
+    const SALARIES = /48,000,000|36,000,000|50,000,000|30,000,000/; // 회사 합계 카드(60,000,000원)는 늘 보임
+    expect(document.body.innerHTML).not.toMatch(SALARIES);
+    paste();
+    fireEvent.click(dialog().getByRole('button', { name: '반영' }));
+    expect(document.body.innerHTML).not.toMatch(SALARIES);
+    expect(current().persons.map((p) => p.salaryHistory[0]!.components.baseSalary)).toEqual([50_000_000, 30_000_000]);
+    expect(current().assignments).toEqual(before.assignments);
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
     expect(current()).toBe(before);
   });
 

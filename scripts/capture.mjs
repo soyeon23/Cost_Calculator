@@ -183,6 +183,42 @@ try {
     console.log('엑셀 저장:', target);
     console.log(problems.length ? '콘솔 오류: ' + problems.join(' / ') : '콘솔 오류 없음 (CSP 포함)');
     ws.close();
+  } else if (opt('lead')) {
+    // --lead "과제명,사람 이름": 3책5공 표시, 연봉만 붙여넣기, 과제·인력 정보의 연구책임자 (D90·D91)
+    const [projectLabel, who] = opt('lead').split(',');
+    const press = (label) => ev(`(() => { const b = document.querySelector('[aria-label=${JSON.stringify(label)}]'); b?.click(); return !!b; })()`);
+    const toView = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: 'center' })`);
+    await type('기준 시점', '2027-02-01');
+    await shot('lead-sheet');
+    await click('엑셀에서 붙여넣기');
+    await sleep(200);
+    const names = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-testid^="sheet-row-"] [aria-label$=" 선택"]')].map((x) => x.getAttribute('aria-label').replace(/ 선택$/, '')))`));
+    const pasted = ['이름\t연봉\t적용 시작 월', ...names.map((n, i) => `${n}\t${['75,000,000\t2028-01', '40,000,000\t', '\t'][i] ?? '\t'}`), '가상없음\t50,000,000\t'].join('\n');
+    await ev(`(() => { const el = document.querySelector('[aria-label="엑셀에서 복사한 내용"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ${JSON.stringify(pasted)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await shot('lead-paste-salary');
+    await click('취소');
+    if (await press(`${projectLabel} 과제 정보 수정`)) {
+      await sleep(300);
+      await press(`${who} 연구책임자`);
+      await toView('#project-people');
+      await shot('lead-project');
+      await click('저장');
+      await sleep(300);
+    } else console.log('과제 정보 버튼 없음 (이전 화면)');
+    await press(`${who} 정보 수정·퇴사·삭제`);
+    await sleep(200);
+    await ev(`[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.trim() === '정보 수정')?.click()`);
+    await sleep(300);
+    await toView('[aria-label="연구책임자인 과제"]');
+    await shot('lead-person');
+    await click('취소');
+    await shot('lead-sheet-after');
+    await click('신규 과제 검토');
+    await sleep(300);
+    await ev(`document.querySelector('[aria-label$=" 열기"]')?.click()`);
+    await shot('lead-review', true);
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
+    ws.close();
   } else if (openReview) {
     // 저장한 검토안을 열어 배정 참여율 칸을 바꿔 가며 캡처 (D84). 이전 화면이면 '최대 참여율' 칸
     await click('신규 과제 검토');

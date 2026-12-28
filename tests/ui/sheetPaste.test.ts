@@ -1,7 +1,9 @@
 /** 참여율 현황 표 붙여넣기 (D62, 개편 4차 G2 · D67). 이름·금액은 모두 가상 */
 import { describe, expect, it } from 'vitest';
 import type { Dataset } from '../../src/domain/types';
+import { salaryForMonth } from '../../src/engine/cost';
 import { openSalaryRecord } from '../../src/engine/estimate';
+import { changeAnnual } from '../../src/ui/sheet/salaryPaste';
 import { pairRate } from '../../src/engine/pairRate';
 import { computeRateStatus } from '../../src/engine/rateStatus';
 import { parseClipboard } from '../../src/ui/people/model';
@@ -28,6 +30,76 @@ const plan = (d: Dataset, text: string, opts: Partial<PasteInput> = {}) => planP
 const pairOf = (d: Dataset, personId: string, projectId: string) => pairRate(d, { personId, projectId });
 const rates = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, ['x', 'y'].map((id) => pairText(pairOf(d, p.id, id)))]));
 const funds = (d: Dataset) => Object.fromEntries(d.persons.map((p) => [p.name, ['x', 'y'].map((id) => fundKindText(pairOf(d, p.id, id).assignments))]));
+
+describe('연봉만 수정 (D90)', () => {
+  const YM = '2026-12';
+  const pay = (d: Dataset, id: string) => d.persons.find((p) => p.id === id)!.salaryHistory.map((r) => [r.openStart ? '처음' : r.effectiveFrom, r.components.baseSalary]);
+  const at = (d: Dataset, id: string, ym: string) => salaryForMonth(d.persons.find((p) => p.id === id)!, ym)?.components.baseSalary;
+  const d = base({ assignments: [assignment({ personId: 'a', projectId: 'x', ...ALL, rate: 40, autoSpan: true })] });
+
+  it('이름·연봉만: 연봉만 바뀌고 배정은 그대로. 내린 사람·변경 없음·빈칸 유지·없는 이름', () => {
+    const e = { ...d, persons: [...d.persons, person({ id: 'e', name: '가상E', position: '책임', salaryHistory: [openSalaryRecord(48_000_000)] })] };
+    const text = '가상A\t50,000,000\n가상B\t45,000,000\n가상C\t48,000,000\n가상E\t\n가상Z\t30,000,000\n합계\t99,000,000';
+    for (const t of [text, `이름\t연봉(원)\n${text}`]) {
+      const p = plan(e, t);
+      expect(p.salaryOnly).toEqual({ unchanged: 1, kept: 1, notFound: ['가상Z'] });
+      expect(p.changes).toEqual([
+        { person: '가상A', column: '연봉', from: '48,000,000', to: '50,000,000', secret: true, note: '현재 연봉' },
+        { person: '가상B', column: '연봉', from: '48,000,000', to: '45,000,000', secret: true, down: true, note: '현재 연봉' },
+      ]);
+      expect(p.problems.map((x) => x.text)).toEqual(['합계']);
+      const next = p.apply(e);
+      expect(next.assignments).toBe(e.assignments);
+      expect(next.persons).toHaveLength(4);
+      expect([pay(next, 'a'), pay(next, 'b')]).toEqual([[['처음', 50_000_000]], [['처음', 45_000_000]]]);
+      expect(next.persons.slice(2)).toEqual(e.persons.slice(2));
+    }
+  });
+
+  it("'적용 시작 월': 그 달부터 변경으로 추가, 같은 달이면 바꿈, 빈칸이면 현재 연봉, 읽을 수 없으면 넣지 않음", () => {
+    const p = plan(d, '이름\t연봉\t적용 시작 월(YYYY-MM)\n가상A\t50,000,000\t2027-04\n가상B\t51,000,000\t\n가상C\t52,000,000\t내년');
+    expect(p.changes.map((c) => c.note)).toEqual(['2027-04부터', '현재 연봉']);
+    expect(p.problems).toMatchObject([{ line: 4, column: '적용 시작 월', text: '내년' }]);
+    const next = p.apply(d);
+    expect(pay(next, 'a')).toEqual([['처음', 48_000_000], ['2027-04', 50_000_000]]);
+    expect([at(next, 'a', '2027-03'), at(next, 'a', '2027-04'), at(next, 'b', '2027-01'), at(next, 'c', '2027-04')]).toEqual([48_000_000, 50_000_000, 51_000_000, 48_000_000]);
+    const again = plan(next, '가상A\t53,000,000\t202704');
+    expect(pay(again.apply(next), 'a')).toEqual([['처음', 48_000_000], ['2027-04', 53_000_000]]);
+    // 이력이 여러 건이면 지금 적용 중인 연봉만 바꾸고, 뒤의 변경은 그대로
+    const now = plan(next, '가상A\t49,000,000');
+    expect(now.changes[0]!.note).toBe('현재 연봉 · 2027-04 변경은 그대로');
+    expect(pay(now.apply(next), 'a')).toEqual([['처음', 49_000_000], ['2027-04', 50_000_000]]);
+  });
+
+  it("'처음부터 적용' 연봉의 시작월(입사월)과 같거나 앞선 달부터 바꿔도 새 연봉이 적용됨", () => {
+    const p0 = person({ id: 'a', name: '가상A', salaryHistory: [openSalaryRecord(48_000_000, '2026-05')] });
+    for (const from of ['2026-05', '2026-03']) {
+      const next = changeAnnual(p0, 50_000_000, YM, from);
+      const val = (ym: string) => salaryForMonth(next, ym)?.components.baseSalary;
+      expect([val('2026-02'), val(from), val('2027-01')]).toEqual([48_000_000, 50_000_000, 50_000_000]);
+    }
+    expect(changeAnnual({ ...p0, salaryHistory: [] }, 50_000_000, YM, '2027-01').salaryHistory).toMatchObject([{ effectiveFrom: '2027-01', components: { baseSalary: 50_000_000 } }]);
+  });
+
+  it('항목별 연봉·동명이인·0원·못 읽는 금액은 이유와 함께 넣지 않음', () => {
+    const x = base({ persons: [person({ id: 'a', name: '가상A', salaryHistory: [{ effectiveFrom: '2026-01', components: salary(40_000_000, { bonus: 1_000_000 }) }] }), ...['b', 'c'].map((id) => person({ id, name: '가상B' })), person({ id: 'e', name: '가상E' }), person({ id: 'f', name: '가상F' })] });
+    const p = plan(x, '이름\t연봉\n가상A\t50,000,000\n가상B\t50,000,000\n가상E\t0\n가상F\t오천만');
+    expect(p.changes).toEqual([]);
+    expect(p.problems.map((y) => y.line)).toEqual([2, 3, 4, 5]);
+    expect(p.apply(x)).toBe(x);
+  });
+
+  it("과제·직급 열이 있거나, '+ 사람 추가' 줄에 붙여넣거나, 등록된 사람이 없으면 이전처럼", () => {
+    expect(plan(d, '이름\t연봉\t과제X\n가상A\t50,000,000\t30').salaryOnly).toBeUndefined();
+    expect(plan(d, '이름\t연봉\t없는 과제\n가상A\t50,000,000\t30')).toMatchObject({ missing: [{ name: '없는 과제' }] });
+    expect(plan(d, '가상N\t30,000,000', { at: { col: 0 } }).newPeople).toEqual(['가상N']);
+    expect(plan({ ...d, persons: [] }, '이름\t연봉\n가상N\t30,000,000').newPeople).toEqual(['가상N']);
+    // 참여율과 함께 온 적용 시작 월: 달을 무시하고 현재 연봉을 바꾸지 않음
+    const p = plan(d, '이름\t연봉\t적용 시작 월\t과제X\n가상A\t50,000,000\t2027-04\t30');
+    expect(p.changes.map((c) => c.column)).toEqual(['과제X']);
+    expect(p.problems).toMatchObject([{ column: '적용 시작 월' }]);
+  });
+});
 
 describe('범위 맞추기', () => {
   it("이름 열이 없으면 막음: 여러 줄·여러 칸·머리글만 있는 표. 값 하나는 그 칸의 사람에게", () => {

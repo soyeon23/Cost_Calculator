@@ -1,11 +1,14 @@
 /** 인력 상세 패널: 기본 정보 · 급여 이력(구성 항목) · 휴직 · 외부 참여 과제 */
 import { useEffect, useState } from 'react';
 import type {
+  Assignment,
+  Dataset,
   EstimatedField,
   ExternalParticipation,
   Leave,
   LeaveType,
   Person,
+  Project,
   SalaryComponents,
   SalaryRecord,
 } from '../../domain/types';
@@ -17,8 +20,14 @@ import { useApp, useSettlement } from '../../store';
 import { DateTextInput, ErrorList, EstimateBadge, Field, SalaryInput, unreadableDates, YmInput } from '../components/inputs';
 import { RevealAllButton, Secret } from '../components/Secret';
 import { addMonths, hireYmOf, normalizeDateInput, sortedHistory, thisMonth } from '../calculator/model';
-import { navStore, scrollToElement } from '../nav';
+import { leadIds, otherExternalLeads, setLeads } from '../../engine/lead';
+import { computeRateStatus } from '../../engine/rateStatus';
+import { LimitCount, LimitTip } from '../components/LimitCount';
+import { confirmLead } from '../confirmLead';
+import { navStore, scrollToElement, useNav } from '../nav';
+import { projectName } from '../sheet/model';
 import { RemovePeopleDialog } from '../people/PeopleDialogs';
+import { basisDate } from '../sheet/RateSheetPage';
 import { btn, cx, fmtNum, inputCls, newId } from '../util';
 import { zodMessages } from '../zodMessages';
 import { Section, SidePanel } from './SidePanel';
@@ -91,6 +100,38 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
 
   const setRecord = (i: number, r: SalaryRecord) => setP({ ...p, salaryHistory: p.salaryHistory.map((x, j) => (j === i ? r : x)) });
   const setLeave = (i: number, l: Leave) => setP({ ...p, leaves: p.leaves.map((x, j) => (j === i ? l : x)) });
+  // ── 연구책임자인 과제 (D91): 다른 칸처럼 [저장]할 때 반영
+  const dataset = useApp((s) => s.dataset);
+  const setAssignments = useApp((s) => s.setAssignments);
+  const sheetDate = useNav((s) => s.sheet.date);
+  const [leadDraft, setLeadDraft] = useState<Record<string, boolean>>({});
+  const nameOf = (id: string) => dataset.persons.find((x) => x.id === id)?.name ?? '';
+  const isLead = (projectId: string) => leadDraft[projectId] ?? leadIds(dataset, projectId).includes(p.id);
+  const myProjects = dataset.projects.filter((x) => assignments.some((a) => a.projectId === x.id && a.personId === p.id));
+  const pickLead = (project: Project, on: boolean) => {
+    const others = leadIds(dataset, project.id).filter((id) => id !== p.id);
+    if (!on || confirmLead(projectName(project), others.map(nameOf), p.name)) setLeadDraft({ ...leadDraft, [project.id]: on });
+  };
+  /** 바꾸겠다고 확인한 외부 과제의 다른 책임자 (참여 id) */
+  const [replaced, setReplaced] = useState<ReadonlySet<string>>(new Set());
+  const pickExtLead = (i: number, on: boolean) => {
+    const x = exts[i]!;
+    const others = on ? otherExternalLeads(dataset.externalParticipations, x) : [];
+    if (!confirmLead(x.title, others.map((y) => nameOf(y.personId)), p.name)) return;
+    setReplaced(new Set([...replaced, ...others.map((y) => y.id)]));
+    setExt(i, { role: on ? 'PI' : 'member' });
+  };
+  const withLeads = (d: Dataset): Assignment[] =>
+    Object.entries(leadDraft).reduce((assignments, [projectId, on]) => {
+      const now = leadIds({ assignments }, projectId);
+      return now.includes(p.id) === on ? assignments : setLeads({ assignments }, projectId, on ? [p.id] : now.filter((id) => id !== p.id));
+    }, d.assignments);
+  const basis = basisDate(sheetDate);
+  const limits = computeRateStatus(
+    { ...dataset, persons: [props.person], assignments: withLeads(dataset), externalParticipations: exts.map(({ rateText, ...x }) => ({ ...x, rate: Number(rateText) || 0 })) },
+    basis,
+  ).get(props.person.id)!;
+
   const setExt = (i: number, patch: Partial<ExtDraft>) => setExts(exts.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   /** 금액 수정: 추정 항목을 직접 고치면 추정 표시 해제. 기본급 등을 고쳐도 남은 추정값은 그대로 둠 (D51) */
@@ -149,7 +190,18 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
     });
 
     if (errs.length > 0) return setErrors([...new Set(errs)]);
+    // 새로 책임자가 된 외부 과제: 같은 과제의 다른 책임자를 참여연구원으로. 과제명을 나중에 고쳐 아직 묻지 않았으면 여기서 물음
+    const demote: ExternalParticipation[] = [];
+    for (const x of parsedExts) {
+      const old = props.externals.find((y) => y.id === x.id);
+      if (x.role !== 'PI' || (old?.role === 'PI' && old.title === x.title && old.organization === x.organization)) continue;
+      const others = otherExternalLeads(dataset.externalParticipations, x);
+      if (!confirmLead(x.title, others.filter((y) => !replaced.has(y.id)).map((y) => nameOf(y.personId)), p.name)) return;
+      demote.push(...others);
+    }
     upsertPerson(result.data!);
+    setAssignments(withLeads);
+    for (const x of demote) upsertExternal({ ...x, role: 'member' });
     const keep = new Set(parsedExts.map((x) => x.id));
     for (const x of props.externals) if (!keep.has(x.id)) deleteExternal(x.id);
     for (const x of parsedExts) upsertExternal(x);
@@ -259,6 +311,36 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           </label>
           <p className="col-span-2 text-[13px] text-slate-500">재원(현물·현금)은 과제 배정마다 정함</p>
         </div>
+      </Section>
+
+      <Section title="연구책임자인 과제">
+        <p className="flex flex-wrap items-center gap-1 text-[13px] text-slate-600" data-testid="person-limit">
+          3책5공 <LimitTip presets={dataset.presets} /> <LimitCount s={limits} /> <span className="text-slate-500">({basis} 기준)</span>
+        </p>
+        {myProjects.length === 0 && exts.length === 0 ? (
+          <p className="text-[13px] text-slate-500">참여 중인 과제 없음</p>
+        ) : (
+          <ul className="space-y-1 text-sm" aria-label="연구책임자인 과제">
+            {myProjects.map((x) => (
+              <li key={x.id}>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={isLead(x.id)} onChange={(e) => pickLead(x, e.target.checked)} />
+                  {projectName(x)}
+                  {!x.countsTowardLimit && <span className="text-[13px] text-slate-500">3책5공 미산입</span>}
+                </label>
+              </li>
+            ))}
+            {exts.map((x, i) => (
+              <li key={x.id}>
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={x.role === 'PI'} onChange={(e) => pickExtLead(i, e.target.checked)} />
+                  {x.title || '(과제명 없음)'} <span className="text-[13px] text-slate-500">외부 과제</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-[13px] text-slate-500">연구책임자는 과제당 1명 · 과제 화면의 참여 인원에서도 지정 가능</p>
       </Section>
 
       <Section
@@ -429,7 +511,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
               <input aria-label="외부 기관" placeholder="기관" className={cx(inputCls, 'w-28')} value={x.organization} onChange={(e) => setExt(i, { organization: e.target.value })} />
             </div>
             <div className="flex items-center gap-1.5">
-              <select aria-label="외부 과제 역할" className={inputCls} value={x.role} onChange={(e) => setExt(i, { role: e.target.value as ExternalParticipation['role'] })}>
+              <select aria-label="외부 과제 역할" className={inputCls} value={x.role} onChange={(e) => pickExtLead(i, e.target.value === 'PI')}>
                 <option value="member">참여연구원</option>
                 <option value="PI">연구책임자</option>
               </select>

@@ -73,6 +73,7 @@ export function ReviewCreateDialog(props: { dataset: Dataset; scenario: Capacity
     if (x.role === 'PI' && p.limit?.pi !== undefined) warnings.push(`${p.name}: 연구책임자로 정하면 책임 과제 ${p.limit.pi + 1}개`);
   }
   const chosen = Object.values(rows).filter((x) => x.on).length;
+  if (picks.filter((x) => x.role === 'PI').length > 1) errors.push('연구책임자는 과제당 1명 · 한 명만 남기세요');
   if (assume && chosen === 0) errors.push('가정에 넣을 사람을 고르세요');
   const lost = fixed?.filter((x) => !people.some((p) => p.personId === x.personId)) ?? [];
   if (lost.length > 0) warnings.push(`가정에 넣었던 ${lost.map((x) => props.dataset.persons.find((p) => p.id === x.personId)?.name ?? '지운 사람').join(', ')}: 지금은 넣을 수 없어 뺌`);

@@ -83,7 +83,9 @@ export const LATER_TITLE = '기존 과제 종료 시점';
 export const LATER_HINT = '수행 중인 과제가 끝나는 달과, 그 뒤 이 과제에 넣을 수 있는 참여율';
 export const laterName = (x: LaterProject) => (x.reduced ? `${x.name} 참여율 감소` : x.name);
 export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}~ ${fmtBp(x.bp)} (${x.projects.map(laterName).join('·')})`).join('\n');
-export const limitText = (p: ReviewPerson) => `동시수행 ${p.concurrent}/${p.maxConcurrent} · 책임 ${p.pi}/${p.maxPI}`;
+export type LimitCounts = Pick<ReviewPerson, 'concurrent' | 'maxConcurrent' | 'pi' | 'maxPI'>;
+/** 3책5공 글자: 모든 화면·엑셀이 같은 형식 (D91). 화면은 components/LimitCount.tsx */
+export const limitText = (s: LimitCounts) => `책임 ${s.pi}/${s.maxPI} · 참여 ${s.concurrent}/${s.maxConcurrent}`;
 /** 현금 가능 판정 (지급구분으로 고른 값이 아님) */
 export const canCashText = (p: Pick<ReviewPerson, 'canCash' | 'specialist'>) => (p.specialist ? '현금 가능(전문연구사업자)' : p.canCash ? '현금 가능(신규채용)' : '현물만');
 
@@ -137,7 +139,7 @@ export function leadCandidates(persons: readonly ReviewPerson[], minRate: number
   return persons
     .map((person) => {
       const problem = leadProblem(person, Math.round(minRate * 100));
-      const text = [`${person.piCapable ? '★ ' : ''}${person.name}`, person.position, `책임 ${person.pi}/${person.maxPI}`, `투입 가능 ${fmtBp(person.usableBp)}`].filter(Boolean).join(' · ') + (problem ? ` — ${leadWhy(problem, person)}` : '');
+      const text = [`${person.piCapable ? '★ ' : ''}${person.name}`, person.position, limitText(person),`투입 가능 ${fmtBp(person.usableBp)}`].filter(Boolean).join(' · ') + (problem ? ` — ${leadWhy(problem, person)}` : '');
       return { person, ...(problem ? { problem } : {}), text };
     })
     .sort((a, b) => Number(!!b.person.piCapable) - Number(!!a.person.piCapable) || Number(!!a.problem) - Number(!!b.problem) || b.person.usableBp - a.person.usableBp);

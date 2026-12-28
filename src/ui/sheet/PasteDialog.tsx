@@ -10,6 +10,54 @@ import { fullRange } from '../calculator/tags';
 import { MissingProjects } from './MissingProjects';
 import { rateColumn, type SheetCol } from './model';
 import { aliasKey, planPaste, type PastePlan, type RatioMode } from './paste';
+import type { SalaryOnly } from './salaryPaste';
+
+/** 연봉만 수정 (D90). 무엇이 바뀌는지 확인하는 자리라 연봉을 가린 상태여도 금액을 보임. 창을 닫으면 화면은 가린 그대로 */
+function SalaryPreview({ plan, info }: { plan: PastePlan; info: SalaryOnly }) {
+  return (
+    <>
+      <p data-testid="paste-summary" className="font-medium">
+        연봉만 수정 · 바뀌는 사람 {plan.changes.length}명
+        <span className="font-normal text-slate-600">
+          {' '}
+          · 변경 없음 {info.unchanged}명{info.kept > 0 && ` · 빈칸 → 유지 ${info.kept}명`}
+        </span>
+        {info.notFound.length > 0 && <span className="text-orange-700"> · 찾을 수 없음 {info.notFound.length}명</span>}
+      </p>
+      <p className="text-[13px] text-slate-600">참여율·지급구분 등은 그대로 · 이 창에서만 금액을 보이고 닫으면 다시 가림</p>
+      {plan.changes.length > 0 && (
+        <div className="max-h-64 overflow-auto rounded-lg border border-sage-200">
+          <table className="w-full text-[13px]" data-testid="paste-changes" aria-label="바뀌는 연봉">
+            <thead className="sticky top-0 bg-sage-50 text-left text-slate-600">
+              <tr>
+                <th className="px-3 py-1 font-normal">이름</th>
+                <th className="px-3 py-1 font-normal">이전 → 새 연봉</th>
+                <th className="px-3 py-1 font-normal">적용</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.changes.map((c) => (
+                <tr key={c.person} className="border-t border-sage-100">
+                  <td className="px-3 py-1">{c.person}</td>
+                  <td className={cx('px-3 py-1 whitespace-nowrap tabular-nums', c.down && 'font-semibold text-orange-700')}>
+                    {c.from || '미입력'} → {c.to}
+                    {c.down && ' (내림)'}
+                  </td>
+                  <td className="px-3 py-1 text-slate-600">{c.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {info.notFound.length > 0 && (
+        <p data-testid="paste-not-found" className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-[13px] text-orange-800">
+          찾을 수 없음: {info.notFound.join(', ')} · 반영하지 않음 <span className="text-slate-600">(새로 넣으려면 표 맨 아래 '+ 사람 추가' 칸에 붙여넣기)</span>
+        </p>
+      )}
+    </>
+  );
+}
 
 export function PasteDialog(props: {
   dataset: Dataset;
@@ -67,6 +115,7 @@ export function PasteDialog(props: {
             />
             <ul className="list-disc pl-5 text-[13px] text-slate-600">
               <li>회사 시트를 머리글까지 복사 · 이름, 과제명(또는 과제번호) 열을 이름으로 맞춤 · 연봉, 직급, 입사일, 퇴사일도 읽음</li>
+              <li>연봉만 고칠 때: 이름·연봉 열만 복사(선택: '적용 시작 월' 열, YYYY-MM) · 참여율 등은 그대로</li>
               <li>지급구분(현금/현물) 열은 옆 과제에 붙임 · 과제명 아래 '지급구분 · 참여율' 두 줄 머리글도 읽음</li>
               <li>이름 열이 꼭 있어야 함 · 머리글이 없으면 표에 보이는 순서: {(colsWithAnnual ?? cols).map((c) => c.label).join(' · ')}</li>
               <li>표의 칸을 고르고 Ctrl+V를 눌러도 됨 (첫 열은 이름, 나머지는 그 칸부터)</li>
@@ -102,12 +151,16 @@ export function PasteDialog(props: {
                 ))}
               </ul>
             )}
+            {plan.salaryOnly ? (
+              <SalaryPreview plan={plan} info={plan.salaryOnly} />
+            ) : (
             <p data-testid="paste-summary" className="font-medium">
               바뀌는 칸 {plan.changes.length} · 새로 만들 사람 {plan.newPeople.length}명 · 못 읽은 값 {plan.problems.length}
               {plan.held.length > 0 && <span className="text-orange-700"> · 바꾸지 않는 칸 {plan.held.length}</span>}
               {checks > 0 &&<span className="text-orange-700"> · 확인 필요 {checks}</span>}
               {plan.kept > 0 && <span className="font-normal text-slate-600"> · 빈칸 {plan.kept}개는 기존 값 유지</span>}
             </p>
+            )}
             {plan.newPeople.length > 0 && <p className="text-[13px] text-slate-700">새 사람: {plan.newPeople.join(', ')}</p>}
             {plan.ratioChoice && (
               <fieldset className="flex flex-wrap items-center gap-4 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-[13px]">
@@ -126,7 +179,7 @@ export function PasteDialog(props: {
                 ))}
               </fieldset>
             )}
-            {plan.changes.length > 0 && (
+            {plan.changes.length > 0 && !plan.salaryOnly && (
               <div className="max-h-64 overflow-auto rounded-lg border border-sage-200">
                 <table className="w-full text-[13px]" data-testid="paste-changes">
                   <thead className="sticky top-0 bg-sage-50 text-left text-slate-600">

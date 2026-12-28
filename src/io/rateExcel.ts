@@ -90,7 +90,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
       ...(external ? [s.externalBp > 0 ? pct(s.externalBp) : null] : []),
       pct(s.totalBp),
       absent ? null : pct(s.remainingBp),
-      `동시수행 ${s.concurrent}/${s.maxConcurrent} · 책임 ${s.pi}/${s.maxPI}`,
+      limitText(s),
       ...(salary ? [s.annual ?? null] : []),
       ...(amount ? [absent ? null : (s.amount ?? '연봉 미입력')] : []),
       noteOf(s, byYear),

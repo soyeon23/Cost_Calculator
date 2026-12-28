@@ -8,6 +8,7 @@ import type { Assignment, Dataset, Person } from '../../domain/types';
 import { startDateOf, ymOf } from '../../domain/yearMonth';
 import { assumedScenarios, withAssumptions } from '../../engine/assumptions';
 import { unifyFund } from '../../engine/fundKind';
+import { leadIds, setLeads } from '../../engine/lead';
 import { mainFundSource, pairRate, pairRateAt, removePair, setPairRate, type PairRate } from '../../engine/pairRate';
 import { computeRateStatus, summarizeRates, type RateStatus, type RateSummary } from '../../engine/rateStatus';
 import { FUND_SOURCE_LABEL, selectableFundSources, suggestFundSource } from '../../engine/suggest';
@@ -15,7 +16,7 @@ import { refitAuto, setPairAttrs, type Attrs } from '../../engine/yearRates';
 import { useApp, useSettlement } from '../../store';
 import { createQuickPerson } from '../calculator/model';
 import { fullRange } from '../calculator/tags';
-import { assumedText, headcount } from '../capacity/review';
+import { assumedText, headcount, limitText } from '../capacity/review';
 import { employmentOf, employmentReason, UNDECIDED_RATE_TAG, type StatusScope } from '../cards/employment';
 import { bpToPct, fmtRanges, monthRanges } from '../cards/model';
 import { StartGuide } from '../cards/StartGuide';
@@ -23,9 +24,10 @@ import { ExportButton } from '../components/ExportDialog';
 import { DateTextInput } from '../components/inputs';
 import { FundChip } from '../components/Fund';
 import { HintTag, HintText, InfoTip } from '../components/HintTag';
-import { LIMIT_HEAD_HINT, LimitCount } from '../components/LimitCount';
+import { LimitCount, LimitTip } from '../components/LimitCount';
 import { SampleBanner } from '../components/SampleBanner';
 import { HIDE_NOTE, PERSON_AMOUNT_NOTE, RevealAllButton } from '../components/Secret';
+import { confirmLead } from '../confirmLead';
 import { navStore, useNav } from '../nav';
 import { duplicateNames } from '../people/model';
 import { RemovePeopleDialog, ResignDialog } from '../people/PeopleDialogs';
@@ -193,7 +195,21 @@ export function RateSheetPage() {
               onSelect: attrs(f === 'cash' ? '현금' : '현물', (x) => fundAttrs(x, p.id, c.projectId, f)),
             })),
           },
-      { title: '역할', items: (['member', 'PI'] as const).map((r) => ({ label: ROLE_LABEL[r], checked: all('role', r), onSelect: attrs(ROLE_LABEL[r], () => ({ role: r })) })) },
+      {
+        title: '역할',
+        items: [
+          { label: ROLE_LABEL.member, checked: all('role', 'member'), onSelect: attrs(ROLE_LABEL.member, () => ({ role: 'member' })) },
+          {
+            label: ROLE_LABEL.PI,
+            checked: all('role', 'PI'),
+            // 과제당 1명 (D91)
+            onSelect: () => {
+              const others = leadIds(d, c.projectId).filter((id) => id !== p.id);
+              if (confirmLead(c.label, others.map((id) => byId.get(id)?.name ?? ''), p.name)) change(p, c, ROLE_LABEL.PI, (x) => setLeads(x, c.projectId, [p.id]));
+            },
+          },
+        ],
+      },
       {
         items: [
           ...(pair.kind === 'single' && pair.rate !== null ? [undecide] : []),
@@ -349,7 +365,7 @@ export function RateSheetPage() {
                   추가 가능 인건비
                 </SortHead>
               )}
-              <SortHead {...head('limit')} title={LIMIT_HEAD_HINT}>
+              <SortHead {...head('limit')} tip={<LimitTip presets={d.presets} />}>
                 3책5공
               </SortHead>
               <SortHead {...head('state')}>상태</SortHead>
@@ -471,7 +487,7 @@ export function RateSheetPage() {
           {...paste}
           onClose={() => setPaste(undefined)}
           onApply={(plan) => {
-            edit(`붙여넣기 ${plan.changes.length}칸`, plan.apply);
+            edit(plan.salaryOnly ? `연봉 일괄 수정 ${plan.changes.length}명` : `붙여넣기 ${plan.changes.length}칸`, plan.apply);
             setSheet({ shown: OPTIONAL_COLUMNS.filter((c) => shown.includes(c) || hiddenColumnsIn(plan).includes(c)) });
             setPaste(undefined);
           }}
@@ -640,13 +656,13 @@ function StatusCells({ s, person: p, showPay }: { s: RateStatus; person: Person;
         {s.limit ? (
           <HintText
             hint={[...(blocked ? [`동시수행 ${s.concurrent}개 · 새 과제에 참여할 수 없음`] : []), ...(s.limit.pi !== undefined ? [`책임 과제 ${s.pi}개 · 새 과제의 연구책임자가 될 수 없음`] : [])].join('\n')}
-            label={`동시수행 ${s.concurrent}/${s.maxConcurrent}, 책임 ${s.pi}/${s.maxPI}, 상한`}
+            label={`${limitText(s)}, 상한`}
             className="underline decoration-dotted underline-offset-4"
           >
             {limitParts}
           </HintText>
         ) : (
-          <span title={`동시수행 ${s.concurrent}/${s.maxConcurrent} · 책임 ${s.pi}/${s.maxPI}`}>{limitParts}</span>
+          limitParts
         )}
       </td>
     </>
@@ -704,14 +720,15 @@ const SortMark = ({ sorted }: { sorted?: SortProps['sorted'] }) =>
   ) : null;
 
 /** 누르면 그 열로 정렬, 다시 누르면 반대로 (D82) */
-function SortHead({ sorted, onSort, right, title, className, lead, children }: SortProps & { right?: boolean; title?: string; className?: string; /** 제목 앞에 둘 것 */ lead?: ReactNode; children: ReactNode }) {
+function SortHead({ sorted, onSort, right, tip, className, lead, children }: SortProps & { right?: boolean; /** 제목 뒤의 (?) */ tip?: ReactNode; className?: string; /** 제목 앞에 둘 것 */ lead?: ReactNode; children: ReactNode }) {
   return (
     <th scope="col" aria-sort={sorted} className={cx(TH, 'whitespace-nowrap', right ? 'text-right' : 'text-left', className)}>
       {lead}
-      <button type="button" title={title ?? '누르면 정렬'} className={cx('hover:text-slate-900 hover:underline', sorted && 'font-semibold text-slate-900')} onClick={onSort}>
+      <button type="button" title="누르면 정렬" className={cx('hover:text-slate-900 hover:underline', sorted && 'font-semibold text-slate-900')} onClick={onSort}>
         {children}
         <SortMark sorted={sorted} />
       </button>
+      {tip && <> {tip}</>}
     </th>
   );
 }
@@ -736,6 +753,20 @@ function HeadCell({ col, code, assumed, lead, ...sort }: { col: SheetCol; code?:
         {col.span && <span className="block text-xs whitespace-nowrap">{fullRange(col.span)}</span>}
         {state && <span className="block text-xs">{state}</span>}
       </HintText>
+      {!assumed && (
+        // 급여 정산을 끄면 과제 정보를 열 곳이 없어 여기에 둠 (D91)
+        <button
+          type="button"
+          title="과제 정보 · 연구책임자"
+          aria-label={`${col.label} 과제 정보 수정`}
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-sage-100 hover:text-slate-700"
+          onClick={() => navStore.getState().openPanel({ kind: 'project', id: col.projectId })}
+        >
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" />
+          </svg>
+        </button>
+      )}
     </th>
   );
 }

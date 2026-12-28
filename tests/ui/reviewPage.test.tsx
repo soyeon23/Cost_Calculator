@@ -65,14 +65,14 @@ describe('검토 결과', () => {
     const rows = within(screen.getByRole('table', { name: '사람별 검토 결과' })).getAllByRole('row').slice(1);
     const cells = rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent!.trim()));
     expect(cells.map((c) => [c[0]!.replace(/^▸/, '').slice(0, 3), c[2], c[3], c[4], c[7]])).toEqual([
-      ['가상E', '100%', '', '0/5 · 0/3', '가능'],
-      ['가상C', '82%', '2027-09~ 100% (과제Y)', '1/5 · 0/3', '가능'],
-      ['가상H', '70%', '2027-09~ 80% (과제Y)', '3/5 · 3/3', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
-      ['가상B', '60%', '2027-09~ 70% (과제Y)', '2/5 · 0/3', '가능'],
-      ['가상F', '25%', '2027-09~ 40% (과제Y)', '2/5 · 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
-      ['가상D', '23%', '2027-09~ 49% (과제Y)', '2/5 · 0/3', '참여연구원만 가능 (연구책임자: 30% 미만)'],
-      ['가상A', '1%', '2027-09~ 36% (과제Y)', '2/5 · 0/3', '제외: 여유 부족 (20% 미만)'],
-      ['가상G', '40%', '2027-09~ 50% (과제Y)', '5/5 · 0/3', '제외: 3책5공 (동시수행 6개가 됨)'],
+      ['가상E', '100%', '', '책임 0/3 · 참여 0/5', '가능'],
+      ['가상C', '82%', '2027-09~ 100% (과제Y)', '책임 0/3 · 참여 1/5', '가능'],
+      ['가상H', '70%', '2027-09~ 80% (과제Y)', '책임 3/3 · 참여 3/5', '참여연구원만 가능 (연구책임자: 책임 과제 4개가 됨)'],
+      ['가상B', '60%', '2027-09~ 70% (과제Y)', '책임 0/3 · 참여 2/5', '가능'],
+      ['가상F', '25%', '2027-09~ 40% (과제Y)', '책임 0/3 · 참여 2/5', '참여연구원만 가능 (연구책임자: 30% 미만)'],
+      ['가상D', '23%', '2027-09~ 49% (과제Y)', '책임 0/3 · 참여 2/5', '참여연구원만 가능 (연구책임자: 30% 미만)'],
+      ['가상A', '1%', '2027-09~ 36% (과제Y)', '책임 0/3 · 참여 2/5', '제외: 여유 부족 (20% 미만)'],
+      ['가상G', '40%', '2027-09~ 50% (과제Y)', '책임 0/3 · 참여 5/5', '제외: 3책5공 (동시수행 6개가 됨)'],
     ]);
     expect(text('review-verdict')).toBe('충족');
     expect(text('review-usable')).toBe('360% (약 3.6명분)');
@@ -233,7 +233,7 @@ describe('검토 결과', () => {
     type('사업기간 종료', '2027-12-31');
     expect(text('review-assumed')).toContain('가정 포함: 2027 신규 과제(검토)(2027-01~12)');
     expect(text('review-E')).toContain('65%');
-    expect(text('review-E')).toContain('1/5 · 1/3');
+    expect(text('review-E')).toContain('책임 1/3 · 참여 1/5');
 
     // 데이터가 바뀌어 맞지 않으면 끄지 않고 알림
     act(() => appStore.getState().upsertPerson({ ...current().persons.find((p) => p.id === 'E')!, resignDate: '2026-12-31' }));
@@ -398,9 +398,9 @@ describe('배정 방식 · 책임자 지정 · 여유 남기기 (D81)', () => {
     expect(text('review-verdict')).toBe('책임자 미지정');
     expect(screen.queryByTestId('review-proposal')).toBeNull();
     const options = within(screen.getByLabelText('연구책임자 선택')).getAllByRole('option') as HTMLOptionElement[];
-    expect(options[1]!.textContent).toMatch(/^★ 가상F · .*책임 0\/3 · 투입 가능 25% — 여유가 최소 참여율보다 적음$/);
+    expect(options[1]!.textContent).toMatch(/^★ 가상F · .*책임 0\/3 · 참여 2\/5 · 투입 가능 25% — 여유가 최소 참여율보다 적음$/);
     expect(options[1]!.disabled).toBe(true);
-    expect(options.find((o) => o.value === 'H')!.textContent).toContain('책임 3/3 · 투입 가능 70% — 책임 과제 4개가 됨');
+    expect(options.find((o) => o.value === 'H')!.textContent).toContain('책임 3/3 · 참여 3/5 · 투입 가능 70% — 책임 과제 4개가 됨');
     expect(options.filter((o) => !o.disabled).map((o) => o.value)).toEqual(['', 'E', 'C', 'B']);
     type('연구책임자 선택', 'C');
     expect(text('review-proposal')).toBe('배정 제안 가상C(연구책임자 30%), 가상E(참여연구원 0%)'); // 최소 참여율을 비웠으므로
