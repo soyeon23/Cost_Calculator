@@ -134,15 +134,33 @@ describe('신규 과제 검토 시트', () => {
     expect(value('필요 인력')).toBe('연구책임자 1명 × 30% 이상 + 참여연구원 3명 × 20% 이상');
     expect([value('판정'), value('투입 가능 참여율 합(%)'), value('참여할 수 있는 인원'), value('최대 인건비 · 현물')]).toEqual(['충족', 360, 6, 28_800_000]);
     const h = t.findIndex((r) => r[0] === '이름');
-    expect(t[h]!.filter(Boolean)).toEqual(['이름', '직급', '투입 가능(%)', '늘어나는 시점', '3책5공', '최대 인건비', '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', '이번 배정 금액', '1차 금액']);
+    expect(t[h]!.filter(Boolean)).toEqual(['이름', '직급', '투입 가능(%)', '기존 과제 종료 시점', '3책5공', '최대 인건비', '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', '이번 배정 금액', '1차 금액']);
     expect(t.slice(h + 1, h + 9).map((r) => [r[0], r[2]])).toEqual([['가상E', 100], ['가상C', 82], ['가상H', 70], ['가상B', 60], ['가상F', 25], ['가상D', 23], ['가상A', 1], ['가상G', 40]]);
-    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09부터 70%', '동시수행 2/5 · 책임 0/3', 28_800_000, '현물', '현물만', '현금 근거 없음 · 현물 고정', '가능', null, 60, 20, 60, 40, 9_600_000, 9_600_000]);
+    expect(t[h + 4]).toEqual(['가상B', '연구원', 60, '2027-09~ 70% (과제Y)', '동시수행 2/5 · 책임 0/3', 28_800_000, '현물', '현물만', '현금 근거 없음 · 현물 고정', '가능', null, 60, 20, 60, 40, 9_600_000, 9_600_000]);
     expect([value('배정 방식'), value('배정 후 회사 전체 잔여')]).toEqual(['최소로 배정', '311% (약 3.1명분) (그중 3책5공 상한으로 새 과제에 못 쓰는 잔여 40%)']);
     const cash = read({ ...data(), company: { size: 'sme', specialistRegistered: true } }).rows('신규 과제 검토_2027 신규_과제');
     expect(cash.find((r) => r[0] === '가상B')!.slice(6, 9)).toEqual(['현금', '현금 가능(전문연구사업자)', "제안 현금 · 직급 '연구원': 현물 우선 직급 아님"]);
     expect(cash.find((r) => r[0] === '최대 인건비 · 현금')![1]).toBe(28_800_000);
     expect(wb.Sheets['신규 과제 검토_2027 신규_과제']![XLSX.utils.encode_cell({ r: h + 4, c: 5 })].z).toBe('#,##0');
   });
+});
+
+it('기존 과제 종료 시점이 여러 개면 셀 안에서 줄바꿈 (D88)', () => {
+  const d = { ...data(), capacityScenarios: [{ ...SCENARIO, end: '2028-12-31' }] };
+  const bytes = new Uint8Array(writeXlsx(XLSX, buildExport(d, NOW, { date: TODAY, settlement: false, salary: 'all' })));
+  const wb = XLSX.read(bytes, { type: 'array', cellNF: true, cellStyles: true });
+  const ws = wb.Sheets['신규 과제 검토_2027 신규_과제']!;
+  const t = XLSX.utils.sheet_to_json<(string | number | null)[]>(ws, { header: 1, defval: null });
+  const r = t.findIndex((x) => x[0] === '가상B');
+  expect(t[r]![3]).toBe('2027-09~ 70% (과제Y)\n2028-01~ 100% (과제X)');
+  expect(ws['!rows']![r]!.hpt).toBe(33);
+  // 그 칸이 쓰는 서식에 줄바꿈이 켜져 있음
+  const zip = XLSX.CFB.read(bytes, { type: 'array' });
+  const xml = (path: string) => new TextDecoder().decode(new Uint8Array(XLSX.CFB.find(zip, path).content));
+  const style = Number(new RegExp(`<c r="D${r + 1}"[^>]* s="(\\d+)"`).exec(xml('/xl/worksheets/sheet2.xml'))![1]);
+  const xfs = xml('/xl/styles.xml').match(/<cellXfs.*<\/cellXfs>/)![0].match(/<xf [^>]*?\/>|<xf .*?<\/xf>/g)!;
+  expect(xfs[style]).toContain('wrapText="1"');
+  expect(xfs.filter((x) => x.includes('wrapText'))).toHaveLength(1);
 });
 
 describe('배정 방식 (D81)', () => {

@@ -11,7 +11,7 @@ import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/p
 import { computeRateStatus, summarizeRates, type Presence, type RateStatus } from '../engine/rateStatus';
 import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
-import { afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
+import { afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { assumedColumns, fundKindText, visibleColumns, type RateColumn } from '../ui/sheet/model';
 import { fmtWon } from '../ui/util';
@@ -198,7 +198,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
   rows.push([]);
   const headerRow = rows.length;
   const position = r.persons.some((p) => p.position.trim() !== '');
-  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', '늘어나는 시점', '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액', ...years.map((y) => `${y.year}차 금액`)] : [])]);
+  rows.push(['이름', ...(position ? ['직급'] : []), '투입 가능(%)', LATER_TITLE, '3책5공', ...(amount ? ['최대 인건비'] : []), '지급구분', '현금 가능 여부', '지급구분 제안', '판정', '배정 참여율(%) · 직접', '이번 배정 최대(%)', '이번 배정', '배정 후 합계(%)', '배정 후 잔여(%)', ...(amount ? ['이번 배정 금액', ...years.map((y) => `${y.year}차 금액`)] : [])]);
   for (const p of sortReview(r.persons)) {
     if (amount) formats.push({ r: rows.length, c: position ? 5 : 4, z: WON }, ...[0, ...years.map((_, i) => i + 1)].map((i) => ({ r: rows.length, c: (position ? 15 : 14) + i, z: WON })));
     const pick = r.proposal?.find((x) => x.personId === p.personId);
@@ -207,7 +207,7 @@ export function reviewSheet(d: Dataset, s: CapacityScenario, o: Pick<ExportOptio
       p.name,
       ...(position ? [p.position] : []),
       pct(p.usableBp),
-      [laterText(p), p.span ? `참여 ${p.span.start}~${p.span.end}` : ''].filter(Boolean).join(' · '),
+      [laterText(p), p.span ? `참여 ${p.span.start}~${p.span.end}` : ''].filter(Boolean).join('\n'),
       limitText(p),
       ...(amount ? [p.amount ?? '연봉 미입력'] : []),
       KIND_LABEL[p.fund],

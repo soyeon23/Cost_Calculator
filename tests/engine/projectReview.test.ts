@@ -6,7 +6,8 @@ import { openSalaryRecord } from '../../src/engine/estimate';
 import { computeReview, reviewToProject } from '../../src/engine/projectReview';
 import { computeReport } from '../../src/engine/report';
 import { parseBackupValue } from '../../src/io/backup';
-import { external, preset } from './fixtures';
+import { laterText } from '../../src/ui/capacity/review';
+import { assignment, external, preset } from './fixtures';
 import { appendixData } from './rateFixture';
 
 const ROLES = { kind: 'roles', pi: { count: 1, minRate: 30 }, member: { count: 3, minRate: 20 } } as const;
@@ -48,6 +49,27 @@ describe('부록 검토 1: 2027-01-01~2027-12-31, 책임 1명 × 30% + 참여 3�
   it('편성 가능 인건비: 가상B 48,000,000 × 60% × 12개월 → 28,800,000. 연봉이 없으면 없음', () => {
     expect(review().of('B').amount).toBe(28_800_000);
     expect(review().of('E').amount).toBeUndefined();
+  });
+});
+
+describe('기존 과제 종료 시점과 과제 이름 (D88)', () => {
+  /** 가상E가 과제X·Y에 참여. 새 과제 2027-01~2028-12 */
+  const later = (rows: [projectId: string, start: string, end: string, rate: number | null][]) => {
+    const d = appendixData();
+    const x = { ...d, assignments: rows.map(([projectId, start, end, rate], i) => assignment({ id: `e${i}`, personId: 'E', projectId, start, end, rate })) };
+    return laterText(review(x, { end: '2028-12-31' }).of('E'));
+  };
+  it('다른 달에 끝나면 두 줄, 하나면 한 줄. 과제 이름은 항상', () => {
+    expect(later([['y', '2026-01', '2027-08', 11], ['x', '2026-01', '2027-12', 20]])).toBe('2027-09~ 80% (과제Y)\n2028-01~ 100% (과제X)');
+    expect(later([['y', '2026-01', '2027-08', 11]])).toBe('2027-09~ 100% (과제Y)');
+  });
+  it('같은 달에 끝나면 한 줄에 두 과제. 끝나는 날이 달라도 마지막 날 기준', () => {
+    expect(later([['x', '2026-01', '2027-08', 20], ['y', '2026-01', '2027-08', 11]])).toBe('2027-09~ 100% (과제X·과제Y)');
+    expect(later([['x', '2026-01', '2027-08-15', 20], ['y', '2026-01', '2027-08-31', 11]])).toBe('2027-09~ 100% (과제X·과제Y)');
+  });
+  it('끝나지 않고 참여율만 줄면 종료와 구분, 미정 과제는 이유가 아님', () => {
+    expect(later([['x', '2026-01', '2027-06', 50], ['x', '2027-07', '2028-12', 20]])).toBe('2027-07~ 80% (과제X 참여율 감소)');
+    expect(later([['x', '2026-01', '2027-08', 20], ['y', '2026-01', '2027-08', null]])).toBe('2027-09~ 100% (과제X)');
   });
 });
 
@@ -137,7 +159,7 @@ describe('재직·휴직·금액', () => {
   it('외부 과제 포함, 미정은 0%로 보고 표시, 가장 엄격한 프리셋', () => {
     const d = appendixData();
     const x = { ...d, externalParticipations: [external({ personId: 'E', start: '2027-06', end: '2027-06', rate: 40 })], assignments: d.assignments.map((a) => (a.id === 'B-x' ? { ...a, rate: null } : a)) };
-    expect(review(x).of('E')).toMatchObject({ usableBp: 6000, later: [{ from: '2027-07', bp: 10_000 }], concurrent: 1 });
+    expect(review(x).of('E')).toMatchObject({ usableBp: 6000, later: [{ from: '2027-07', bp: 10_000, projects: [{ name: expect.any(String) }] }], concurrent: 1 });
     expect(review(x).of('B')).toMatchObject({ usableBp: 9000, undecided: true, concurrent: 2 });
     const strict = { ...d, presets: [...d.presets, preset({ id: 's', maxTotalRate: 90, maxConcurrentProjects: 2 })], projects: d.projects.map((p) => (p.id === 'y' ? { ...p, rulePresetId: 's' } : p)) };
     expect(review(strict).of('B')).toMatchObject({ usableBp: 5000, maxConcurrent: 2, reason: 'limit' });

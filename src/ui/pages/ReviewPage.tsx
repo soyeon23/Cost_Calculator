@@ -11,7 +11,7 @@ import type { FundKind } from '../../engine/fundKind';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { appStore, useApp, useSettlement } from '../../store';
 import { fmtBp, newScenario, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
-import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, laterText, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
+import { assumeBlock, assumedText, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_HINT, LATER_TITLE, laterName, limitText, MARGIN_TITLE, marginText, maxCostHint, maxHint, pickRate, picksText, PLAN_NOTICE, problemText, proposalText, readStaffing, REVIEW_NOTICE, salaryText, sortReview, SPECIALIST_CAUTION, staffingForm, verdictText, type StaffingForm } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { AfterCell, FundSummary, LeadPicker, MarginFields, PersonYears, PlanFields, PlanResult, YearCostTable } from '../capacity/ReviewPlanFields';
 import { ExportButton } from '../components/ExportDialog';
@@ -472,6 +472,31 @@ function SalaryCell({ person: p }: { person: ReviewResult['persons'][number] }) 
   );
 }
 
+/** 기존 과제 종료 시점 칸 (D88): 시점마다 한 줄, 날짜·참여율·과제 이름의 열을 맞춤. 긴 이름은 줄이고 전체 이름은 설명으로 */
+function LaterCell({ person: p }: { person: ReviewResult['persons'][number] }) {
+  if (p.later.length === 0) return null;
+  return (
+    <ul className="grid w-max grid-cols-[auto_auto_auto] gap-x-1.5" aria-label={`${p.name} ${LATER_TITLE}`}>
+      {p.later.map((x) => (
+        <li key={x.from} className="contents">
+          <span className="whitespace-nowrap">{x.from}~ </span>
+          <span className="min-w-9 text-right whitespace-nowrap">{fmtBp(x.bp)} </span>
+          <HintText hint={x.projects.map(laterName).join('\n')} className="flex text-left whitespace-nowrap text-slate-600">
+            (
+            {x.projects.map((y, i) => (
+              <span key={i} className="flex">
+                {i > 0 && '·'}
+                <span className="max-w-24 truncate">{laterName(y)}</span>
+              </span>
+            ))}
+            )
+          </HintText>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface ResultsProps {
   scenario: CapacityScenario;
   result: ReviewResult;
@@ -568,7 +593,9 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
               <th className={th}>이름</th>
               <th className={cx(th, 'text-right')}>연봉</th>
               <th className={cx(th, 'text-right')}>투입 가능</th>
-              <th className={th}>늘어나는 시점</th>
+              <th className={th}>
+                {LATER_TITLE} <InfoTip label={`${LATER_TITLE} 설명`} hint={LATER_HINT} />
+              </th>
               <th className={th} title={LIMIT_HEAD_HINT}>
                 3책5공
               </th>
@@ -614,7 +641,9 @@ function Results({ scenario, result: r, onCreate, onFund, onFixed }: ResultsProp
                   {fmtBp(p.usableBp)}
                   {p.undecided && <span className="block text-xs font-normal text-slate-500">미정 포함</span>}
                 </td>
-                <td className={cx(td, 'tabular-nums')}>{laterText(p)}</td>
+                <td className={cx(td, 'tabular-nums')} data-testid={`later-${p.personId}`}>
+                  <LaterCell person={p} />
+                </td>
                 <td className={cx(td, 'text-[13px] whitespace-nowrap text-slate-500 tabular-nums')} title={limitText(p)}>
                   <LimitCount s={p} />
                 </td>

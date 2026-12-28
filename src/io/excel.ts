@@ -449,6 +449,11 @@ function fmtDateTime(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** 여러 줄 칸에만 쓰는 형식 '텍스트'와 엑셀 기본 번호. 파일을 쓴 뒤 이 형식에 줄바꿈을 더함 */
+const WRAP_FORMAT = '@';
+const WRAP_FORMAT_ID = 49;
+const LINE_PT = 16.5;
+
 /** SheetJS 모듈을 받아 통합문서를 만든다 (앱은 눌렀을 때만 불러옴) */
 export function toWorkbook(XLSX: typeof import('xlsx'), ex: ExcelExport): WorkBook {
   const wb = XLSX.utils.book_new();
@@ -464,6 +469,16 @@ export function toWorkbook(XLSX: typeof import('xlsx'), ex: ExcelExport): WorkBo
       const cell = ws[XLSX.utils.encode_cell({ r: f.r, c: f.c })];
       if (cell && cell.t === 'n') cell.z = f.z;
     }
+    // 여러 줄 글자: 줄바꿈 서식을 붙일 칸 표시(WRAP_FORMAT)와 줄 수만큼의 행 높이
+    s.rows.forEach((row, r) =>
+      row.forEach((v, c) => {
+        if (typeof v !== 'string' || !v.includes('\n')) return;
+        ws[XLSX.utils.encode_cell({ r, c })].z = WRAP_FORMAT;
+        const hpt = v.split('\n').length * LINE_PT;
+        const heights = (ws['!rows'] ??= []);
+        heights[r] = { hpt: Math.max(hpt, heights[r]?.hpt ?? 0) };
+      }),
+    );
     ws['!cols'] = s.colWidths.map((wch) => ({ wch }));
     if (s.merges?.length) ws['!merges'] = s.merges;
     XLSX.utils.book_append_sheet(wb, ws, s.name);
@@ -473,5 +488,16 @@ export function toWorkbook(XLSX: typeof import('xlsx'), ex: ExcelExport): WorkBo
 
 /** 내려받을 파일 내용 (xlsx 바이트) */
 export function writeXlsx(XLSX: typeof import('xlsx'), ex: ExcelExport): ArrayBuffer {
-  return XLSX.write(toWorkbook(XLSX, ex), { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
+  const bytes = XLSX.write(toWorkbook(XLSX, ex), { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
+  return ex.sheets.some((s) => s.rows.some((row) => row.some((v) => typeof v === 'string' && v.includes('\n')))) ? wrapLines(XLSX, bytes) : bytes;
+}
+
+/** SheetJS는 맞춤 서식을 쓰지 못하므로, 표시해 둔 칸 서식(텍스트)에 '셀 안 줄바꿈'을 직접 더함 (D88) */
+function wrapLines(XLSX: typeof import('xlsx'), bytes: ArrayBuffer): ArrayBuffer {
+  const zip = XLSX.CFB.read(new Uint8Array(bytes), { type: 'array' });
+  const styles = XLSX.CFB.find(zip, '/xl/styles.xml');
+  const xml = new TextDecoder().decode(new Uint8Array(styles.content));
+  const next = xml.replace(new RegExp(`<xf (numFmtId="${WRAP_FORMAT_ID}"[^>]*?)/>`, 'g'), '<xf $1 applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>');
+  XLSX.CFB.utils.cfb_add(zip, '/xl/styles.xml', new TextEncoder().encode(next));
+  return new Uint8Array(XLSX.CFB.write(zip, { fileType: 'zip', type: 'array', compression: true })).buffer;
 }

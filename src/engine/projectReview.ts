@@ -28,7 +28,7 @@ import { setPairRate } from './pairRate';
 import { asStart } from './periods';
 import { CHECK_YEARS_BP } from './rateStatus';
 import { blockedAfter, leftAfter, present, runPlan, segAmount, type PlanOptions, type PlanPerson, type PlanRun, type PlanSeg } from './reviewPlan';
-import { dayAfter } from './split';
+import { dayAfter, dayBefore } from './split';
 import { FUND_SOURCE_BASIS, suggestFundSource } from './suggest';
 import { computePersonMonthRates, countLimitedProjects, strictestLimits } from './validate';
 import { autoSpan, setPairAttrs, setYearRate, type Span } from './yearRates';
@@ -57,6 +57,12 @@ export interface FixedError {
   kind: 'over' | 'limit' | 'absent';
 }
 
+/** 여유가 늘어난 이유인 기존 과제(외부 과제 포함). reduced = 끝난 것이 아니라 참여율이 줄어듦(연차별로 다른 배정) */
+export interface LaterProject {
+  name: string;
+  reduced?: true;
+}
+
 export interface ReviewPerson {
   personId: string;
   name: string;
@@ -71,8 +77,8 @@ export interface ReviewPerson {
   byYear: { year: number; usableBp: number; assignBp: number; maxWhy?: MaxWhy }[];
   /** 인력 정보에서 '연구책임자 가능'으로 체크 */
   piCapable?: true;
-  /** 여유가 늘어나는 시점들: 그날부터 끝까지 넣을 수 있는 참여율 */
-  later: { from: string; bp: number }[];
+  /** 기존 과제가 끝나 여유가 늘어나는 시점들: 그날부터 끝까지 넣을 수 있는 참여율과 늘어난 이유인 과제. 같은 달에 끝나면 하나로 묶음 (D88) */
+  later: { from: string; bp: number; projects: LaterProject[] }[];
   /** 재직 기간이 과제 기간의 일부일 때만: 참여할 수 있는 기간 */
   span?: Span;
   /** 과제 기간 중 가장 많은 달의 기존 과제 수 */
@@ -247,8 +253,13 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
   const personCapBp = rateToBp(s.margin?.personCap ?? 100);
   // 투입 가능 참여율: 참여율이 바뀌는 날마다 잔여를 보고 가장 낮은 값
   const rows = [
-    ...d.assignments.filter((a) => a.personId === p.id && d.projects.some((x) => x.id === a.projectId)).map((a) => ({ start: a.start, end: a.end, rate: a.rate, preset: presetOf(a.projectId) })),
-    ...d.externalParticipations.filter((x) => x.personId === p.id).map((x) => ({ start: x.start, end: x.end, rate: x.rate as number | null, preset: undefined })),
+    ...d.assignments
+      .filter((a) => a.personId === p.id)
+      .flatMap((a) => {
+        const x = d.projects.find((y) => y.id === a.projectId);
+        return x ? [{ key: `project:${x.id}`, name: x.name || x.code, start: a.start, end: a.end, rate: a.rate, preset: presetOf(x.id) }] : [];
+      }),
+    ...d.externalParticipations.filter((x) => x.personId === p.id).map((x) => ({ key: `external:${x.id}`, name: x.title, start: x.start, end: x.end, rate: x.rate as number | null, preset: undefined })),
   ]
     .filter((x) => isYmOrDate(x.start) && isYmOrDate(x.end))
     .map((x) => ({ ...x, start: startDateOf(x.start), end: endDateOf(x.end) }))
@@ -276,11 +287,28 @@ function reviewPerson(d: Dataset, s: CapacityScenario, project: Project, whole: 
     return { maxWhy: { capBp: list[first]!.cap, usedBp: list[first]!.used, from: ymOf(list[first]!.from), to: ymOf(list[end - 1]!.from), ...(tight.includes(true, end) ? { more: true } : {}) } };
   };
   const assignBp = assignOf(steps);
-  // 그날부터 끝까지의 최솟값이 커지는 날
+  /** 두 날 사이에 끝났거나 참여율이 줄어든 과제. 참여율이 있는 과제만, 하나도 없으면(미정·0%인데 상한이 더 엄격했던 과제) 끝난 과제 전부 */
+  const freed = (before: string, date: string): LaterProject[] => {
+    const at = (day: string) => rows.filter((x) => x.start <= day && day <= x.end);
+    const bpOf = (list: typeof rows, key: string) => list.filter((x) => x.key === key).reduce((n, x) => n + rateToBp(x.rate ?? 0), 0);
+    const [prev, now] = [at(before), at(date)];
+    const all = [...new Map(prev.map((x) => [x.key, x])).values()].map((x) => ({ name: x.name, ended: !now.some((y) => y.key === x.key), less: bpOf(now, x.key) < bpOf(prev, x.key) }));
+    const less = all.filter((x) => x.less);
+    return (less.length > 0 ? less : all.filter((x) => x.ended)).map((x) => ({ name: x.name, ...(x.ended ? {} : { reduced: true as const }) }));
+  };
+  // 그날부터 끝까지의 최솟값이 커지는 날. 끝나는 달이 같으면 마지막 날 기준으로 한 줄
   const later: ReviewPerson['later'] = [];
+  let endMonth = '';
+  let lastBp = usableBp;
   steps.forEach((x, i) => {
     const bp = Math.min(...steps.slice(i).map((y) => y.bp));
-    if (bp > (later.at(-1)?.bp ?? usableBp)) later.push({ from: asStart(x.from), bp });
+    if (bp <= lastBp) return;
+    lastBp = bp;
+    const month = ymOf(dayBefore(x.from));
+    const same = month === endMonth ? later.pop() : undefined;
+    endMonth = month;
+    const names = [...(same?.projects ?? []), ...freed(steps[i - 1]!.from, x.from)];
+    later.push({ from: asStart(x.from), bp, projects: names.filter((n, j) => names.findIndex((m) => m.name === n.name && m.reduced === n.reduced) === j) });
   });
 
   // 3책5공: 달마다

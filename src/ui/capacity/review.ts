@@ -1,7 +1,7 @@
 /** '신규 과제 검토' 화면용 순수 함수 (개편 4차 G3, D68). 계산은 engine/projectReview.ts가 하고, 여기서는 입력 읽기와 문구만. 엑셀 시트도 같은 문구를 쓴다 */
 import type { CapacityScenario, CompanySettings, ReviewPick, ReviewStaffing } from '../../domain/types';
 import type { AssumptionProblem } from '../../engine/assumptions';
-import { leadProblem, type FixedError, type LeadProblem, type MaxWhy, type ReviewPerson, type ReviewPlan, type ReviewResult, type ReviewTargetResult } from '../../engine/projectReview';
+import { leadProblem, type FixedError, type LaterProject, type LeadProblem, type MaxWhy, type ReviewPerson, type ReviewPlan, type ReviewResult, type ReviewTargetResult } from '../../engine/projectReview';
 import { ROLE_LABEL } from '../sheet/model';
 import { fmtNum } from '../util';
 import { fmtBp } from './model';
@@ -78,7 +78,11 @@ export const headcount = (bp: number) => {
   return tenths === 0 && bp > 0 ? '0.1명분 미만' : `약 ${(tenths / 10).toFixed(1)}명분`;
 };
 
-export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}부터 ${fmtBp(x.bp)}`).join(', ');
+/** 기존 과제 종료 시점 (D88): 시점마다 한 줄 '2027-09~ 89% (A과제·B과제)' */
+export const LATER_TITLE = '기존 과제 종료 시점';
+export const LATER_HINT = '수행 중인 과제가 끝나는 달과, 그 뒤 이 과제에 넣을 수 있는 참여율';
+export const laterName = (x: LaterProject) => (x.reduced ? `${x.name} 참여율 감소` : x.name);
+export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}~ ${fmtBp(x.bp)} (${x.projects.map(laterName).join('·')})`).join('\n');
 export const limitText = (p: ReviewPerson) => `동시수행 ${p.concurrent}/${p.maxConcurrent} · 책임 ${p.pi}/${p.maxPI}`;
 /** 현금 가능 판정 (지급구분으로 고른 값이 아님) */
 export const canCashText = (p: Pick<ReviewPerson, 'canCash' | 'specialist'>) => (p.specialist ? '현금 가능(전문연구사업자)' : p.canCash ? '현금 가능(신규채용)' : '현물만');
