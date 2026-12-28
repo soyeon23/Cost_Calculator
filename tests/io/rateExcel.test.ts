@@ -35,7 +35,7 @@ describe('참여율 현황 시트', () => {
     expect(t[0]![0]).toBe(`기준 시점 ${TODAY}`);
     const head = t[4]!;
     const at = (h: string) => head.indexOf(h);
-    expect(head.filter(Boolean)).toEqual(['이름', '직급', '과제X', '과제Y', '다른과제 g1', '다른과제 g2', '다른과제 g3', '다른과제 h1', '합계(%)', '잔여(%)', '3책5공', '연봉', '연간 추가 가능 인건비', '비고']);
+    expect(head.filter(Boolean)).toEqual(['이름', '연봉', '과제X', '과제Y', '다른과제 g1', '다른과제 g2', '다른과제 g3', '다른과제 h1', '합계(%)', '잔여(%)', '연간 추가 가능 인건비', '3책5공', '상태', '비고']);
     expect(t[3]![at('과제X')]).toBe('2025-04~2027-12');
     expect(t[5]!.slice(2, 6)).toEqual(['지급구분', '참여율(%)', '지급구분', '참여율(%)']);
     const people = t.slice(6, 14);
@@ -70,10 +70,10 @@ describe('참여율 현황 시트', () => {
     expect(head).not.toContain('과제Y');
     expect(read(d, { date: '2027-09-01', showEnded: true }).rows('참여율 현황')[4]).toContain('과제Y');
     const of = (n: string) => t.find((r) => r[0] === n)!;
-    expect([of('가상B')[at('합계(%)')], of('가상B')[at('비고')]]).toEqual([50, '연차별로 다름(기간 평균): 과제X · 연차별 참여율 확인 권장']);
+    expect([of('가상B')[at('합계(%)')], of('가상B')[at('상태')], of('가상B')[at('비고')]]).toEqual([50, '연차별 확인 권장', '연차별로 다름(기간 평균): 과제X']);
     expect(of('가상D')[at('과제X') + 1]).toBe('미정');
     expect([of('가상C')[at('외부 과제(%)')], of('가상C')[at('잔여(%)')]]).toEqual([12.5, 87.5]);
-    expect([of('가상E')[at('잔여(%)')], of('가상E')[at('비고')]]).toEqual([null, '퇴사']);
+    expect([of('가상E')[at('잔여(%)')], of('가상E')[at('상태')]]).toEqual([null, '퇴사']);
   });
 
   it("합계는 화면과 같은 형식: '약 N.N명분', 참여율 합은 천 단위 쉼표", () => {
@@ -99,6 +99,54 @@ describe('참여율 현황 시트', () => {
     expect(plan.changes).toEqual([]);
     expect(plan.newPeople).toEqual([]);
     expect(plan.problems.map((x) => [x.column, x.text])).toEqual([['비고', '비고'], ['이름', '합계']]); // 합계 줄은 넣지 않고 알림
+  });
+});
+
+describe('열 설정 반영 (D94)', () => {
+  const heads = (over: Partial<ExportOptions>, d = data()) => read(d, over).rows('참여율 현황')[4]!.filter(Boolean);
+  const PROJECTS = ['과제X', '과제Y', '다른과제 g1', '다른과제 g2', '다른과제 g3', '다른과제 h1'];
+  it('켠 열만 화면과 같은 순서로, 끄면 빠짐. 이름·과제·합계·잔여는 늘 있음', () => {
+    expect(heads({ shown: ['hireDate', 'position'] })).toEqual(['이름', '직급', '입사일', '연봉', ...PROJECTS, '합계(%)', '잔여(%)', '연간 추가 가능 인건비', '3책5공', '상태', '비고']);
+    expect(heads({ shown: [] })).toEqual(['이름', '연봉', ...PROJECTS, '합계(%)', '잔여(%)', '연간 추가 가능 인건비', '3책5공', '상태', '비고']);
+    const t = read(data(), { shown: ['hireDate', 'position', 'fund'] }).rows('참여율 현황');
+    expect(t.find((r) => r[0] === '가상C')!.slice(0, 5)).toEqual(['가상C', '연구원', '2026-04-10', null, '현물']);
+  });
+  it("'모든 열'은 끌 수 있는 열·협약변경 확보·외부 과제·끝난 과제까지", () => {
+    expect(heads({ columns: 'all', shown: [], date: '2027-09-01' })).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', ...PROJECTS, '외부 과제(%)', '합계(%)', '잔여(%)', '협약변경 시 확보(%) · 참고', '연간 추가 가능 인건비', '3책5공', '상태', '비고']);
+    expect(heads({ shown: [], date: '2027-09-01' })).not.toContain('과제Y');
+  });
+  it('연봉 선택이 우선: 빼면 모든 열이어도 연봉·금액 없음', () => {
+    for (const columns of ['screen', 'all'] as const) {
+      expect(heads({ columns, salary: 'noSalary' })).not.toContain('연봉');
+      expect(heads({ columns, salary: 'noSalary' })).toContain('연간 추가 가능 인건비');
+      const none = read(data(), { columns, salary: 'noAmounts' });
+      expect(none.rows('참여율 현황')[4]!.filter((x) => /연봉|인건비/.test(String(x)))).toEqual([]);
+      expect(none.text).not.toMatch(/48000000|28800000/);
+    }
+  });
+  it("'모든 열'로 내보낸 표를 그대로 붙여넣어도 바뀌는 칸이 없음", () => {
+    const d = appendixData();
+    const cells = read(d, { columns: 'all' }).rows('참여율 현황').slice(4).map((r) => r.map((c) => (c === null ? '' : String(c))));
+    const plan = planPaste(d, { cells, cols: visibleColumns(d, { date: TODAY, shown: ['position', 'hireDate', 'resignDate', 'fund'] }), ym: '2026-12', newId: () => 'n' });
+    expect([plan.changes, plan.newPeople]).toEqual([[], []]);
+  });
+  it('줄은 화면 정렬 순서. 뺀 연봉·금액으로 정렬했으면 잔여 큰 순', () => {
+    const names = (over: Partial<ExportOptions>) => read(data(), over).rows('참여율 현황').slice(6, 14).map((r) => r[0]);
+    const byLeft = ['가상E', '가상C', '가상H', '가상B', '가상G', '가상F', '가상D', '가상A'];
+    expect(names({ sort: { key: 'left', desc: true } })).toEqual(byLeft);
+    expect(names({ sort: { key: 'name', desc: true } })[0]).toBe('가상H');
+    expect(names({ sort: { key: 'annual', desc: true } })[0]).toBe('가상B');
+    expect(names({ sort: { key: 'annual', desc: true }, salary: 'noSalary' })).toEqual(byLeft);
+    expect(names({ sort: { key: 'amount', desc: true }, salary: 'noAmounts' })).toEqual(byLeft);
+  });
+  it('상태는 글자로, 연봉이 오른 사람이 있으면 협약변경 확보 참고값', () => {
+    const base = data();
+    const raise = [openSalaryRecord(60_000_000), openSalaryRecord(66_000_000)].map(({ openStart: _o, ...r }, i) => ({ ...r, effectiveFrom: ['2025-01', '2026-06'][i]! }));
+    const t = read({ ...base, persons: base.persons.map((p) => (p.id === 'B' ? { ...p, salaryHistory: raise } : p.id === 'E' ? { ...p, resignDate: '2026-11-30' } : p)) }).rows('참여율 현황');
+    const at = (h: string) => t[4]!.indexOf(h);
+    const of = (n: string) => t.find((r) => r[0] === n)!;
+    expect(of('가상B')[at('협약변경 시 확보(%) · 참고')]).toBe(2.72 + 0.9); // 과제X 30 → 27.28, 과제Y 10 → 9.1
+    expect([of('가상B')[at('상태')] ?? '', of('가상E')[at('상태')], of('가상B')[at('잔여(%)')]]).toEqual(['', '퇴사', 60]);
   });
 });
 

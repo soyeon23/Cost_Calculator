@@ -5,6 +5,7 @@
  */
 import type { CapacityScenario, Dataset } from '../domain/types';
 import { monthRange, ymOf } from '../domain/yearMonth';
+import { computeAmendGain } from '../engine/amendGain';
 import { assumedScenarios, withAssumptions } from '../engine/assumptions';
 import { pairRate } from '../engine/pairRate';
 import { computeReview, type ReviewPerson, type ReviewResult } from '../engine/projectReview';
@@ -13,8 +14,11 @@ import { computeReport } from '../engine/report';
 import { fmtBp } from '../ui/capacity/model';
 import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
-import { assumedColumns, fundKindText, visibleColumns, type RateColumn } from '../ui/sheet/model';
-import { fmtWon, todayDate } from '../ui/util';
+import { employmentOf } from '../ui/cards/employment';
+import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, visibleColumns, type OptionalColumn, type RateColumn, type SheetCol } from '../ui/sheet/model';
+import { DEFAULT_SORT, type SheetSort } from '../ui/sheet/order';
+import { sheetOrder, stateTags } from '../ui/sheet/screen';
+import { fmtWon, getReport, todayDate } from '../ui/util';
 import { buildExcelSheets, uniqueSheetName, type CellValue, type ExcelExport, type SheetData } from './excel';
 import { fileStamp } from './fileName';
 
@@ -30,13 +34,23 @@ export interface ExportOptions {
   assumed?: boolean;
   /** 급여 정산 기능을 켰는지 */
   settlement: boolean;
+  /** 연봉·추가 가능 인건비 열은 열 설정이나 화면의 가림과 관계없이 이 선택만 따른다 */
   salary: SalaryChoice;
+  /** 참여율 현황 시트의 열 (D94). screen(기본) = [열 설정]에서 켠 열(shown), all = 끌 수 있는 열과 끝난 과제까지 전부 */
+  columns?: ColumnChoice;
+  shown?: readonly OptionalColumn[];
+  /** 줄 순서 = 화면의 정렬. 없으면 등록 순 */
+  sort?: SheetSort;
 }
+export type ColumnChoice = 'screen' | 'all';
 
 export const RATE_SHEET = '참여율 현황';
 export const REVIEW_SHEET = '신규 과제 검토';
 const WON = '#,##0';
-const PRESENCE: Record<Presence, string> = { active: '', beforeHire: '입사 전', afterResign: '퇴사', leave: '휴직' };
+/** 비고에 적는 재직 상태. 퇴사·휴직은 '상태' 열에 있음 */
+const PRESENCE: Record<Presence, string> = { active: '', beforeHire: '입사 전', afterResign: '', leave: '' };
+/** 연봉 인상 시 협약변경으로 확보 가능한 참여율 (참고값, D93). 화면처럼 값이 있는 사람이 있을 때만, '모든 열'이면 늘 */
+const GAIN_LABEL = '협약변경 시 확보(%) · 참고';
 const STATE = { active: '', before: ' · 시작 전', ended: ' · 종료', none: '' } as const;
 const pct = (bp: number) => bp / 100;
 /** 참여율 합 칸의 형식: 천 단위 쉼표, 소수는 있을 때만 */
@@ -48,19 +62,27 @@ const sumText = (value: number, people: number, choice: SalaryChoice): CellValue
 export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   const assumed = o.assumed ? assumedScenarios(real) : [];
   const d = assumed.length > 0 ? withAssumptions(real) : real;
-  const cols = [
-    ...visibleColumns(real, { date: o.date, showEnded: o.showEnded ?? false }).filter((c): c is RateColumn => c.kind === 'rate'),
-    ...(assumed.length > 0 ? assumedColumns(d, o.date) : []),
-  ];
-  const status = computeRateStatus(d, o.date);
-  const position = d.persons.some((p) => p.position.trim() !== '');
-  const external = [...status.values()].some((s) => s.externalBp > 0);
   const salary = o.salary === 'all';
   const amount = o.salary !== 'noAmounts';
+  const all = o.columns === 'all';
+  // 과제 필터는 따르지 않음: 늘 전체 과제
+  const visible = visibleColumns(real, { date: o.date, showEnded: all || (o.showEnded ?? false), shown: all ? OPTIONAL_COLUMNS : (o.shown ?? []), hideAnnual: !salary });
+  const cols = [...visible.filter((c): c is RateColumn => c.kind === 'rate'), ...(assumed.length > 0 ? assumedColumns(d, o.date) : [])];
+  const info = visible.filter((c): c is Exclude<SheetCol, RateColumn> => c.kind !== 'rate');
+  const status = computeRateStatus(d, o.date);
+  const gains = computeAmendGain(real, o.date);
+  const external = all || [...status.values()].some((s) => s.externalBp > 0);
+  const checked = getReport(d);
+  const issues = checked.ok ? checked.report.issues : [];
+  const month = ymOf(o.date);
+  // 연봉·금액을 뺀 파일에서 줄 순서로 연봉이나 금액을 짐작하지 못하게 기본 순서로
+  const secret = (o.sort?.key === 'annual' && !salary) || (o.sort?.key === 'amount' && !amount);
+  const order = o.sort ? sheetOrder(real, d, status, secret ? DEFAULT_SORT : o.sort, o.date) : d.persons.map((p) => p.id);
+  const byId = new Map(d.persons.map((p) => [p.id, p]));
 
-  const lead = ['이름', ...(position ? ['직급'] : [])];
-  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', '3책5공', ...(salary ? ['연봉'] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '비고'];
-  const at = (label: string) => lead.length + cols.length * 2 + tail.indexOf(label);
+  const lead = info.map((c) => c.label);
+  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', ...(all || gains.size > 0 ? [GAIN_LABEL] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '3책5공', '상태', '비고'];
+  const at = (label: string) => (lead.includes(label) ? lead.indexOf(label) : lead.length + cols.length * 2 + tail.indexOf(label));
   const width = lead.length + cols.length * 2 + tail.length;
 
   const rows: CellValue[][] = [
@@ -72,8 +94,14 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
     [...lead.map(() => null), ...cols.flatMap(() => ['지급구분', '참여율(%)']), ...tail.map(() => null)],
   ];
   const first = rows.length;
-  for (const p of d.persons) {
+  for (const p of order.map((id) => byId.get(id)!)) {
     const s = status.get(p.id)!;
+    const gain = gains.get(p.id);
+    const infoCell = (c: (typeof info)[number]): CellValue => {
+      if (c.kind === 'annual') return s.annual ?? null;
+      if (c.kind === 'fund') return fundKindText(real.assignments.filter((a) => a.personId === p.id && a.rate !== 0)) || null;
+      return p[c.kind] || null;
+    };
     const absent = s.presence !== 'active';
     const byYear: string[] = [];
     const cells = cols.flatMap((c): CellValue[] => {
@@ -84,15 +112,15 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
       return [fundKindText(pair.assignments), rate ?? '미정'];
     });
     rows.push([
-      p.name,
-      ...(position ? [p.position] : []),
+      ...info.map(infoCell),
       ...cells,
       ...(external ? [s.externalBp > 0 ? pct(s.externalBp) : null] : []),
       pct(s.totalBp),
       absent ? null : pct(s.remainingBp),
-      limitText(s),
-      ...(salary ? [s.annual ?? null] : []),
+      ...(tail.includes(GAIN_LABEL) ? [gain ? pct(gain.bp) : null] : []),
       ...(amount ? [absent ? null : (s.amount ?? '연봉 미입력')] : []),
+      limitText(s),
+      stateTags(p.id, employmentOf(real, p, { start: month, end: month }), s, issues).join(' · '),
       noteOf(s, byYear),
     ]);
   }
@@ -123,7 +151,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
     rows,
     amountCols: [],
     formats,
-    colWidths: [12, ...(position ? [12] : []), ...cols.flatMap(() => [16, 16]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' ? 24 : t.includes('인건비') ? 20 : t === '연봉' ? 15 : 11))],
+    colWidths: [...info.map((c) => (c.kind === 'annual' ? 15 : 12)), ...cols.flatMap(() => [16, 16]), ...tail.map((t) => (t === '비고' ? 60 : t === '3책5공' || t === '상태' || t === GAIN_LABEL ? 24 : t.includes('인건비') ? 20 : 11))],
     merges: [
       ...cols.flatMap((_, i) => [3, 4].map((r) => merge(r, lead.length + i * 2, r, lead.length + i * 2 + 1))),
       ...[...lead.keys(), ...tail.map((_, i) => lead.length + cols.length * 2 + i)].map((c) => merge(4, c, 5, c)),
@@ -139,7 +167,6 @@ function noteOf(s: RateStatus, byYear: string[]): string {
     s.limit?.concurrent !== undefined ? '동시수행 상한' : '',
     s.limit?.pi !== undefined ? '책임 상한' : '',
     byYear.length > 0 ? `연차별로 다름(기간 평균): ${byYear.join(', ')}` : '',
-    s.checkYears ? '연차별 참여율 확인 권장' : '',
   ]
     .filter(Boolean)
     .join(' · ');

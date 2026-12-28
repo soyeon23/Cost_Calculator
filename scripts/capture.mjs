@@ -231,6 +231,11 @@ try {
     await type('기준 시점', '2027-03-01');
     await shot('amend-sheet');
     await tip('[data-testid^="gain-"]', 'amend-sheet-tip');
+    // 엑셀 내보내기 창의 열 선택 (D94)
+    await ev(`[...document.querySelectorAll('details label')].filter((l) => ['직급', '입사일'].includes(l.textContent.trim())).forEach((l) => l.querySelector('input').click())`);
+    await click('엑셀 내보내기');
+    await shot('export-dialog');
+    await click('닫기');
     await click('신규 과제 검토');
     await sleep(300);
     await ev(`document.querySelector('button[aria-label=${JSON.stringify(`${opt('amend')} 열기`)}]')?.click()`);

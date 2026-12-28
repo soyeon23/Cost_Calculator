@@ -139,6 +139,36 @@ describe('엑셀 내보내기', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it("열: 기본은 열 설정에서 켠 열, '모든 열'이면 전부, 연봉을 빼면 어느 쪽이든 빠짐. 전체 인원을 화면 정렬 순서로 (D94)", async () => {
+    appStore.setState({ ready: true });
+    const persons = appStore.getState().dataset.persons.map((p) => p.name);
+    navStore.setState({ tab: 'sheet', showSecrets: false, sheet: { shown: ['hireDate', 'position'], sort: { key: 'name', desc: true }, filter: 'noSalary', projectId: appStore.getState().dataset.projects[0]!.id } });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 내보내기' }));
+    const dlg = within(screen.getByRole('dialog', { name: '엑셀 내보내기' }));
+    expect(dlg.getByText('열 설정에서 고른 열이 함께 내보내집니다')).toBeTruthy();
+    expect((dlg.getByLabelText(/^화면에 보이는 열/) as HTMLInputElement).checked).toBe(true);
+    expect(dlg.getByText('켠 열: 직급 · 입사일')).toBeTruthy();
+    const XLSX = await import('xlsx');
+    const table = async (i: number) => {
+      fireEvent.click(dlg.getByRole('button', { name: '내려받기' }));
+      await waitFor(() => expect(blobs.length).toBe(i + 1));
+      await waitFor(() => expect(dlg.getByRole('status')).toBeTruthy());
+      const wb = XLSX.read(new Uint8Array(await blobs[i]!.blob.arrayBuffer()), { type: 'array' });
+      return XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['참여율 현황']!, { header: 1, defval: null });
+    };
+    const first = await table(0);
+    expect(first[4]!.slice(0, 4)).toEqual(['이름', '직급', '입사일', '연봉']);
+    expect(first[4]).not.toContain('퇴사일');
+    expect(first.slice(6, 6 + persons.length).map((r) => r[0])).toEqual([...persons].sort((a, b) => b.localeCompare(a, 'ko')));
+    fireEvent.click(dlg.getByLabelText(/^모든 열/));
+    expect((await table(1))[4]!.slice(0, 6)).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분']);
+    fireEvent.click(dlg.getByLabelText(/^연봉 빼고 내보내기/));
+    const none = (await table(2))[4]!;
+    expect([none.includes('연봉'), none.includes('퇴사일')]).toEqual([false, true]);
+    act(() => navStore.setState({ sheet: { shown: [] } }));
+  });
+
   it('계상표: 과제 필터가 걸려 있어도 전체 과제로, 미완성이면 파일 이름에 _미완성', async () => {
     await act(() => appStore.getState().setSettlement(true));
     render(

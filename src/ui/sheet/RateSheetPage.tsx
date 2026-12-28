@@ -35,8 +35,9 @@ import { RemovePeopleDialog, ResignDialog } from '../people/PeopleDialogs';
 import { btn, cx, fmtNum, getReport, inputCls, newId, RATE_TONE_TEXT, rateTone, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
-import { DEFAULT_SORT, isLow, matches, nextSort, orderIds, STATUS_KEYS, statusValue } from './order';
+import { isLow, matches, nextSort } from './order';
 import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
+import { MIXED_FUND_TAG, OVER_TAG, screenSort, sheetOrder, YEAR_CHECK_TAG } from './screen';
 import { FILTER_LABEL, GAIN_NOTE, SheetCards } from './SummaryCards';
 import { PasteDialog } from './PasteDialog';
 import { AddPersonInput, NameCell, PersonCell } from './PersonCells';
@@ -56,7 +57,6 @@ const PickBox = ({ label, checked, onChange }: { label: string; checked: boolean
   <input type="checkbox" data-skip-cell aria-label={label} title={label} className="mr-2 h-4 w-4 shrink-0 align-middle accent-brand-700" checked={checked} onChange={(e) => onChange(e.target.checked)} />
 );
 
-const YEAR_CHECK_TAG= '연차별 확인 권장';
 const YEAR_CHECK_HINT = '연차별 참여율 확인 권장 (참고)\n규정상 100% 제한은 월 기준이라, 연차별로 참여율이 다르면 특정 해에 넘을 수 있음';
 
 /** 기준 시점: 입력을 읽을 수 없으면 오늘. 월만 넣으면 그 달 1일 */
@@ -103,28 +103,9 @@ export function RateSheetPage() {
   const [resigning, setResigning] = useState<string>();
   const [menu, setMenu] = useState<{ label: string; anchor: HTMLElement; groups: MenuGroup[] }>();
 
-  // 줄 순서와 필터 (D82). 숨은 열로 정렬돼 있으면 그 순서로 연봉을 짐작할 수 있어 기본 순서로 돌아간다
-  const sortable = new Set<string>([...columns, ...extra].map((c) => c.key).concat(STATUS_KEYS.filter((k) => showPay || k !== 'amount'), 'state'));
-  const sort = view.sort && sortable.has(view.sort.key) ? view.sort : DEFAULT_SORT;
-  const fresh = useMemo(() => {
-    const value = (p: Person): string | number | undefined => {
-      const s = status.get(p.id)!;
-      const { key } = sort;
-      if ((STATUS_KEYS as readonly string[]).includes(key)) return statusValue(key, s);
-      if (key === 'name') return p.name;
-      if (key === 'annual') return s.annual;
-      if (key === 'position' || key === 'hireDate' || key === 'resignDate') return p[key] || undefined;
-      const mine = whole.assignments.filter((a) => a.personId === p.id);
-      if (key === 'fund') return fundKindText(mine.filter((a) => a.rate !== 0)) || undefined;
-      if (key === 'state') {
-        const { status: state } = employmentOf(d, p, { start: month, end: month });
-        return state === '참여 중' ? undefined : state;
-      }
-      const pair = pairRate(whole, { personId: p.id, projectId: key });
-      return pair.kind === 'none' ? undefined : (pairRateAt(pair, date) ?? (pair.kind === 'single' ? (pair.rate ?? 0) : 0));
-    };
-    return orderIds(d.persons, sort, value).filter((id) => !filter || matches(filter, status.get(id)!));
-  }, [d, whole, status, sort, filter, date, month]);
+  // 줄 순서와 필터 (D82). 엑셀 내보내기도 같은 순서 (D94)
+  const sort = useMemo(() => screenSort(d, view, { date, showPay }), [d, view, date, showPay]);
+  const fresh = useMemo(() => sheetOrder(d, whole, status, sort, date).filter((id) => !filter || matches(filter, status.get(id)!)), [d, whole, status, sort, filter, date]);
   // 칸을 고칠 때마다 줄이 옮겨 다니지 않게, 정렬·필터·기준 시점·인원이 바뀔 때만 순서를 다시 정한다
   const orderKey = JSON.stringify([sort, filter, date, showAssumed, d.persons.map((p) => p.id)]);
   const [kept, setKept] = useState({ key: orderKey, ids: fresh });
@@ -426,11 +407,11 @@ export function RateSheetPage() {
                       {e.status !== '참여 중' && <HintTag text={e.status} hint={employmentReason(d, p, scope)} />}
                       {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, scope)} />}
                       {over.length > 0 ? (
-                        <HintTag tone="error" text="월 상한 초과" hint={`월 참여율 합계가 상한을 넘는 달: ${fmtRanges(over, 5)}`} />
+                        <HintTag tone="error" text={OVER_TAG} hint={`월 참여율 합계가 상한을 넘는 달: ${fmtRanges(over, 5)}`} />
                       ) : (
                         s.checkYears && <HintTag text={YEAR_CHECK_TAG} hint={YEAR_CHECK_HINT} />
                       )}
-                      {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text="지급구분 섞임" hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
+                      {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text={MIXED_FUND_TAG} hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
                     </span>
                   </td>
                   <td className={cx(TD, 'sticky right-0 z-[5] px-1 text-center', low ? 'bg-orange-50' : 'bg-white')}>
