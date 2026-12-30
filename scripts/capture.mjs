@@ -14,6 +14,7 @@
 //   --sheet 를 붙이면 참여율 현황에서 한 화면에 보이는 사람 수와 가로 넘침을 폭 1536·1440·1280마다 재고 캡처
 //   --create <검토안 이름> 을 붙이면 과제 만들기 창의 끝자리 조정 인원과 만든 과제의 정보 화면을 캡처
 //   --amend <검토안 이름> 을 붙이면 공고일 기준 최대와 협약변경 반영 계획, 참여율 현황의 '협약변경 시 +n%'를 캡처
+//   --sample --readme --out docs/images 는 README에 쓰는 캡처 3장만 다시 찍음
 // 옵션: --url http://localhost:4173/Cost_Calculator/  --out data/private/captures  --chrome "C:\...\chrome.exe"
 // 별도 임시 프로필을 쓰므로 평소 브라우저의 데이터는 건드리지 않는다.
 import { spawn } from 'node:child_process';
@@ -187,6 +188,37 @@ try {
     renameSync(downloaded, target);
     console.log('엑셀 저장:', target);
     console.log(problems.length ? '콘솔 오류: ' + problems.join(' / ') : '콘솔 오류 없음 (CSP 포함)');
+    ws.close();
+  } else if (args.includes('--readme')) {
+    // --sample --readme: README에 쓰는 캡처 3장. 신규 과제 검토는 예시 과제 A·C가 끝나 여유가 생긴 2028년 과제로
+    const setting = async (label) => {
+      await click('설정');
+      await sleep(300);
+      if (!(await ev(`(() => { const l = [...document.querySelectorAll('label')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); l?.click(); return !!l; })()`))) problems.push(`설정 없음: ${label}`);
+      await sleep(300);
+    };
+    await click('참여율 현황');
+    await sleep(300);
+    await type('기준 시점', '2027-02-01');
+    await shot('rate-status');
+    await setting('전문연구사업자 신고');
+    await click('신규 과제 검토');
+    await sleep(300);
+    for (const [label, value] of [
+      ['과제명', '2028 신규 가상 과제'],
+      ['사업기간 시작', '2028-01-01'],
+      ['사업기간 종료', '2028-12-31'],
+      ['공고일', '2028-01-15'],
+      ['현금 목표 금액', '200000000'],
+    ])
+      if (!(await type(label, value))) problems.push(`입력칸 없음: ${label}`);
+    await ev('window.scrollTo(0, 0)'); // 입력하며 내려간 화면을 맨 위로
+    await sleep(1500); // 바뀐 금액 강조가 사라진 뒤
+    await shot('review');
+    await setting('급여 정산 기능 사용');
+    await click('계산기');
+    await shot('1-calc');
+    console.log(problems.length ? '문제: ' + problems.join(' / ') : '콘솔 오류 없음');
     ws.close();
   } else if (opt('lead')) {
     // --lead "과제명,사람 이름": 3책5공 표시, 연봉만 붙여넣기, 과제·인력 정보의 연구책임자 (D90·D91)
