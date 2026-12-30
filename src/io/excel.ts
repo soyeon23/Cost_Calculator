@@ -49,7 +49,7 @@ export function incompleteNotice(r: CostReport): string | undefined {
 }
 
 export function excelFileName(r: CostReport, now: Date): string {
-  return `rnd-cost-${fileStamp(now)}${r.isComplete ? '' : '_미완성'}.xlsx`;
+  return `rnd-rate-cost-${fileStamp(now)}${r.isComplete ? '' : '_미완성'}.xlsx`;
 }
 
 /** 미완성이면 맨 위에 안내 한 줄 + 빈 줄을 붙인다 */

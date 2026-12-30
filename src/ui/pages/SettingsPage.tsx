@@ -205,7 +205,7 @@ export function SettingsPage() {
             백업 파일에는 협약 기준 시점의 연봉도 포함됩니다. 공유하지 마세요
           </p>
           <More>
-            <li>백업 파일: rnd-cost-backup-YYYYMMDD-HHmm.json (인력·급여 포함, 보관 주의)</li>
+            <li>백업 파일: rnd-rate-backup-YYYYMMDD-HHmm.json (인력·급여 포함, 보관 주의) · 이전 이름(rnd-cost-backup-…)의 파일도 불러올 수 있음</li>
             <li>불러오기: 형식 검사 후 현재 데이터를 덮어씀 · 이전 버전 백업은 자동 변환</li>
           </More>
           {importMsg && (

@@ -52,9 +52,9 @@ describe('엑셀: 다시 읽은 금액 = 엔진 값', () => {
     const { r, ex, wb } = roundTrip(complete());
     expect(r.isComplete).toBe(true);
     expect(wb.SheetNames).toEqual(['계상표', '인원별', '검증결과', '별지3_RS-A', '정보']); // 과제 B는 현물만 → 정보 시트에 안내
-    expect(ex.fileName).toBe('rnd-cost-20261221-0905.xlsx');
+    expect(ex.fileName).toBe('rnd-rate-cost-20261221-0905.xlsx');
     expect(ex.sheets.filter((s) => !s.name.startsWith('별지3_')).every((s) => s.headerRow === 0)).toBe(true);
-    expect(backupFileName(NOW)).toBe('rnd-cost-backup-20261221-0905.json');
+    expect(backupFileName(NOW)).toBe('rnd-rate-backup-20261221-0905.json');
   });
 
   it('계상표: 인원 행·연차 소계·과제 합계·전체 합계가 엔진 값, 합계 = 현금 + 현물', () => {
@@ -133,7 +133,7 @@ describe('엑셀: 미완성', () => {
     const d = createSampleDataset();
     const { r, ex, wb, rows } = roundTrip(d);
     expect(r.isComplete).toBe(false);
-    expect(ex.fileName).toBe('rnd-cost-20261221-0905_미완성.xlsx');
+    expect(ex.fileName).toBe('rnd-rate-cost-20261221-0905_미완성.xlsx');
     for (const name of wb.SheetNames) {
       const [first, ...others] = rows(name)[0]!;
       expect(first).toBe(`오류 ${r.errorCount}건이 있어 확정값이 아닙니다`);

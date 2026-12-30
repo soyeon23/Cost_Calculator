@@ -6,6 +6,7 @@ import { CURRENT_DATASET_VERSION } from '../../src/domain/migrate';
 import { serializeBackup } from '../../src/io/backup';
 import { createSampleDataset } from '../../src/sample/sampleData';
 import { appStore } from '../../src/store';
+import { DB_NAME } from '../../src/store/storage';
 import { App } from '../../src/ui/App';
 import { ExportDialog } from '../../src/ui/components/ExportDialog';
 import { navStore } from '../../src/ui/nav';
@@ -36,11 +37,11 @@ const choose = (text: string, name = 'backup.json') => {
 };
 
 describe('JSON 백업/불러오기', () => {
-  it('내려받기: 파일 이름 rnd-cost-backup-YYYYMMDD-HHmm.json, 내용 = 현재 데이터', async () => {
+  it('내려받기: 파일 이름 rnd-rate-backup-YYYYMMDD-HHmm.json, 내용 = 현재 데이터', async () => {
     render(<SettingsPage />);
     fireEvent.click(screen.getByRole('button', { name: 'JSON 백업 내려받기' }));
     expect(blobs).toHaveLength(1);
-    expect(blobs[0]!.name).toMatch(/^rnd-cost-backup-\d{8}-\d{4}\.json$/);
+    expect(blobs[0]!.name).toMatch(/^rnd-rate-backup-\d{8}-\d{4}\.json$/);
     expect(await blobs[0]!.blob.text()).toBe(serializeBackup(appStore.getState().dataset));
   });
 
@@ -72,6 +73,15 @@ describe('JSON 백업/불러오기', () => {
     expect(screen.getByRole('status').textContent).toContain(`이전 형식(version 1)을 최신 형식(version ${CURRENT_DATASET_VERSION})으로 변환`);
   });
 
+  it('앱 이름을 바꾸기 전 이름의 백업(rnd-cost-backup-*.json)도 그대로 불러옴. 저장소 이름은 그대로 (D105)', async () => {
+    const old = { ...createSampleDataset(), persons: createSampleDataset().persons.map((p, i) => (i ? p : { ...p, name: '가상옛이름' })) };
+    render(<SettingsPage />);
+    choose(serializeBackup(old), 'rnd-cost-backup-20261201-0900.json');
+    await waitFor(() => expect(appStore.getState().dataset).toEqual(old));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(DB_NAME).toBe('rnd-cost-calculator');
+  });
+
   it('확인창에서 취소하면 그대로', async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     const before = appStore.getState().dataset;
@@ -88,7 +98,7 @@ describe('자동저장 끄기 확인창', () => {
     fireEvent.click(screen.getByLabelText('입력 내용을 이 브라우저(IndexedDB)에 자동저장'));
     const dlg = screen.getByRole('dialog', { name: '자동저장을 끌까요?' });
     fireEvent.click(within(dlg).getByRole('button', { name: 'JSON 백업 후 끄기' }));
-    expect(blobs.map((b) => b.name)).toEqual([expect.stringMatching(/^rnd-cost-backup-/)]);
+    expect(blobs.map((b) => b.name)).toEqual([expect.stringMatching(/^rnd-rate-backup-/)]);
     await waitFor(() => expect(appStore.getState().settings.autoSave).toBe(false));
     expect(screen.queryByRole('dialog')).toBeNull();
     await act(() => appStore.getState().setAutoSave(true));
@@ -183,7 +193,7 @@ describe('엑셀 내보내기', () => {
     fireEvent.click(screen.getByRole('button', { name: '엑셀 내보내기' }));
     fireEvent.click(screen.getByRole('button', { name: '내려받기' }));
     await screen.findByText(/^내려받음: /);
-    expect(blobs[0]!.name).toMatch(/^rnd-cost-\d{8}-\d{4}_미완성\.xlsx$/);
+    expect(blobs[0]!.name).toMatch(/^rnd-rate-cost-\d{8}-\d{4}_미완성\.xlsx$/);
     const XLSX = await import('xlsx');
     const wb = XLSX.read(new Uint8Array(await blobs[0]!.blob.arrayBuffer()), { type: 'array' });
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['계상표']!, { header: 1, defval: null });

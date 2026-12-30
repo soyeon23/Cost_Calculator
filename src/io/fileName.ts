@@ -4,4 +4,5 @@ export function fileStamp(d: Date): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-export const backupFileName = (now: Date) => `rnd-cost-backup-${fileStamp(now)}.json`;
+/** 불러올 때는 파일 이름을 보지 않으므로 이전 이름(rnd-cost-backup-…)도 그대로 읽는다 (D105) */
+export const backupFileName = (now: Date) => `rnd-rate-backup-${fileStamp(now)}.json`;

@@ -8,6 +8,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import type { Dataset } from '../domain/types';
 
+/** 앱 이름이 바뀌어도 그대로 둔다. 바꾸면 이미 저장한 데이터가 보이지 않음 (D105) */
 export const DB_NAME = 'rnd-cost-calculator';
 const DB_VERSION = 1;
 const STORE = 'app';

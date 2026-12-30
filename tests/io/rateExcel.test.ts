@@ -320,7 +320,7 @@ describe('연봉 포함 여부와 급여 정산 시트', () => {
   it('급여 정산 시트는 기능을 켰을 때만 뒤에 붙고, 사람별 금액을 뺄 때는 넣지 않음', () => {
     const on = read(data(), { settlement: true });
     expect(on.wb.SheetNames.slice(0, 5)).toEqual(['참여율 현황', '신규 과제 검토_2027 신규_과제', '계상표', '인원별', '검증결과']);
-    expect(on.ex.fileName).toMatch(/^rnd-cost-20261223-0905/);
+    expect(on.ex.fileName).toMatch(/^rnd-rate-cost-20261223-0905/);
     expect(read(data(), { settlement: true, salary: 'noAmounts' }).wb.SheetNames).toEqual(['참여율 현황', '신규 과제 검토_2027 신규_과제']);
   });
   it('급여 정산 시트에서도 연봉 빼기를 지킴 (당초·변경 비교의 연봉, 필요 인상률)', () => {

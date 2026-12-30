@@ -47,7 +47,7 @@ export function App() {
             </svg>
           </span>
           {/* 좁은 화면: 탭과 버튼이 한 줄에 들어가게 제목은 낭독만 (D95) */}
-          <h1 className="shrink-0 text-lg font-bold max-[900px]:sr-only">인건비 계산기</h1>
+          <h1 className="shrink-0 text-lg font-bold max-[1040px]:sr-only">연구과제 참여율 계산기</h1>
           <nav className="flex shrink-0 gap-1 rounded-full border border-sage-200 bg-sage-100 p-1" aria-label="화면">
             {tabs.map((t) => (
               <button
