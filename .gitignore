@@ -1,5 +1,10 @@
 node_modules/
 dist/
 data/private/
+# 내부 작업 문서 (로컬에만 보관)
+/CLAUDE.md
+/docs/decisions.md
+/docs/backlog.md
+/docs/fix-batch-*.md
 # tsc -b 빌드 캐시
 *.tsbuildinfo
