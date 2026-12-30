@@ -269,8 +269,8 @@ try {
     if (!(await ev(`(() => { const b = document.querySelector('button[aria-label=${JSON.stringify(`${opt('widths')} 열기`)}]'); b?.click(); return !!b; })()`))) problems.push('검토안 없음');
     const measure = async (where) => {
       await sleep(300);
-      const m = JSON.parse(await ev(`JSON.stringify((() => { const t = document.querySelector('[aria-label="사람별 검토 결과"]'), b = t.parentElement, r = document.documentElement; return { page: r.scrollWidth - r.clientWidth, table: b.scrollWidth - b.clientWidth, box: b.clientWidth, view: r.clientWidth }; })())`));
-      console.log(`${where}: 표 상자 ${m.box} · 페이지 넘침 ${m.page} · 표 넘침 ${m.table}`);
+      const m = JSON.parse(await ev(`JSON.stringify((() => { const b = document.querySelector('[aria-label="사람별 검토 결과"]'), r = document.documentElement; return { page: r.scrollWidth - r.clientWidth, table: Math.max(...[...b.querySelectorAll('[data-scroll]')].map((x) => x.scrollWidth - x.clientWidth)), box: b.clientWidth, panes: [...b.querySelectorAll('[data-pane]')].map((x) => x.clientWidth).join('+'), view: r.clientWidth }; })())`));
+      console.log(`${where}: 표 상자 ${m.box} (후보 + 배정 ${m.panes}) · 페이지 넘침 ${m.page} · 표 넘침 ${m.table}`);
       if (m.page > 0 || m.table > 0) problems.push(`${where}: 가로 스크롤`);
     };
     const toTable = () => ev(`(() => { const t = document.querySelector('[aria-label="사람별 검토 결과"]'); window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY - 120); })()`);
@@ -291,6 +291,15 @@ try {
         await shot(`${name}-shown`);
         await click('▾');
         await click('연봉 모두 가리기');
+        // 좁으면 후보 목록을 열고, 한 명을 넣어 바뀐 내용과 [되돌리기]를 봄 (D108)
+        const drawer = await ev(`(() => { const b = [...document.querySelectorAll('[data-pane="picked"] button')].find((x) => x.textContent === '+ 사람 넣기'); if (!b?.offsetParent) return false; b.click(); return true; })()`);
+        await sleep(200);
+        await ev(`document.querySelector('[aria-label$=" 배정에 넣기"]')?.click()`);
+        await toTable();
+        await measure(`${name} 한 명 넣음${drawer ? ' (후보 목록 열림)' : ''}`);
+        await shot(`${name}-added`);
+        await click('되돌리기');
+        if (drawer) await click('닫기');
       }
       await click('입력 펼치기 »');
     }
@@ -324,7 +333,7 @@ try {
       await shot('amend-bar-open');
       await ev('window.scrollTo(0, document.documentElement.scrollHeight)');
       await sleep(200);
-      const m = JSON.parse(await ev(`JSON.stringify({ row: [...document.querySelectorAll('[aria-label="사람별 검토 결과"] tbody tr')].at(-1).getBoundingClientRect().bottom, bar: document.querySelector('[data-review-bar]').getBoundingClientRect().top, over: document.documentElement.scrollWidth - document.documentElement.clientWidth })`));
+      const m = JSON.parse(await ev(`JSON.stringify({ row: document.querySelector('[aria-label="사람별 검토 결과"]').getBoundingClientRect().bottom, bar: document.querySelector('[data-review-bar]').getBoundingClientRect().top, over: document.documentElement.scrollWidth - document.documentElement.clientWidth })`));
       console.log(`마지막 행 아래 ${Math.round(m.row)} · 바 위 ${Math.round(m.bar)} · 가로 넘침 ${m.over}`);
       if (m.row > m.bar) problems.push('마지막 행이 바에 가려짐');
     }
@@ -371,7 +380,7 @@ try {
       const covered = async (where) => {
         await ev('window.scrollTo(0, document.documentElement.scrollHeight)');
         await sleep(200);
-        const m = JSON.parse(await ev(`JSON.stringify({ row: [...document.querySelectorAll('[aria-label="사람별 검토 결과"] tbody tr')].at(-1).getBoundingClientRect().bottom, bar: document.querySelector('[data-review-bar]').getBoundingClientRect(), view: document.documentElement.clientHeight, over: document.documentElement.scrollWidth - document.documentElement.clientWidth })`));
+        const m = JSON.parse(await ev(`JSON.stringify({ row: document.querySelector('[aria-label="사람별 검토 결과"]').getBoundingClientRect().bottom, bar: document.querySelector('[data-review-bar]').getBoundingClientRect(), view: document.documentElement.clientHeight, over: document.documentElement.scrollWidth - document.documentElement.clientWidth })`));
         console.log(`${where}: 마지막 행 아래 ${Math.round(m.row)} · 바 위 ${Math.round(m.bar.top)} · 바 아래 ${Math.round(m.bar.bottom)} · 화면 ${m.view} · 가로 넘침 ${m.over}`);
         if (m.row > m.bar.top || Math.abs(m.bar.bottom - m.view) > 1) problems.push(`${where}: 마지막 행이 가려지거나 바가 아래에 붙지 않음`);
       };

@@ -13,7 +13,7 @@ const full = (): Dataset =>
     assignments: [assignment({ id: '1', personId: 'a', projectId: 'x' }), assignment({ id: '2', personId: 'a', projectId: 'x', start: '2026-07' }), assignment({ id: '3', personId: 'b', projectId: 'y' })],
     externalParticipations: [external({ personId: 'a' })],
     capacityScenarios: [
-      scenario({ personIds: ['a', 'b'], piPersonId: 'a', fixedRates: { a: 30, b: 40 }, includeIds: ['a', 'b'], funds: { a: 'cash' }, tailPersons: { cash: 'a', inKind: 'b' }, raise: { rate: 5, target: 'selected', personIds: ['a'] }, assumed: [{ personId: 'a', role: 'PI', rate: 30 }] }),
+      scenario({ personIds: ['a', 'b'], piPersonId: 'a', fixedRates: { a: 30, b: 40 }, includeIds: ['a', 'b'], autoIds: ['a'], funds: { a: 'cash' }, tailPersons: { cash: 'a', inKind: 'b' }, raise: { rate: 5, target: 'selected', personIds: ['a'] }, assumed: [{ personId: 'a', role: 'PI', rate: 30 }] }),
       scenario({ id: 't', name: '신규B' }),
     ],
   });
@@ -27,7 +27,7 @@ describe('removePeople', () => {
     expect(next.persons.map((p) => p.id)).toEqual(['b', 'c']);
     expect(next.projects[0]!.finalRateAdjust).toEqual({ 2: { target: 2000, personId: 'b' } });
     expect(next.capacityScenarios![0]).toMatchObject({ personIds: ['b'], fixedRates: { b: 40 }, includeIds: ['b'], tailPersons: { inKind: 'b' } });
-    for (const key of ['piPersonId', 'funds', 'assumed']) expect(next.capacityScenarios![0]).not.toHaveProperty(key);
+    for (const key of ['piPersonId', 'funds', 'assumed', 'autoIds']) expect(next.capacityScenarios![0]).not.toHaveProperty(key);
     expect(next.capacityScenarios![1]).toBe(d.capacityScenarios![1]);
     expect(JSON.stringify(d)).toBe(before); // 원본은 그대로
   });

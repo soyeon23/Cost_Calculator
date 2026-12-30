@@ -16,6 +16,7 @@ import { hasTarget, TO_KIND, withFixed, withIncluded } from '../capacity/review'
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ReviewBar } from '../capacity/ReviewBar';
 import { LeadPicker, MarginFields, PlanFields } from '../capacity/ReviewPlanFields';
+import type { IncludeChange } from '../capacity/ReviewPeople';
 import { Results } from '../capacity/ReviewResults';
 import { InfoTip } from '../components/HintTag';
 import { DateTextInput, ErrorList, Field, PercentInput, YmInput } from '../components/inputs';
@@ -68,6 +69,9 @@ function Review() {
   const [creating, setCreating] = useState(false);
   /** 지급구분을 바꿀 때 앱이 직접 값으로 남긴 사람. 다시 바꾸면 자동으로 되돌림. 저장하지 않음 (D104) */
   const kept = useRef(new Set<string>());
+  /** 방금 넣거나 뺀 일: 바뀐 내용과 [되돌리기]에 씀. 다른 입력을 고치면 사라지고 저장하지 않음 (D108) */
+  const [change, setChange] = useState<IncludeChange & { draft: CapacityScenario; kept: string[]; dataset: Dataset }>();
+  const changeNo = useRef(0);
   /** 하단 바의 연차별 표를 펼쳤는지. 저장하지 않고 이 화면을 떠나면 접힘 (D89) */
   const [barOpen, setBarOpen] = useState(false);
   /** 왼쪽 입력을 접었는지. 저장하지 않음. 접어도 입력 중인 값과 펼친 칸이 남도록 지우지 않고 숨김 (D95) */
@@ -101,6 +105,7 @@ function Review() {
     setErrors([]);
     setDraft(fn);
     setMsg(undefined);
+    setChange(undefined);
   };
   const open = (stored: CapacityScenario) => {
     const { scenario: s, notice: removed } = takeCapsNotice(stored);
@@ -111,6 +116,7 @@ function Review() {
     setForm(staffingForm(s.staffing));
     setErrors([]);
     setMsg(undefined);
+    setChange(undefined);
   };
   const save = () => {
     const errs = [...scenarioErrors(scenario).map(nameErrorText), ...need.errors];
@@ -119,6 +125,7 @@ function Review() {
     const s = { ...tidyTargets(scenario), name: scenario.name.trim(), savedAt: savedAtOf() };
     appStore.getState().upsertScenario(s);
     setDraft(s);
+    setChange(undefined);
     setMsg(`저장함: ${s.name} · 실제 과제·배정은 그대로`);
   };
   const remove = (s: CapacityScenario) => {
@@ -132,11 +139,19 @@ function Review() {
     kept.current.delete(id);
     edit((s) => withFixed(s, id, v));
   };
-  /** [+ 배정] / [빼기] (D104). 넣을 때는 지금 자동으로 배정된 사람도 함께 기억해, 한 명을 넣었다고 다른 사람이 빠지지 않게 함. 빼기는 직접 0%와 같아서 자동 배정이 다시 넣지 않음 */
+  /** [+ 넣기] / [✕ 빼기] (D104). 넣을 때는 지금 자동으로 배정된 사람도 함께 기억해, 한 명을 넣었다고 다른 사람이 빠지지 않게 함. 빼기는 직접 0%와 같아서 자동 배정이 다시 넣지 않음 */
   const setIncluded = (id: string, on: boolean) => {
+    const keptBefore = [...kept.current];
     kept.current.delete(id);
     const others = on ? (result?.proposal ?? []).filter((x) => x.role !== 'PI' && scenario.fixedRates?.[x.personId] === undefined).map((x) => x.personId) : [];
-    edit((s) => withIncluded(others.reduce((n, x) => withIncluded(n, x, true), withFixed(s, id, on ? undefined : 0)), id, on));
+    edit((s) => withIncluded(others.reduce((n, x) => withIncluded(n, x, true, true), withFixed(s, id, on ? undefined : 0)), id, on));
+    changeNo.current += 1;
+    setChange({ no: changeNo.current, personId: id, on, before: result?.proposal, draft, kept: keptBefore, dataset });
+  };
+  const undoIncluded = () => {
+    if (!change) return;
+    kept.current = new Set(change.kept);
+    edit(() => change.draft);
   };
   /** 지급구분 바꾸기. 바꾼 재원의 목표가 없거나 다 차서 배정에서 빠지면, 바꾸기 전 참여율을 직접 넣은 값으로 남김 (D104) */
   const setFund = (id: string, fund: FundKind) => {
@@ -210,7 +225,7 @@ function Review() {
             </ul>
           )}
         </div>
-        <ReviewForm dataset={dataset} draft={draft} result={result} staffing={need.staffing} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); setErrors([]); }} />
+        <ReviewForm dataset={dataset} draft={draft} result={result} staffing={need.staffing} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); setErrors([]); setChange(undefined); }} />
         {/* 저장을 눌렀으면 같은 오류가 하단 바에 다른 오류와 함께 나옴 */}
         {errors.length === 0 && <ErrorList errors={need.errors} />}
       </section>
@@ -231,7 +246,7 @@ function Review() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
-          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} />
+          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} change={change?.dataset === dataset ? change : undefined} onUndo={undoIncluded} />
         )}
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}

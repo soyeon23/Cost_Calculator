@@ -28,7 +28,7 @@ const fundReason = (name: string) => {
 /** 배정된 사람과 이번 배정: ['E 30%', …] */
 const picked = () =>
   screen
-    .getAllByTestId(/^pick-/)
+    .queryAllByTestId(/^pick-/)
     .filter((x) => /\d/.test(x.textContent!))
     .map((x) => `${x.getAttribute('data-testid')!.slice(5)} ${x.textContent}`);
 const openOut = () => fireEvent.click(within(screen.getByTestId('group-out')).getByRole('button'));
@@ -71,15 +71,16 @@ describe('검토 결과', () => {
     expect(screen.getByText('사업기간(시작일~종료일)을 입력하세요')).toBeTruthy();
     fill();
     fillNeed();
-    const table = within(screen.getByRole('table', { name: '사람별 검토 결과' }));
-    const heads = table.getAllByRole('columnheader').map((x) => x.textContent!.replace('?', '').trim());
-    expect(heads.slice(0, 8)).toEqual(['이름', '지금 참여율', '더 넣을 수 있음 오늘 기준', '이번 배정', '합계', '금액', '지급구분', '직접 입력']);
-    // 세 묶음: 제외는 접힌 채 이유별 인원만 (D100)
+    const heads = (name: string) => within(screen.getByRole('table', { name })).getAllByRole('columnheader').map((x) => x.textContent!.replace('?', '').trim());
+    expect(heads('배정된 사람')).toEqual(['이름', '이번 배정', '지금 → 합계', '금액', '지급구분', '빼기']);
+    expect(heads('더 넣을 수 있는 사람').slice(0, 3)).toEqual(['이름', '더 넣을 수 있음 오늘 기준', '넣기']);
+    // 두 칸과 접힌 제외: 제외는 이유별 인원만 (D100·D108)
     const groups = () => ['picked', 'more', 'out'].map((g) => text(`group-${g}`));
-    expect(groups()).toEqual(['▾ 배정된 사람 4명', '▾ 더 넣을 수 있는 사람 2명줄을 누르면 배정에 넣음', '▸ 제외 2명여유 부족 1명 · 3책5공 1명']);
+    expect(groups()).toEqual(['배정된 사람 4명 · 9,600,000원', '더 넣을 수 있는 사람 2명', '▸ 제외 2명여유 부족 1명 · 3책5공 1명']);
     expect(screen.queryByTestId('review-A')).toBeNull();
     openOut();
-    const people = screen.getAllByTestId(/^review-[A-H]$/).map((r) => {
+    const rows = (name: string) => within(screen.getByRole('table', { name })).getAllByTestId(/^review-[A-H]$/);
+    const people = [...rows('배정된 사람'), ...rows('더 넣을 수 있는 사람')].map((r) => {
       const id = r.getAttribute('data-testid')!.replace('review-', '');
       return [`가상${id}`, text(`now-${id}`), text(`max-${id}`), screen.queryByTestId(`later-${id}`)?.textContent ?? '', text(`limit-${id}`), screen.queryByTestId(`judge-${id}`)?.textContent ?? '가능'];
     });
@@ -137,7 +138,7 @@ describe('검토 결과', () => {
     expect(screen.queryByRole('textbox', { name: '과제명' })).toBeNull();
     expect(screen.getByRole('button', { name: '검토안 저장' })).toBeTruthy(); // 하단 바에 있어 접어도 저장할 수 있음 (D100)
     expect(screen.getByTestId('folded-input').textContent).toBe('입력 펼치기 »1234');
-    expect(screen.getByRole('table', { name: '사람별 검토 결과' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: '사람별 검토 결과' })).toBeTruthy();
     click('3단계 배정 방식과 목표 금액 펼치기');
     expect(screen.queryByTestId('folded-input')).toBeNull();
     expect((screen.getByRole('textbox', { name: '사업기간 시작' }) as HTMLInputElement).value).not.toBe('');

@@ -62,6 +62,7 @@ describe('신규 과제 검토', () => {
     type('과제명', '신규');
     type('사업기간 시작', '2027-01-01');
     type('사업기간 종료', '2027-12-31');
+    click('가상A 자세히 펼치기'); // 배정 전의 직접 입력은 펼치면 보임 (D108)
     type('가상A 배정 참여율', '5');
     const error = screen.getByTestId('fixed-error-a');
     expect(error.textContent).toBe('최소 10%');

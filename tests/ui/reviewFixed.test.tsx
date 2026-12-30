@@ -24,7 +24,15 @@ const data = (...capacityScenarios: CapacityScenario[]): Dataset => ({
   company: { size: 'sme', specialistRegistered: true },
   capacityScenarios,
 });
-const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** 아직 배정하지 않은 사람의 직접 입력·지급구분은 줄을 펼치면 보임 (D108) */
+const reveal = (label: string) => {
+  const name = /^(가상\S+) (배정 참여율|지급구분)$/.exec(label)?.[1];
+  if (name && !screen.queryByLabelText(label)) click(`${name} 자세히 펼치기`);
+};
+const type = (label: string, value: string) => {
+  reveal(label);
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
 const text = (id: string) => screen.getByTestId(id).textContent;
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const YEARS_OPEN = '연차별 보기 ▴';
@@ -143,39 +151,59 @@ describe('하단 요약 바 (D89)', () => {
 
   it('바는 표 뒤에 자리를 차지하고(sticky) 한 문장 답 → 목표 → 사람별 표 순서', () => {
     open(data(saved()));
-    const order = [screen.getByTestId('review-verdict'), screen.getByTestId('plan-targets'), screen.getByRole('table', { name: '사람별 검토 결과' }), screen.getByRole('region', { name: '배정 금액 요약 바' })];
+    const order = [screen.getByTestId('review-verdict'), screen.getByTestId('plan-targets'), screen.getByRole('group', { name: '사람별 검토 결과' }), screen.getByRole('region', { name: '배정 금액 요약 바' })];
     order.slice(1).forEach((el, i) => expect(order[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
     expect(order[3]!.className).toContain('sticky');
   });
 });
 
 describe('결과 화면 구성 (D100)', () => {
-  const group = (g: string) => screen.queryByTestId(`group-${g}`)?.querySelector('button')?.textContent;
+  const group = (g: string) => screen.queryByTestId(`group-${g}`)?.textContent;
 
-  it('참여율을 넣는 동안에는 줄이 다른 묶음으로 옮겨 가지 않고, 칸을 벗어나면 다시 묶음', () => {
+  it('참여율을 넣는 동안에는 줄이 다른 칸으로 옮겨 가지 않고, 입력을 벗어나면 옮김', () => {
     open(data(saved({ fixedRates: { A: 30 } })));
-    expect([group('picked'), group('more')]).toEqual(['▾ 배정된 사람 2명', '▾ 더 넣을 수 있는 사람 1명']);
+    expect([group('picked'), group('more')]).toEqual(['배정된 사람 2명 · 50,000,000원', '더 넣을 수 있는 사람 1명']);
+    reveal('가상B 배정 참여율');
     const cell = screen.getByLabelText('가상B 배정 참여율');
     fireEvent.focus(cell);
     type('가상B 배정 참여율', '20');
-    expect([group('picked'), group('more'), text('pick-B')]).toEqual(['▾ 배정된 사람 2명', '▾ 더 넣을 수 있는 사람 1명', '직접20%']);
+    expect([group('picked'), group('more'), screen.queryByTestId('pick-B')]).toEqual(['배정된 사람 2명 · 50,000,000원', '더 넣을 수 있는 사람 1명', null]);
     fireEvent.blur(cell);
-    expect([group('picked'), group('more')]).toEqual(['▾ 배정된 사람 3명', undefined]);
+    expect([group('picked'), group('more'), text('pick-B')]).toEqual(['배정된 사람 3명 · 50,000,000원', '더 넣을 수 있는 사람 0명', '직접20%']);
   });
 
-  it('묶음 접기: 직접 넣은 사람은 접어도 보임', () => {
-    open(data(saved({ fixedRates: { A: 30 } })));
-    fireEvent.click(within(screen.getByTestId('group-picked')).getByRole('button'));
-    expect([screen.queryByTestId('review-A') !== null, screen.queryByTestId('review-C')]).toEqual([true, null]);
-  });
-
-  it("'더 넣을 수 있는 사람'이 많으면 8명만 먼저, [나머지 n명 보기]", () => {
-    const many = Array.from({ length: 12 }, (_, i) => person({ id: `P${i}`, name: `가상P${i}`, salaryHistory: pay(48_000_000) }));
-    const { targetCash: _none, ...s } = saved();
+  it('더 넣을 수 있는 사람: 이름·직급으로 찾기, 현금·현물로 거르기 (D108)', () => {
+    const many = Array.from({ length: 12 }, (_, i) => person({ id: `P${i}`, name: `가상P${i}`, position: i < 3 ? '책임' : '선임', salaryHistory: pay(48_000_000) }));
+    const { targetCash: _none, ...s } = saved({ funds: { P0: 'inKind', P1: 'cash', P2: 'inKind' } });
     open({ ...data(s), persons: many, assignments: [] });
-    expect([group('more'), screen.getAllByTestId(/^review-P/).length]).toEqual(['▾ 더 넣을 수 있는 사람 12명', 8]);
-    click('나머지 4명 보기');
-    expect(screen.getAllByTestId(/^review-P/)).toHaveLength(12);
+    const rows = () => screen.queryAllByTestId(/^review-P/).map((x) => x.dataset.testid!.slice(7));
+    expect([group('more'), rows().length]).toEqual(['더 넣을 수 있는 사람 12명', 12]);
+    type('넣을 사람 찾기', ' 책임  가상p ');
+    expect(rows()).toEqual(['P0', 'P1', 'P2']);
+    click('현물');
+    expect([rows(), screen.getByRole('button', { name: '현물' }).getAttribute('aria-pressed')]).toEqual([['P0', 'P2'], 'true']);
+    type('넣을 사람 찾기', '없는 이름');
+    expect([rows(), screen.getByText('찾는 조건에 맞는 사람 없음') !== null]).toEqual([[], true]);
+    click('전체');
+    type('넣을 사람 찾기', '');
+    expect(rows()).toHaveLength(12);
+  });
+
+  it('좁은 화면: [+ 사람 넣기]로 후보 목록을 열고, 닫기나 Esc로 닫음. 넣은 결과는 열린 목록에도 보임 (D108)', () => {
+    open(data(saved({ targetCash: undefined, fixedRates: { A: 30 } })));
+    const opener = screen.getByRole('button', { name: '+ 사람 넣기' });
+    const side = () => screen.getByRole('region', { name: '더 넣을 수 있는 사람' });
+    expect([opener.getAttribute('aria-expanded'), screen.queryByRole('button', { name: '닫기' })]).toEqual(['false', null]);
+    fireEvent.click(opener);
+    expect(opener.getAttribute('aria-expanded')).toBe('true');
+    click('가상B 배정에 넣기');
+    expect(within(side()).getByTestId('include-change').textContent).toContain('가상B 넣음');
+    fireEvent.keyDown(side(), { key: 'Escape' });
+    expect(opener.getAttribute('aria-expanded')).toBe('false');
+    expect(within(side()).queryByTestId('include-change')).toBeNull();
+    fireEvent.click(opener);
+    click('닫기');
+    expect(opener.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('한 문장 답: 달성 · 미달 · 초과, 목표 칸에는 비율과 이유', () => {
@@ -203,19 +231,22 @@ describe('결과 화면 구성 (D100)', () => {
 
   it('현금은 파랑, 현물은 보라. 주황은 주의에만', () => {
     open(data(saved({ funds: { A: 'cash', B: 'inKind', C: 'cash' } })));
-    const cls = (name: string) => screen.getByLabelText(`${name} 지급구분`).className;
+    const cls = (name: string) => {
+      reveal(`${name} 지급구분`);
+      return screen.getByLabelText(`${name} 지급구분`).className;
+    };
     expect([cls('가상A').includes('blue'), cls('가상B').includes('purple'), cls('가상B').includes('orange')]).toEqual([true, true, false]);
   });
 });
 
 describe('배정에 넣기·빼기와 지급구분 (D104)', () => {
   const EVEN: CapacityScenario['plan'] = { method: 'target', order: 'even' };
-  /** 배정된 사람 묶음에 있는 줄 */
-  const picked = () => {
-    const rows = [...screen.getByLabelText('사람별 검토 결과').querySelectorAll<HTMLElement>('tbody > tr')].map((x) => x.dataset.testid);
-    const end = rows.findIndex((x) => x === 'group-more' || x === 'group-out');
-    return rows.slice(rows.indexOf('group-picked') + 1, end < 0 ? undefined : end).flatMap((x) => (x?.startsWith('review-') ? [x.slice(7)] : [])).sort();
-  };
+  /** 배정된 사람 칸에 있는 줄 */
+  const picked = () =>
+    within(screen.getByRole('region', { name: '배정된 사람' }))
+      .queryAllByTestId(/^review-/)
+      .map((x) => x.dataset.testid!.slice(7))
+      .sort();
 
   it('고르게 나눠서: 자동으로 배정한 사람마다 참여율·금액·연봉을 표시. 연봉은 가린 채 시작', () => {
     open(data(saved({ plan: EVEN })));
@@ -226,7 +257,7 @@ describe('배정에 넣기·빼기와 지급구분 (D104)', () => {
     click('연봉 모두 가리기');
   });
 
-  it('줄이나 [+ 배정]을 누르면 배정된 사람으로 올라가고 같은 폭으로 다시 나눔. [빼기]로 되돌림, 저장', () => {
+  it('줄이나 [+ 넣기]를 누르면 배정된 사람으로 옮겨 가고 같은 폭으로 다시 나눔. [✕ 빼기]로 뺌, 저장', () => {
     // 가상B·C만 필요 인원, 더 넣지 않음 → 가상A는 아래 묶음
     open(data(saved({ plan: { ...EVEN, noExtra: true }, staffing: { kind: 'roles', member: { count: 2, minRate: 10 } }, funds: { A: 'cash', B: 'cash', C: 'cash' } })));
     const rest = ['A', 'B', 'C'].find((x) => !picked().includes(x))!;
@@ -235,13 +266,35 @@ describe('배정에 넣기·빼기와 지급구분 (D104)', () => {
     // 필요 인원이 2명이어도 이미 배정된 사람이 빠지지 않고 셋이 같은 참여율
     expect([picked(), new Set(['A', 'B', 'C'].map((x) => text(`pick-${x}`))).size]).toEqual([['A', 'B', 'C'], 1]);
     click(`가상${rest} 배정에서 빼기`);
-    expect([picked().length, picked().includes(rest), text(`pick-${rest}`)]).toEqual([2, false, '직접0%']);
+    expect([picked().length, picked().includes(rest), text(`review-${rest}`)!.includes('직접 뺌')]).toEqual([2, false, true]);
     click(`가상${rest} 배정에 넣기`);
     expect(picked()).toHaveLength(3);
+    // 고른 사람만 '직접 넣음', 함께 유지된 사람은 '자동 추가' (D108)
+    const others = ['A', 'B', 'C'].filter((x) => x !== rest);
+    expect([text(`by-${rest}`), ...others.map((x) => text(`by-${x}`))]).toEqual(['직접 넣음', '자동 추가', '자동 추가']);
     click('변경 저장');
     expect([...stored()[0]!.includeIds!].sort()).toEqual(['A', 'B', 'C']);
+    expect([...stored()[0]!.autoIds!].sort()).toEqual(others);
     expect(stored()[0]).not.toHaveProperty('fixedRates');
     expect(parseBackupValue(appStore.getState().dataset).ok).toBe(true);
+  });
+
+  it('넣거나 뺀 뒤: 그 줄 강조, 함께 바뀐 사람, [되돌리기]로 이전 배정 그대로. 다른 입력을 고치면 사라짐 (D108)', () => {
+    open(data(saved({ plan: EVEN })));
+    const rates = () => ['A', 'B', 'C'].map((x) => screen.queryByTestId(`pick-${x}`)?.textContent);
+    expect([rates(), screen.queryByTestId('include-change')]).toEqual([['27.77%', '27.77%', '27.77%'], null]);
+    click('가상A 배정에서 빼기');
+    const after = rates();
+    expect(after[0]).toBeUndefined();
+    expect(text('include-change')).toBe(`가상A 뺌 · 함께 바뀜: 가상C 27.77% → ${after[2]}, 가상B 27.77% → ${after[1]}되돌리기`);
+    expect([screen.getByTestId('review-A').classList.contains('flash'), screen.getByTestId('pick-B').classList.contains('flash')]).toEqual([true, true]);
+    click('되돌리기');
+    expect([rates(), screen.queryByTestId('include-change'), picked()]).toEqual([['27.77%', '27.77%', '27.77%'], null, ['A', 'B', 'C']]);
+    click('가상A 배정에서 빼기');
+    click('가상A 배정에 넣기');
+    expect(text('include-change')).toMatch(/^가상A 넣음 \(27\.77%\) · 함께 바뀜: 가상C [\d.]+% → 27\.77%/);
+    type('현금 목표 금액', '40000000');
+    expect(screen.queryByTestId('include-change')).toBeNull();
   });
 
   it('참여율을 넣던 칸을 벗어나려고 다른 줄을 누른 것은 배정이 아님. 이름 옆 화살표는 펼치기만', () => {

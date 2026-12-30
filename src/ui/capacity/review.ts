@@ -337,10 +337,41 @@ export function withFixed(s: CapacityScenario, id: string, rate: number | undefi
   if (rate !== undefined) next[id] = rate;
   return Object.keys(next).length > 0 ? { ...rest, fixedRates: next } : rest;
 }
-export function withIncluded(s: CapacityScenario, id: string, on: boolean): CapacityScenario {
-  const { includeIds, ...rest } = s;
+/** auto = 사용자가 고른 것이 아니라 앱이 배정했던 사람을 유지하려고 넣음. 이미 넣은 사람의 표시는 바꾸지 않음 (D108) */
+export function withIncluded(s: CapacityScenario, id: string, on: boolean, auto = false): CapacityScenario {
+  if (on && auto && s.includeIds?.includes(id)) return s;
+  const { includeIds, autoIds, ...rest } = s;
   const next = [...(includeIds ?? []).filter((x) => x !== id), ...(on ? [id] : [])];
-  return next.length > 0 ? { ...rest, includeIds: next } : rest;
+  const autos = [...(autoIds ?? []).filter((x) => x !== id), ...(on && auto ? [id] : [])];
+  return { ...rest, ...(next.length > 0 ? { includeIds: next } : {}), ...(autos.length > 0 ? { autoIds: autos } : {}) };
+}
+/** 배정된 까닭 (D108): 참여율을 직접 넣었거나 [+ 넣기]로 고른 사람 / 앱이 목표·필요 인력에 맞춰 넣은 사람 */
+export const pickedBy = (s: Pick<CapacityScenario, 'fixedRates' | 'includeIds' | 'autoIds'>, id: string): '직접 넣음' | '자동 추가' =>
+  (s.fixedRates?.[id] ?? 0) > 0 || (s.includeIds?.includes(id) && !s.autoIds?.includes(id)) ? '직접 넣음' : '자동 추가';
+
+/** 넣거나 뺀 뒤 달라진 다른 사람 (D108): '가상A 30% → 25%' · '가상B 새로 추가(20%)' · '가상C 빠짐' */
+export interface PlanChange {
+  personId: string;
+  text: string;
+}
+export function planChanges(before: readonly ReviewPick[] | undefined, after: readonly ReviewPick[] | undefined, actor: string, nameOf: (id: string) => string): PlanChange[] {
+  if (!before || !after) return [];
+  const old = new Map(before.map((x) => [x.personId, pickRate(x)]));
+  const now = new Map(after.map((x) => [x.personId, pickRate(x)]));
+  return [...new Set([...old.keys(), ...now.keys()])].flatMap((personId) => {
+    const [a, b] = [old.get(personId), now.get(personId)];
+    if (personId === actor || a === b) return [];
+    return [{ personId, text: `${nameOf(personId)} ${b === undefined ? '빠짐' : a === undefined ? `새로 추가(${b})` : `${a} → ${b}`}` }];
+  });
+}
+const CHANGES_SHOWN = 6;
+export const changesText = (list: readonly PlanChange[]) =>
+  list.length === 0 ? '다른 사람은 그대로' : `함께 바뀜: ${list.slice(0, CHANGES_SHOWN).map((x) => x.text).join(', ')}${list.length > CHANGES_SHOWN ? ` 외 ${list.length - CHANGES_SHOWN}명` : ''}`;
+
+/** 후보 목록에서 찾기·거르기: 띄어 쓴 낱말이 이름이나 직급에 모두 있어야 함 */
+export function findPeople(list: readonly ReviewPerson[], query: string, fund: ReviewPerson['fund'] | 'all'): ReviewPerson[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((p) => (fund === 'all' || p.fund === fund) && words.every((w) => `${p.name} ${p.position ?? ''}`.toLowerCase().includes(w)));
 }
 /** 그 재원의 목표 금액이 있는지 (연차별 목표면 한 연차라도) */
 export const hasTarget = (s: Pick<CapacityScenario, 'targetByYear' | 'targetCash' | 'targetInKind'>, fund: ReviewPerson['fund']): boolean =>
