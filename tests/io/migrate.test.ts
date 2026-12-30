@@ -353,6 +353,20 @@ describe('version 6 → 7 자동 변환 (D44: 추가 과제 여력의 가상 과
   });
 });
 
+describe("version 9 → 10 자동 변환 (D102: '연구 인력' 체크)", () => {
+  it('기존 인원은 전원 켬(값 없음), 버전 번호만 바뀜. 끈 사람은 다시 백업해도 그대로', () => {
+    const v9 = { ...JSON.parse(JSON.stringify(createSampleDataset())), version: 9 };
+    const r = parseBackupValue(v9);
+    expect(r.ok && [r.migratedFrom, r.data.version]).toEqual([9, CURRENT_DATASET_VERSION]);
+    expect(r.ok && { ...r.data, version: 9 }).toEqual(v9);
+    expect(r.ok && r.data.persons.some((p) => p.researcher === false)).toBe(false);
+    const d = createSampleDataset();
+    const off = { ...d, persons: d.persons.map((p, i) => (i === 0 ? { ...p, researcher: false as const } : p)) };
+    const again = parseBackupJson(serializeBackup(off));
+    expect(again.ok && again.data).toEqual(off);
+  });
+});
+
 describe('version 8 → 9 자동 변환 (D84: 사람별 최대 참여율 삭제)', () => {
   const old = (over: object) => ({ id: 'cs', name: '가상 검토안', start: '2027-01-01', end: '2027-12-31', countsTowardLimit: true, rulePresetId: 'default', savedAt: '2026-12-22T10:00', margin: { personCap: 90, limitLast: true }, ...over });
   const v8 = (...capacityScenarios: object[]) => ({ ...JSON.parse(JSON.stringify(createSampleDataset())), version: 8, capacityScenarios });

@@ -34,7 +34,7 @@ export interface SheetView {
   sort?: SheetSort;
   /** 요약 카드로 거르기 */
   filter?: SheetFilter;
-  /** '연구 인력만 보기': 참여 이력 없는 비연구직을 표와 요약에서 뺌 (기본 꺼짐, D101) */
+  /** '연구 인력만 보기': '연구 인력' 체크를 끈 사람을 표와 요약에서 뺌 (기본 꺼짐, D102) */
   researchOnly?: boolean;
 }
 

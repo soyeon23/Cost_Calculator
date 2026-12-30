@@ -362,6 +362,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook, current?: Compa
       position: str(v.position),
       ...(hireDate ? { hireDate } : {}),
       ...(resignDate ? { resignDate } : {}),
+      ...(v.researcher === false ? { researcher: false as const } : {}),
       // 연봉만 아는 사람: 적용 시작을 정하지 않은 이력 1건 (인원·참여율 표와 같음, D50)
       salaryHistory: v.annual === undefined ? [] : [openSalaryRecord(v.annual as number, hireDate ? hireDate.slice(0, 7) : undefined)],
       leaves: [],
@@ -603,7 +604,7 @@ export function parseImportWorkbook(X: XLSXModule, wb: WorkBook, current?: Compa
 
   if (errors.length) return { ok: false, errors: cap(errors) };
 
-  const dataset: Dataset = { version: 9, company, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
+  const dataset: Dataset = { version: 10, company, persons, projects, assignments, externalParticipations: externals, presets: [DEFAULT_PRESET] };
   // 마지막으로 백업 불러오기와 같은 검증(Zod + 참조)을 한 번 더
   const checked = parseBackupValue(dataset);
   if (!checked.ok) return { ok: false, errors: checked.errors.map((reason) => ({ sheet: '(전체)', reason })) };

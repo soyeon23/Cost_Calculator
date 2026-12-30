@@ -49,7 +49,7 @@ function rowsFrom(d) {
   const company = d.company ?? { size: 'sme', specialistRegistered: false };
   return {
     회사: d.company ? [[company.name ?? null, label('회사', 'size', company.size), yn(company.specialistRegistered)]] : [],
-    인력: d.persons.map((p) => [p.name, p.position, v(p.hireDate), annualOnly(p) ?? null, v(p.resignDate)]),
+    인력: d.persons.map((p) => [p.name, p.position, v(p.hireDate), annualOnly(p) ?? null, v(p.resignDate), p.researcher === false ? 'X' : null]),
     급여: d.persons.filter((p) => annualOnly(p) === undefined).flatMap((p) =>
       p.salaryHistory.map((s) => {
         const c = s.components;
@@ -124,7 +124,7 @@ const guide = [
   [],
   ['시트', '내용'],
   ['회사', '회사명, 기업 유형, 전문연구사업자 신고 (한 행, 선택)'],
-  ['인력', '전체 직원: 이름, 직급, 입사일, 연봉, 퇴사일 (이름만 필수)'],
+  ['인력', '전체 직원: 이름, 직급, 입사일, 연봉, 퇴사일, 연구 인력 O/X (이름만 필수)'],
   ['급여', '연봉이 바뀌거나 항목을 나눠 넣을 사람의 급여 이력 (선택)'],
   ['과제', '과제번호별 연차마다 한 행'],
   ['배정', '이름 × 과제번호마다 연차별 참여율'],

@@ -127,8 +127,12 @@ describe('앞으로 줄어드는 잔여 (D101)', () => {
   });
   it('요약 카드와 금액도 앞으로의 값을 함께. 연봉을 가리면 사람별 금액은 없음', () => {
     open(later());
-    expect(text('card-left')).toBe('잔여 합 · 재직 2명 기준약 1.6명분 160%→ 앞으로 약 0.2명분');
-    expect(text('card-amount')).toContain('69,600,000원→ 앞으로 9,600,000원');
+    expect(text('card-left')).toBe('잔여 합 · 재직 2명 기준약 1.6명분 160%가장 빠듯할 때 약 0.2명분?');
+    expect(text('card-amount')).toContain('69,600,000원가장 빠듯할 때 9,600,000원');
+    const tips = screen.getAllByRole('button', { name: '가장 빠듯할 때 설명' });
+    expect(tips).toHaveLength(2);
+    act(() => tips[1]!.focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('사람마다 잔여가 가장 낮아지는 때를 더한 보수적인 값');
     expect(screen.queryByTestId('later-amount-a')).toBeNull();
     showAll();
     expect([text('left-amount-a'), text('left-amount-b')]).toEqual(['48,000,000→ 9,600,000', '21,600,000→ 0']);
@@ -146,38 +150,66 @@ describe('앞으로 줄어드는 잔여 (D101)', () => {
   });
 });
 
-describe('연구 인력만 보기 (D101)', () => {
-  const staff = (): Dataset =>
+describe("'연구 인력' 체크와 연구 인력만 보기 (D102)", () => {
+  /** 이사·수석은 과제 이력이 없음 */
+  const staff = (off: string[] = []): Dataset =>
     base({
       persons: [
-        person({ id: 'a', name: '가상A', position: '선임연구원' }),
+        person({ id: 'a', name: '가상A', position: '이사' }),
         person({ id: 'b', name: '가상B', position: '영업팀장' }),
-        person({ id: 'c', name: '가상C', position: '생산팀장' }), // 과제에 참여 중
-        person({ id: 'e', name: '가상E', position: '' }), // 직급을 모름
-      ],
+        person({ id: 'c', name: '가상C', position: '생산팀장' }),
+        person({ id: 'e', name: '가상E', position: '수석' }),
+      ].map((p) => (off.includes(p.id) ? { ...p, researcher: false as const } : p)),
       assignments: [asg('x', 30, { personId: 'c' })],
     });
   const box = () => within(screen.getByTestId('sheet-research')).getByRole('checkbox') as HTMLInputElement;
-  it('기본 꺼짐. 켜면 참여한 적 없는 비연구직만 표·요약·합계 줄에서 빠지고 누구인지 설명에', () => {
-    open(staff());
+  const offIds = () => appStore.getState().dataset.persons.filter((p) => p.researcher === false).map((p) => p.id);
+  const more = (name: string, item: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `${name} 정보 수정·퇴사·삭제` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+  };
+
+  it('직급·과제 이력과 관계없이 끈 사람만 표·요약·합계 줄에서 빠짐 (이력 없는 이사·수석은 남음, 과제가 있어도 끄면 빠짐)', () => {
+    open(staff(['b', 'c']));
     expect([box().checked, rowIds()]).toEqual([false, ['a', 'b', 'e', 'c']]);
-    expect(text('card-left')).toContain('재직 4명 기준약 3.7명분');
+    fireEvent.click(box());
+    expect(rowIds()).toEqual(['a', 'e']);
+    expect(text('sheet-research')).toContain('연구 인력만 보기 · 2명 숨김');
+    expect(text('card-left')).toContain('재직 2명 기준약 2.0명분');
+    expect(text('sheet-summary')).toContain('연구 인력 2명');
+    act(() => screen.getByRole('button', { name: '연구 인력만 보기 설명' }).focus());
+    expect(screen.getByRole('tooltip').textContent).toContain('끈 사람 2명: 가상B, 가상C');
+  });
+  it("처음에는 전원 켬이라 거를 것이 없음. '⋯'에서 끄면 쓸 수 있고, 다시 켜거나 되돌릴 수 있음", () => {
+    open(staff());
+    expect([box().disabled, offIds()]).toEqual([true, []]);
+    more('가상B', '연구 인력 끄기');
+    expect([box().disabled, offIds()]).toEqual([false, ['b']]);
     fireEvent.click(box());
     expect(rowIds()).toEqual(['a', 'e', 'c']);
-    expect(text('sheet-research')).toContain('연구 인력만 보기 · 1명 숨김');
-    expect(text('card-left')).toContain('재직 3명 기준약 2.7명분');
-    expect(text('sheet-summary')).toContain('연구 인력 3명');
-    act(() => screen.getByRole('button', { name: '연구 인력만 보기 설명' }).focus());
-    expect(screen.getByRole('tooltip').textContent).toContain('빼는 사람: 가상B(영업팀장)');
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+    expect([offIds(), rowIds()]).toEqual([[], ['a', 'b', 'e', 'c']]);
+    more('가상B', '연구 인력 끄기');
+    fireEvent.click(box()); // 켜 둔 '연구 인력만 보기'를 끔
+    more('가상B', '연구 인력 켜기');
+    expect(appStore.getState().dataset.persons.some((p) => 'researcher' in p)).toBe(false);
   });
-  it('뺄 사람이 없으면 단추 없음, 다른 화면에서 그 사람으로 이동하면 풀림', () => {
-    open(staff(), { researchOnly: true });
+  it('여러 명을 골라 한꺼번에 끄고 켬', () => {
+    open(staff());
+    for (const n of ['가상B', '가상C']) fireEvent.click(screen.getByLabelText(`${n} 선택`));
+    const bar = () => within(screen.getByTestId('sheet-picked'));
+    const button = (name: string) => bar().getByRole('button', { name }) as HTMLButtonElement;
+    expect(button('연구 인력 켜기').disabled).toBe(true);
+    fireEvent.click(button('연구 인력 끄기'));
+    expect(offIds()).toEqual(['b', 'c']);
+    fireEvent.click(button('연구 인력 켜기'));
+    expect(offIds()).toEqual([]);
+  });
+  it('다른 화면에서 끈 사람으로 이동하면 거르기가 풀림', () => {
+    open(staff(['b']), { researchOnly: true });
     expect(rowIds()).not.toContain('b');
     act(() => navStore.getState().focus({ kind: 'row', personId: 'b' }));
     expect(rowIds()).toContain('b');
-    cleanup();
-    open(base());
-    expect(screen.queryByTestId('sheet-research')).toBeNull();
   });
 });
 
@@ -219,7 +251,7 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     ]);
     const card = (k: string) => screen.getByTestId(`card-${k}`);
     fireEvent.click(card('low'));
-    expect([rowIds(), card('low').getAttribute('aria-pressed'), text('sheet-filter')]).toEqual([['A'], 'true', '잔여 5% 이하 1명만 표시 전체 보기']);
+    expect([rowIds(), within(card('low')).getByRole('button', { name: '잔여 5% 이하 인원' }).getAttribute('aria-pressed'), text('sheet-filter')]).toEqual([['A'], 'true', '잔여 5% 이하 1명만 표시 전체 보기']);
     expect(text('sheet-summary')).toContain('전체 합계 8명'); // 거르는 중에도 전체 합계
     fireEvent.click(card('amount'));
     expect(rowIds()).toEqual(['B']);
@@ -227,7 +259,8 @@ describe('부록 8명 (기준 시점 2026-12-23)', () => {
     fireEvent.click(card('amount'));
     expect(screen.queryByTestId('sheet-filter')).toBeNull();
     // '잔여 합'은 거를 대상이 없어 누를 수 없음. 빨강은 초과에만
-    expect([card('left').tagName, card('amount').tagName]).toEqual(['DIV', 'BUTTON']);
+    // '잔여 합'은 누를 것이 없고, 나머지는 이름이 단추 (카드 안의 (?)와 겹치지 않게, D102)
+    expect(['left', 'amount'].map((k) => within(card(k)).queryAllByRole('button').filter((b) => b.hasAttribute('aria-pressed')).length)).toEqual([0, 1]);
     expect(card('noSalary').innerHTML).toContain('text-orange-700');
     expect(screen.getByRole('group', { name: '요약' }).innerHTML).not.toContain('red');
   });
@@ -332,10 +365,12 @@ describe('표 보기', () => {
     // 연봉을 가린 동안에는 연봉·추가 가능 인건비 열이 없음 (D82)
     expect(heads()).toEqual(['이름', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '3책5공 ?', '상태', '메뉴']);
     showAll();
-    expect(heads()).toEqual(['이름', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공 ?', '상태', '메뉴']);
+    // 연봉을 보이면 '상태'는 열 대신 이름 칸 안에, 정렬은 이름 옆 '상태'로 (D102)
+    expect(heads()).toEqual(['이름 · 상태', '연봉', `과제X${SPAN}`, `과제Y${SPAN}`, '합계', '잔여', '추가 가능 인건비', '3책5공 ?', '메뉴']);
+    expect(document.querySelector('[data-cell="0-0"]')!.querySelector('[data-testid^="state-"]')).not.toBeNull();
     fireEvent.change(screen.getByLabelText('과제로 거르기'), { target: { value: 'y' } });
     for (const c of ['직급', '입사일', '퇴사일', '지급구분']) fireEvent.click(screen.getByLabelText(c));
-    expect(heads().slice(0, 7)).toEqual(['이름', '직급', '입사일', '연봉', '퇴사일', '지급구분', `과제Y${SPAN}`]);
+    expect(heads().slice(0, 7)).toEqual(['이름 · 상태', '직급', '입사일', '연봉', '퇴사일', '지급구분', `과제Y${SPAN}`]);
     // 잔여가 큰 가상B가 첫 줄
     expect(document.querySelector('[data-cell="0-5"]')!.textContent).toBe('-');
     expect([...document.querySelectorAll('[data-cell="1-5"] [data-fund]')].map((x) => x.textContent)).toEqual(['현금', '현물']);
@@ -484,7 +519,7 @@ describe('사람 칸', () => {
     fireEvent.click(name);
     expect(navStore.getState().panel).toEqual({ kind: 'person', id: 'a' });
     fireEvent.contextMenu(name);
-    expect(within(screen.getByRole('menu', { name: '가상A 메뉴' })).getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['모든 과제 배정', '정보 수정', '퇴사 처리', '삭제']);
+    expect(within(screen.getByRole('menu', { name: '가상A 메뉴' })).getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['모든 과제 배정', '정보 수정', '퇴사 처리', '연구 인력 끄기', '삭제']);
   });
 });
 
@@ -495,7 +530,7 @@ describe('사람 삭제·퇴사 처리 (D83)', () => {
   const more = (name: string, item: string) => {
     fireEvent.click(screen.getByRole('button', { name: `${name} 정보 수정·퇴사·삭제` }));
     const menu = within(screen.getByRole('menu', { name: `${name} 메뉴` }));
-    expect(menu.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['정보 수정', '퇴사 처리', '삭제']);
+    expect(menu.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['정보 수정', '퇴사 처리', '연구 인력 끄기', '삭제']);
     fireEvent.click(menu.getByRole('menuitem', { name: item }));
   };
   const dlg = (name: string) => within(screen.getByRole('dialog', { name }));

@@ -671,7 +671,7 @@ function LineEditor(props: {
           </div>
         );
       })}
-      {!bad && linesOverlap(lines) && <p className="text-orange-700">기간이 겹치는 달은 참여율을 더해서 계산</p>}
+      {!bad && linesOverlap(lines) && <p className="text-slate-600">기간이 겹치는 달은 참여율을 더해서 계산</p>}
     </div>
   );
 }

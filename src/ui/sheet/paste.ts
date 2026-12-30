@@ -119,7 +119,7 @@ function readFund(text: string): 'cash' | 'inKind' | undefined {
 
 const norm = (t: string) => t.replace(/\s+/g, '').toLowerCase();
 const plain = (t: string) => t.replace(/\(.*?\)|\*/g, '').trim();
-const FIELD_BY_LABEL = new Map(COLUMNS.map((c) => [COLUMN_LABEL[c], c]));
+const FIELD_BY_LABEL = new Map<string, Column>([...COLUMNS.map((c) => [COLUMN_LABEL[c], c] as const), ['연구인력', 'researcher']]);
 
 /** 연봉의 적용 시작 월 (연봉만 수정할 때만 씀, D90) */
 const FROM_HEAD = /^(연봉)?적용(시작)?(연?월|일)$|^(연봉)?적용시작$/;

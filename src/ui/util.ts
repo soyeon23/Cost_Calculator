@@ -88,13 +88,13 @@ export const inputCls =
   'h-7 rounded-md border border-sage-300 bg-white px-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500';
 
 /**
- * 참여율 합계의 상태 색 (D82): 상한의 80% 미만 = 색 없음, 80% 이상 = 주황, 정확히 상한 = 진한 회색, 초과 = 빨강.
- * 꽉 찬 상태를 좋아 보이는 초록으로 표시하지 않는다.
+ * 참여율 합계의 상태 (D82): 상한의 80% 미만 · 80% 이상 · 정확히 상한 · 초과. 초과만 빨강이고, 상한까지 찬 것은 정상이라 회색으로만 구분한다.
+ * 주황은 주의에만 쓴다 (D103). 꽉 찬 상태를 좋아 보이는 초록으로 표시하지 않는다.
  */
 export type RateTone = 'normal' | 'warn' | 'full' | 'over';
 export const rateTone = (totalBp: number, limitBp: number): RateTone => (totalBp > limitBp ? 'over' : totalBp === limitBp ? 'full' : totalBp >= limitBp * 0.8 ? 'warn' : 'normal');
-export const RATE_TONE_TEXT: Record<RateTone, string> = { normal: '', warn: 'text-orange-700', full: 'rounded px-1 text-slate-900 ring-1 ring-slate-600', over: 'text-red-700' };
-export const RATE_TONE_FILL: Record<RateTone, string> = { normal: 'bg-slate-400', warn: 'bg-orange-500', full: 'bg-slate-700', over: 'bg-red-700' };
+export const RATE_TONE_TEXT: Record<RateTone, string> = { normal: '', warn: '', full: 'rounded px-1 text-slate-900 ring-1 ring-slate-600', over: 'text-red-700' };
+export const RATE_TONE_FILL: Record<RateTone, string> = { normal: 'bg-slate-400', warn: 'bg-slate-500', full: 'bg-slate-700', over: 'bg-red-700' };
 
 /** 오류·경고 색 (빨강·주황만) */
 export const LEVEL_TEXT = { error: 'text-red-700', warning: 'text-orange-700', info: 'text-slate-500' } as const;

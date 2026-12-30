@@ -163,6 +163,23 @@ describe('범위 맞추기', () => {
   });
 });
 
+describe("'연구 인력' 열 (D102)", () => {
+  const offIn = (d: Dataset) => d.persons.filter((p) => p.researcher === false).map((p) => p.name);
+  it('O/X로 켜고 끔. 빈칸은 기존 값 유지, 새 사람의 빈칸은 켬, 읽을 수 없으면 바꾸지 않고 알림', () => {
+    const d = base();
+    const start = { ...d, persons: d.persons.map((p) => (p.id === 'b' || p.id === 'c' ? { ...p, researcher: false as const } : p)) };
+    for (const head of ['연구 인력', '연구인력(O/X)']) {
+      const p = plan(start, `이름\t${head}\n가상A\tx\n가상B\tO\n가상C\t\n가상D\tX\n가상E\t`);
+      expect(p.problems).toEqual([]);
+      expect(p.changes.filter((c) => c.column === '연구 인력').map((c) => [c.person, c.from, c.to]).slice(0, 2)).toEqual([['가상A', 'O', 'X'], ['가상B', 'X', 'O']]);
+      expect(offIn(p.apply(start))).toEqual(['가상A', '가상C', '가상D']);
+    }
+    const bad = plan(start, '이름\t연구 인력\n가상A\t모름');
+    expect(bad.problems).toMatchObject([{ column: '연구 인력', text: '모름' }]);
+    expect(offIn(bad.apply(start))).toEqual(['가상B', '가상C']);
+  });
+});
+
 describe('회사 시트 그대로', () => {
   it('부록: 이름 | 과제X | 과제Y 표를 머리글까지 붙여넣으면 합계·잔여가 부록과 같음. 합계 줄은 사람으로 만들지 않음', () => {
     const d = { ...appendixData(), persons: [], assignments: [] };

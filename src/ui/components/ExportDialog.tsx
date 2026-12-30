@@ -55,7 +55,7 @@ function Dialog() {
           <li>참여율 현황 · 기준 시점 {date} · 과제 필터와 관계없이 전체 과제{view.showEnded || columns === 'all' ? '' : '(기준 시점에 끝난 과제는 뺌)'} · 전체 인원, 화면의 정렬 순서{view.assumed && assumed > 0 ? ` · 가정 ${assumed}건 포함` : ''}</li>
           <li>{reviews > 0 ? `신규 과제 검토 · 저장한 검토안 ${reviews}건` : '신규 과제 검토 · 저장한 검토안 없음'}</li>
           {withCost && <li>급여 정산 · 계상표 · 인원별 · 검증결과 · 협약 양식 · 정보</li>}
-          {settlement && !withCost && <li className="list-none text-orange-700">급여 정산 시트는 사람별 금액이 들어 있어 뺌</li>}
+          {settlement && !withCost && <li className="list-none text-slate-600">급여 정산 시트는 사람별 금액이 들어 있어 뺌</li>}
         </ul>
         <fieldset className="space-y-1.5 rounded-lg border border-sage-200 p-3">
           <legend className="px-1 text-[13px] font-medium text-slate-600">열 (참여율 현황)</legend>

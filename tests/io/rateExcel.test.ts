@@ -92,6 +92,16 @@ describe('참여율 현황 시트', () => {
     expect(rows('신규 과제 검토_2027 신규_과제').find((r) => r[0] === '더 넣을 수 있음 합(%)')![2]).toBe('약 17.6명분');
   });
 
+  it("'연구 인력' 열은 끈 사람이 있을 때만, 다시 붙여넣어도 바뀌는 칸 없음 (D102)", () => {
+    expect(read(appendixData()).rows('참여율 현황')[4]).not.toContain('연구 인력');
+    const d = appendixData({ persons: (p) => (p.id === 'B' ? { ...p, researcher: false } : p) });
+    const t = read(d).rows('참여율 현황');
+    const at = t[4]!.indexOf('연구 인력');
+    expect(['가상A', '가상B'].map((n) => t.find((r) => r[0] === n)![at])).toEqual(['O', 'X']);
+    const plan = planPaste(d, { cells: t.slice(4).map((r) => r.map((c) => (c === null ? '' : String(c)))), cols: visibleColumns(d, { date: TODAY }), ym: '2026-12', newId: () => 'n' });
+    expect(plan.changes).toEqual([]);
+  });
+
   it('이 시트의 표를 그대로 붙여넣으면 바뀌는 칸이 없음 (머리글을 모두 알아봄)', () => {
     const d = appendixData();
     const cells = read(d).rows('참여율 현황').slice(4).map((r) => r.map((c) => (c === null ? '' : String(c))));
@@ -109,7 +119,7 @@ it("앞으로 줄어드는 잔여 (D101): 해당하는 사람이 있으면 연�
   const at = t[4]!.indexOf('앞으로 줄어드는 잔여');
   const row = (name: string) => t.find((r) => r[0] === name)!;
   expect([row('가상C')[at - 1], row('가상C')[at], row('가상E')[at]]).toEqual([100, '2027-03부터 82%', null]);
-  expect(row('합계').at(-1)).toContain('잔여 약 4.2명분(앞으로 1명이 줄어 약 4.0명분)');
+  expect(row('합계').at(-1)).toContain('잔여 약 4.2명분(가장 빠듯할 때 약 4.0명분)');
   const plan = planPaste(d, { cells: t.slice(4).map((r) => r.map((c) => (c === null ? '' : String(c)))), cols: visibleColumns(d, { date: TODAY }), ym: '2026-12', newId: () => 'n' });
   expect(plan.problems.map((x) => x.column)).toEqual(['비고', '이름']);
 });

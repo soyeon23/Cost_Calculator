@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseClipboard, readWon, rowErrors, toPersons, toRow, type PeopleRow } from '../../src/ui/people/model';
 import { person, salary } from '../engine/fixtures';
 
-const row = (x: Partial<PeopleRow>): PeopleRow => ({ id: 'r', name: '', position: '', hireDate: '', annual: '', resignDate: '', ...x });
+const row = (x: Partial<PeopleRow>): PeopleRow => ({ id: 'r', name: '', position: '', hireDate: '', annual: '', resignDate: '', researcher: '', ...x });
 
 describe('칸 읽기', () => {
   it('탭·줄바꿈, 따옴표 칸, 끝의 빈 줄', () => {

@@ -7,9 +7,11 @@ import type { Person } from '../../domain/types';
 import { annualTotal, salaryForMonth } from '../../engine/cost';
 import { createQuickPerson, normalizeDateInput, setLatestBaseSalary, sortedHistory } from '../calculator/model';
 
-export const COLUMNS = ['name', 'position', 'hireDate', 'annual', 'resignDate'] as const;
+export const COLUMNS = ['name', 'position', 'hireDate', 'annual', 'resignDate', 'researcher'] as const;
 export type Column = (typeof COLUMNS)[number];
-export const COLUMN_LABEL: Record<Column, string> = { name: '이름', position: '직급', hireDate: '입사일', annual: '연봉', resignDate: '퇴사일' };
+/** 참여율 현황 표에 칸이 있는 열. '연구 인력'은 붙여넣기로만 읽음 (표에서는 '⋯' 메뉴와 여러 명 선택, D102) */
+export type FieldColumn = Exclude<Column, 'researcher'>;
+export const COLUMN_LABEL: Record<Column, string> = { name: '이름', position: '직급', hireDate: '입사일', annual: '연봉', resignDate: '퇴사일', researcher: '연구 인력' };
 
 export interface PeopleRow {
   id: string;
@@ -18,8 +20,23 @@ export interface PeopleRow {
   hireDate: string;
   annual: string;
   resignDate: string;
+  /** 'O' · 'X'. 새 사람의 빈칸은 O */
+  researcher: string;
   /** 연봉을 이 표에서 고칠 수 없는 이유 (급여 이력 여러 건·항목별 입력). 있으면 연봉 칸은 표시만 */
   locked?: string;
+}
+
+/** '연구 인력' 체크 (D102): 끈 사람만 아님. 직급이나 참여 이력으로 짐작하지 않는다 */
+export const isResearcher = (p: Pick<Person, 'researcher'>): boolean => p.researcher !== false;
+export function setResearcher(p: Person, on: boolean): Person {
+  if (isResearcher(p) === on) return p;
+  const { researcher: _old, ...rest } = p;
+  return on ? rest : { ...rest, researcher: false };
+}
+/** O/X 글자 읽기. 읽을 수 없으면 undefined */
+function readMark(text: string): 'O' | 'X' | undefined {
+  const t = text.trim().toUpperCase();
+  return /^([OYㅇ○◯]|예|TRUE|1)$/.test(t) ? 'O' : /^([XN×✕]|아니오|FALSE|0)$/.test(t) ? 'X' : undefined;
 }
 
 /** 표에서 연봉을 고칠 수 없는 이유. 급여 이력이 1건이고 기본급만 있으면 undefined */
@@ -45,11 +62,12 @@ export function toRow(p: Person, ym: string): PeopleRow {
     hireDate: p.hireDate ?? '',
     annual: annual === undefined ? '' : annual.toLocaleString('ko-KR'),
     resignDate: p.resignDate ?? '',
+    researcher: isResearcher(p) ? 'O' : 'X',
     ...(locked ? { locked } : {}),
   };
 }
 
-export const emptyRow = (id: string): PeopleRow => ({ id, name: '', position: '', hireDate: '', annual: '', resignDate: '' });
+export const emptyRow = (id: string): PeopleRow => ({ id, name: '', position: '', hireDate: '', annual: '', resignDate: '', researcher: '' });
 export const isBlank = (r: PeopleRow) => COLUMNS.every((c) => r[c].trim() === '');
 
 /** 연봉 글자 → 원. 쉼표·공백·끝의 '원' 허용. 빈칸은 undefined, 읽을 수 없으면 null */
@@ -97,6 +115,7 @@ export function tidy(col: Column, text: string): string {
     const n = readWon(t);
     return typeof n === 'number' ? n.toLocaleString('ko-KR') : t;
   }
+  if (col === 'researcher') return readMark(t) ?? t;
   return t;
 }
 
@@ -107,6 +126,7 @@ export function rowErrors(r: PeopleRow): Partial<Record<Column, string>> {
   if (r.name.trim() === '') e.name = '이름을 넣으세요';
   for (const c of ['hireDate', 'resignDate'] as const) if (r[c].trim() && !readDate(r[c]).ok) e[c] = DATE_HINT;
   if (!r.locked && readWon(r.annual) === null) e.annual = '숫자(원)로 넣으세요(예: 48,000,000)';
+  if (r.researcher.trim() && !readMark(r.researcher)) e.researcher = 'O 또는 X로 쓰세요';
   if (!e.hireDate && !e.resignDate && r.hireDate.trim() && r.resignDate.trim() && normalizeDateInput(r.resignDate, 'end') < normalizeDateInput(r.hireDate, 'start'))
     e.resignDate = '입사일보다 뒤여야 함';
   return e;
@@ -128,7 +148,7 @@ export function toPersons(rows: readonly PeopleRow[], current: readonly Person[]
     .map((r) => {
       const annual = readWon(r.annual) || undefined; // 0원은 미입력으로 봄
       const old = byId.get(r.id);
-      if (!old) return createQuickPerson(r.id, { ...r, annual });
+      if (!old) return setResearcher(createQuickPerson(r.id, { ...r, annual }), readMark(r.researcher) !== 'X');
       return applyRow(old, r, annual, ym);
     });
 }
@@ -139,14 +159,17 @@ function applyRow(old: Person, r: PeopleRow, annual: number | undefined, ym: str
   const { hireDate: _h, resignDate: _r, hireDateEstimated, ...rest } = old;
   const hireDate = r.hireDate.trim() ? normalizeDateInput(r.hireDate, 'start') : undefined;
   const resignDate = r.resignDate.trim() ? normalizeDateInput(r.resignDate, 'end') : undefined;
-  const next: Person = {
-    ...rest,
-    name: r.name.trim(),
-    position: r.position.trim(),
-    ...(hireDate ? { hireDate } : {}),
-    ...(resignDate ? { resignDate } : {}),
-    ...(hireDateEstimated && hireDate === old.hireDate ? { hireDateEstimated } : {}),
-  };
+  const next = setResearcher(
+    {
+      ...rest,
+      name: r.name.trim(),
+      position: r.position.trim(),
+      ...(hireDate ? { hireDate } : {}),
+      ...(resignDate ? { resignDate } : {}),
+      ...(hireDateEstimated && hireDate === old.hireDate ? { hireDateEstimated } : {}),
+    },
+    readMark(r.researcher) !== 'X',
+  );
   return r.locked || before.annual === r.annual ? next : setAnnual(next, annual);
 }
 

@@ -1,5 +1,5 @@
 /** 참여율 현황의 줄 순서와 요약 카드 필터 (D82). 화면용 순수 함수, 값은 모두 engine/rateStatus.ts에서 받는다 */
-import type { Dataset, Person } from '../../domain/types';
+import type { Person } from '../../domain/types';
 import type { RateStatus } from '../../engine/rateStatus';
 
 /** 열 key(과제 열은 과제 id) 또는 total · left · amount · limit · state */
@@ -24,15 +24,6 @@ export function matches(filter: SheetFilter, s: RateStatus): boolean {
   if (s.presence !== 'active') return false;
   if (filter === 'amount') return (s.amount ?? 0) > 0;
   return filter === 'low' ? isLow(s) : s.amount === undefined;
-}
-
-/**
- * '연구 인력만 보기' (D101): 과제에 참여한 적이 있거나(외부 과제 포함), 직급에 '연구'가 들어가거나, 연구책임자 가능으로 표시한 사람.
- * 직급이 비어 있으면 알 수 없으므로 숨기지 않는다.
- */
-export function isResearcher(d: Pick<Dataset, 'assignments' | 'externalParticipations'>, p: Person): boolean {
-  const position = p.position.trim();
-  return position === '' || position.includes('연구') || p.piCapable === true || [...d.assignments, ...d.externalParticipations].some((x) => x.personId === p.id);
 }
 
 type SortValue = string | number | undefined;

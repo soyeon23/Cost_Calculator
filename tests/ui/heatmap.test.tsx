@@ -32,18 +32,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const rows = () => screen.getAllByTestId(/^heat-/).map((r) => r.dataset.testid!.slice(5));
+const rows = () => screen.queryAllByTestId(/^heat-/).map((r) => r.dataset.testid!.slice(5));
 const cell = (id: string, month: string) => within(screen.getByTestId(`heat-${id}`)).getByLabelText(new RegExp(`^${id} ${month} `));
 const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
 
 describe('월별 히트맵', () => {
-  it('80% 미만은 칠하지 않고, 80~99% 주황, 정확히 100% 진한 회색, 빨강은 초과에만', () => {
+  it('초과만 빨강, 나머지는 회색 한 가지의 농도(50% 미만 · 80% 미만 · 100% 미만 · 100%). 주황은 쓰지 않음 (D103)', () => {
     const of = (id: string) => cell(id, '2026-12');
+    const color = (id: string) => /bg-\S+/.exec(of(id).className)![0];
     expect(['p79', 'p80', 'p100', 'p101'].map((id) => of(id).dataset.tone)).toEqual(['normal', 'warn', 'full', 'over']);
-    expect(of('p79').className).toContain('bg-white');
-    expect(of('p80').className).toContain('bg-orange');
-    expect(['p79', 'p80', 'p100'].some((id) => /red|brand-(?!700)/.test(of(id).className))).toBe(false);
-    expect(of('p101').className).toContain('bg-red');
+    expect(['p81next', 'p79', 'p80', 'p100', 'p101'].map(color)).toEqual(['bg-white', 'bg-slate-100', 'bg-slate-200', 'bg-slate-300', 'bg-red-600']);
+    expect(screen.getByTestId('heatmap').innerHTML).not.toContain('orange');
+  });
+
+  it('배정이 남은 퇴사 후 달은 빗금 + 숫자, 확인 필요에 포함. 범례는 4가지', () => {
+    const d = appStore.getState().dataset;
+    act(() => appStore.getState().replaceDataset({ ...d, persons: d.persons.map((p) => (p.id === 'p79' ? { ...p, resignDate: '2026-10-31' } : p)) }));
+    expect([cell('p79', '2026-10').className.includes('hatch'), cell('p79', '2026-11').className.includes('hatch'), cell('p79', '2026-11').textContent]).toEqual([false, true, '79.99']);
+    fireEvent.click(screen.getByLabelText('확인 필요한 사람만'));
+    expect(rows()).toEqual(['p79', 'p101']);
+    expect(screen.getByRole('group', { name: '범례' }).textContent).toBe('칸 = 그 달 참여율 합계(%)0100%초과과제 수 초과퇴사 후 · 휴직 등 제외?');
   });
 
   it('배정 없는 사람은 숨기고, 누르면 펼침', () => {
@@ -54,14 +62,15 @@ describe('월별 히트맵', () => {
     expect(rows()).not.toContain('none');
   });
 
-  it("'확인 필요한 사람만'은 고른 연도 안에서 80% 이상·초과인 사람", () => {
+  it("'확인 필요한 사람만'은 고른 연도 안에서 초과 등 고칠 것이 있는 사람. 100%까지 찬 사람은 정상 (D103)", () => {
     fireEvent.click(screen.getByLabelText('확인 필요한 사람만'));
-    expect(rows()).toEqual(['p80', 'p100', 'p101', 'p81next']);
+    expect(rows()).toEqual(['p101']);
     fireEvent.change(screen.getByLabelText('연도'), { target: { value: '2026' } });
-    expect(rows()).toEqual(['p80', 'p100', 'p101']);
+    expect(rows()).toEqual(['p101']);
     expect(heads()).toHaveLength(1 + 1 + 12);
     fireEvent.change(screen.getByLabelText('연도'), { target: { value: '2027' } });
-    expect(rows()).toEqual(['p81next']);
+    expect(rows()).toEqual([]);
+    expect(screen.getByText('확인 필요한 사람 없음')).toBeTruthy();
   });
 
   it('이번 달 열에 세로선, 이름 열 고정', () => {

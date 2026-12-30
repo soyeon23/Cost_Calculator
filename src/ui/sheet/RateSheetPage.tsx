@@ -31,12 +31,12 @@ import { SampleBanner } from '../components/SampleBanner';
 import { HIDE_NOTE, PERSON_AMOUNT_NOTE, RevealAllButton } from '../components/Secret';
 import { confirmLead } from '../confirmLead';
 import { navStore, useNav } from '../nav';
-import { duplicateNames } from '../people/model';
+import { duplicateNames, isResearcher, setResearcher } from '../people/model';
 import { RemovePeopleDialog, ResignDialog } from '../people/PeopleDialogs';
 import { btn, cx, fmtNum, getReport, inputCls, newId, RATE_TONE_TEXT, rateTone, todayDate } from '../util';
 import { CellMenu, type MenuGroup } from './CellMenu';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, OPTIONAL_LABEL, pairText, projectName, rateColumn, rateLabel, ROLE_LABEL, visibleColumns, type RateColumn, type SheetCol } from './model';
-import { isLow, isResearcher, matches, nextSort } from './order';
+import { isLow, matches, nextSort } from './order';
 import { fundAttrs, hiddenColumnsIn, looksLikeRatio } from './paste';
 import { dropParts, MIXED_FUND_TAG, OVER_TAG, screenSort, sheetOrder, stepLines, underMinTag, YEAR_CHECK_TAG } from './screen';
 import { FILTER_LABEL, GAIN_NOTE, SheetCards } from './SummaryCards';
@@ -89,8 +89,8 @@ export function RateSheetPage() {
   const extra = useMemo(() => (showAssumed ? assumedColumns(whole, date) : []), [whole, showAssumed, date]);
   const status = useMemo(() => computeRateStatus(whole, date), [whole, date]);
   const result = getReport(whole);
-  // '연구 인력만 보기' (D101): 표·요약 카드·합계 줄에서 함께 뺌. 뺄 사람이 없으면 단추도 없음
-  const others = useMemo(() => new Map(d.persons.filter((p) => !isResearcher(d, p)).map((p) => [p.id, p])), [d]);
+  // '연구 인력만 보기' (D102): '연구 인력' 체크를 끈 사람을 표·요약 카드·합계 줄에서 함께 뺌
+  const others = useMemo(() => new Map(d.persons.filter((p) => !isResearcher(p)).map((p) => [p.id, p])), [d]);
   const researchOnly = view.researchOnly === true && others.size > 0;
   const statusList = useMemo(() => [...status].filter(([id]) => !researchOnly || !others.has(id)).map(([, s]) => s), [status, researchOnly, others]);
   const summary = useMemo(() => summarizeRates(statusList), [statusList]);
@@ -116,7 +116,7 @@ export function RateSheetPage() {
     [d, whole, status, sort, filter, date, researchOnly, others],
   );
   // 칸을 고칠 때마다 줄이 옮겨 다니지 않게, 정렬·필터·기준 시점·인원이 바뀔 때만 순서를 다시 정한다
-  const orderKey = JSON.stringify([sort, filter, date, showAssumed, researchOnly, d.persons.map((p) => p.id)]);
+  const orderKey = JSON.stringify([sort, filter, date, showAssumed, researchOnly && [...others.keys()], d.persons.map((p) => p.id)]);
   const [kept, setKept] = useState({ key: orderKey, ids: fresh });
   if (kept.key !== orderKey) setKept({ key: orderKey, ids: fresh });
   const keptIds = kept.key === orderKey ? kept.ids : fresh;
@@ -148,6 +148,10 @@ export function RateSheetPage() {
   /** 사람 정보 바꾸기. 입사일·퇴사일이 바뀌면 자동 기간 배정도 다시 맞춤 */
   const savePerson = (next: Person, what: string) => edit(what, (x) => refitted({ ...x, persons: x.persons.map((p) => (p.id === next.id ? next : p)) }));
 
+  /** '연구 인력' 체크를 여러 명 한꺼번에 (D102) */
+  const markResearch = (ids: readonly string[], on: boolean) =>
+    edit(`${ids.length === 1 ? byId.get(ids[0]!)?.name : `${ids.length}명`} 연구 인력 ${on ? '켜기' : '끄기'}`, (x) => ({ ...x, persons: x.persons.map((p) => (ids.includes(p.id) ? setResearcher(p, on) : p)) }));
+
   const openAssign = (p: Person, c?: RateColumn) => navStore.getState().openAssign({ personId: p.id, ...(c ? { projectId: c.projectId } : {}) });
   /** 줄 끝 '⋯' 메뉴 (D83). 이름 칸의 오른쪽 클릭 메뉴에는 '모든 과제 배정'도 */
   const rowMenu = (p: Person): MenuGroup[] => [
@@ -155,6 +159,7 @@ export function RateSheetPage() {
       items: [
         { label: '정보 수정', onSelect: () => navStore.getState().openPanel({ kind: 'person', id: p.id }) },
         { label: '퇴사 처리', onSelect: () => setResigning(p.id) },
+        { label: isResearcher(p) ? '연구 인력 끄기' : '연구 인력 켜기', onSelect: () => markResearch([p.id], !isResearcher(p)) },
       ],
     },
     { items: [{ label: '삭제', danger: true, onSelect: () => setRemoving([p.id]) }] },
@@ -238,8 +243,8 @@ export function RateSheetPage() {
     focusCell(area.current, row + dy, row + dy === rows.length ? 0 : next);
   };
 
-  /** 이름 뒤의 열 수: 합계 · 잔여 · (추가 가능 인건비) · 3책5공 · 상태 · 메뉴 */
-  const tailSpan = columns.length - 1 + extra.length + (showPay ? 6 : 5);
+  /** 이름 뒤의 열 수: 합계 · 잔여 · 3책5공 · 메뉴 + 상태(연봉을 가렸을 때) 또는 추가 가능 인건비(보일 때) */
+  const tailSpan = columns.length - 1 + extra.length + 5;
 
   return (
     <div ref={area} className="mx-auto max-w-[1600px] space-y-2">
@@ -291,15 +296,15 @@ export function RateSheetPage() {
             hint={`합계 = ${date}에 진행 중인 과제의 참여율 합(외부 과제 포함)\n잔여 = 상한 − 합계\n'→ 3월부터 20%' = 이미 넣은 과제 때문에 그때부터 줄어드는 잔여\n추가 가능 인건비 = 연봉 × 잔여, 12개월 기준\n${PERSON_AMOUNT_NOTE}`}
           />
         </span>
-        {others.size > 0 && (
+        {d.persons.length > 0 && (
           <span className="inline-flex items-center gap-1" data-testid="sheet-research">
-            <label className="flex items-center gap-1">
-              <input type="checkbox" checked={researchOnly} onChange={(e) => setSheet({ researchOnly: e.target.checked })} />
+            <label className={cx('flex items-center gap-1', others.size === 0 && 'text-slate-400')}>
+              <input type="checkbox" disabled={others.size === 0} checked={researchOnly} onChange={(e) => setSheet({ researchOnly: e.target.checked })} />
               연구 인력만 보기{researchOnly && ` · ${others.size}명 숨김`}
             </label>
             <InfoTip
               label="연구 인력만 보기 설명"
-              hint={`과제에 참여한 적이 없고 직급에 '연구'가 없는 사람을 표와 요약에서 뺌\n빼는 사람: ${[...others.values()].map((p) => `${p.name}(${p.position})`).join(', ')}\n직급이 빈 사람은 그대로 보임 · 엑셀에는 늘 전체 인원`}
+              hint={`'연구 인력' 체크를 끈 사람을 표와 요약에서 뺌 (처음에는 모두 켬)\n${others.size > 0 ? `끈 사람 ${others.size}명: ${[...others.values()].map((p) => p.name || '(이름 없음)').join(', ')}` : '지금은 끈 사람 없음'}\n끄고 켜기: 줄 끝 '⋯', 여러 명 선택, 인력 정보 · 엑셀에는 늘 전체 인원`}
             />
           </span>
         )}
@@ -334,6 +339,11 @@ export function RateSheetPage() {
         {picked.length > 0 && (
           <span data-testid="sheet-picked" className="ml-auto inline-flex items-center gap-2">
             <span className="font-semibold text-slate-900">{picked.length}명 선택</span>
+            {([true, false] as const).map((on) => (
+              <button key={String(on)} type="button" className={cx(btn.base, btn.secondary)} disabled={picked.every((id) => isResearcher(byId.get(id)!) === on)} onClick={() => markResearch(picked, on)}>
+                연구 인력 {on ? '켜기' : '끄기'}
+              </button>
+            ))}
             <button type="button" className={cx(btn.base, btn.danger)} onClick={() => setRemoving(picked)}>
               선택한 사람 삭제
             </button>
@@ -354,6 +364,7 @@ export function RateSheetPage() {
                   col={c}
                   code={c.kind === 'rate' ? d.projects.find((x) => x.id === c.projectId)?.code : undefined}
                   lead={c.kind === 'name' && rows.length > 0 && <PickBox label="보이는 사람 모두 선택" checked={picked.length === rows.length} onChange={(on) => pick(rows.map((p) => p.id), on)} />}
+                  tip={c.kind === 'name' && showPay && <SortButton {...head('state')}>상태</SortButton>}
                   {...head(c.key)}
                 />
               ))}
@@ -374,7 +385,7 @@ export function RateSheetPage() {
               <SortHead {...head('limit')} className={cx(showPay && 'w-12 leading-5 whitespace-normal!')} tip={<LimitTip presets={d.presets} />}>
                 3책5공
               </SortHead>
-              <SortHead {...head('state')}>상태</SortHead>
+              {!showPay && <SortHead {...head('state')}>상태</SortHead>}
               <th scope="col" className={cx(TH, 'right-0 z-20 w-8 px-0!')}>
                 <span className="sr-only">메뉴</span>
               </th>
@@ -387,6 +398,25 @@ export function RateSheetPage() {
               const over = monthRanges(overMonths(p.id));
               const low = isLow(s);
               const under = underMin.filter((x) => x.personId === p.id);
+              const tags = (
+                <>
+                  {e.status !== '참여 중' && <HintTag text={e.status} hint={employmentReason(d, p, scope)} />}
+                  {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, scope)} />}
+                  {over.length > 0 ? (
+                    <HintTag tone="error" text={OVER_TAG} hint={`월 참여율 합계가 상한을 넘는 달: ${fmtRanges(over, 5)}`} />
+                  ) : (
+                    s.checkYears && <HintTag text={YEAR_CHECK_TAG} hint={YEAR_CHECK_HINT} />
+                  )}
+                  {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text={MIXED_FUND_TAG} hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
+                  {under.length > 0 && (
+                    <HintTag
+                      tone="warning"
+                      text={underMinTag(under)}
+                      hint={`${under.map((x) => `${projectName(d.projects.find((y) => y.id === x.projectId)!)}: ${x.rate}% · 이 과제의 최소 참여율 ${x.min}% (공고 기준, 과제 정보에서 변경)`).join('\n')}\n참여율은 0%(불참) 또는 최소 참여율 이상이어야 함 · 데이터는 바꾸지 않음`}
+                    />
+                  )}
+                </>
+              );
               return (
                 <tr key={p.id} id={`sheet-${p.id}`} data-testid={`sheet-row-${p.id}`} className={low ? 'bg-orange-50' : undefined}>
                   {columns.map((c, k) => (
@@ -394,8 +424,16 @@ export function RateSheetPage() {
                       {c.kind === 'name' ? (
                         <span className="flex items-center">
                           <PickBox label={`${p.name || '(이름 없음)'} 선택`} checked={selected.has(p.id)} onChange={(on) => pick([p.id], on)} />
-                          <span>
-                            <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
+                          {/* 연봉을 보이면 '상태' 열 대신 이름 옆에, 좁으면 이름 아래 줄에 (D102) */}
+                          <span className="flex flex-wrap items-center gap-x-1.5">
+                            <span>
+                              <NameCell person={p} duplicate={duplicates.has(p.name.trim())} onMove={(dx, dy) => move(i, k, dx, dy)} onContextMenu={(ev) => openMenu(ev, p.name, personMenu(p))} />
+                            </span>
+                            {showPay && (
+                              <span className="inline-flex flex-wrap items-center gap-1 leading-4" data-testid={`state-${p.id}`}>
+                                {tags}
+                              </span>
+                            )}
                           </span>
                         </span>
                       ) : c.kind === 'rate' ? (
@@ -424,25 +462,11 @@ export function RateSheetPage() {
                     <AssumedCell key={c.key} assignments={whole.assignments.filter((a) => a.personId === p.id && a.projectId === c.projectId)} col={c} person={p} detail={settlement} />
                   ))}
                   <StatusCells s={s} person={p} date={date} showPay={showPay} stacked={showPay || shown.length > 0} gain={gains.get(p.id)} />
-                  <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
-                    <span className="inline-flex items-center gap-1">
-                      {e.status !== '참여 중' && <HintTag text={e.status} hint={employmentReason(d, p, scope)} />}
-                      {e.undecided && <HintTag text={UNDECIDED_RATE_TAG} hint={employmentReason(d, p, scope)} />}
-                      {over.length > 0 ? (
-                        <HintTag tone="error" text={OVER_TAG} hint={`월 참여율 합계가 상한을 넘는 달: ${fmtRanges(over, 5)}`} />
-                      ) : (
-                        s.checkYears && <HintTag text={YEAR_CHECK_TAG} hint={YEAR_CHECK_HINT} />
-                      )}
-                      {mixedFunds(p.id).length > 0 && <HintTag tone="warning" text={MIXED_FUND_TAG} hint={`${mixedFunds(p.id).join('\n')}\n과제 칸에서 오른쪽 클릭(메뉴 키) → 하나로 맞추기`} />}
-                      {under.length > 0 && (
-                        <HintTag
-                          tone="warning"
-                          text={underMinTag(under)}
-                          hint={`${under.map((x) => `${projectName(d.projects.find((y) => y.id === x.projectId)!)}: ${x.rate}% · 이 과제의 최소 참여율 ${x.min}% (공고 기준, 과제 정보에서 변경)`).join('\n')}\n참여율은 0%(불참) 또는 최소 참여율 이상이어야 함 · 데이터는 바꾸지 않음`}
-                        />
-                      )}
-                    </span>
-                  </td>
+                  {!showPay && (
+                    <td className={cx(TD, 'whitespace-nowrap')} data-testid={`state-${p.id}`}>
+                      <span className="inline-flex items-center gap-1">{tags}</span>
+                    </td>
+                  )}
                   <td className={cx(TD, 'sticky right-0 z-[5] px-0! text-center', low ? 'bg-orange-50' : 'bg-white')}>
                     <button
                       type="button"
@@ -750,7 +774,7 @@ function SummaryRow({ summary: s, columns, showPay, label }: { summary: RateSumm
             <span className="font-semibold">{fmtNum(s.amount)}</span>
           </td>
         )}
-        <td colSpan={3} className={cell} />
+        <td colSpan={showPay ? 2 : 3} className={cell} />
       </tr>
     </tfoot>
   );
@@ -770,25 +794,31 @@ const SortMark = ({ sorted }: { sorted?: SortProps['sorted'] }) =>
     </svg>
   ) : null;
 
+const SortButton = ({ sorted, onSort, children }: SortProps & { children: ReactNode }) => (
+  <button type="button" title="누르면 정렬" className={cx('hover:text-slate-900 hover:underline', sorted && 'font-semibold text-slate-900')} onClick={onSort}>
+    {children}
+    <SortMark sorted={sorted} />
+  </button>
+);
+
 /** 누르면 그 열로 정렬, 다시 누르면 반대로 (D82) */
 function SortHead({ sorted, onSort, right, tip, className, lead, children }: SortProps & { right?: boolean; /** 제목 뒤의 (?) */ tip?: ReactNode; className?: string; /** 제목 앞에 둘 것 */ lead?: ReactNode; children: ReactNode }) {
   return (
     <th scope="col" aria-sort={sorted} className={cx(TH, 'whitespace-nowrap', right ? 'text-right' : 'text-left', className)}>
       {lead}
-      <button type="button" title="누르면 정렬" className={cx('hover:text-slate-900 hover:underline', sorted && 'font-semibold text-slate-900')} onClick={onSort}>
+      <SortButton sorted={sorted} onSort={onSort}>
         {children}
-        <SortMark sorted={sorted} />
-      </button>
+      </SortButton>
       {tip && <> {tip}</>}
     </th>
   );
 }
 
 /** 과제 열 제목: 과제명 최대 두 줄, 그 아래 사업기간. 전체 이름은 마우스·포커스로 (D64) */
-function HeadCell({ col, code, assumed, lead, ...sort }: { col: SheetCol; code?: string; assumed?: boolean; lead?: ReactNode } & SortProps) {
+function HeadCell({ col, code, assumed, lead, tip, ...sort }: { col: SheetCol; code?: string; assumed?: boolean; lead?: ReactNode; tip?: ReactNode } & SortProps) {
   if (col.kind !== 'rate')
     return (
-      <SortHead {...sort} lead={lead} right={col.kind === 'annual'} className={cx(col.kind === 'name' && cx(FIRST, 'z-20'))}>
+      <SortHead {...sort} lead={lead} tip={tip && <>· {tip}</>} right={col.kind === 'annual'} className={cx(col.kind === 'name' && cx(FIRST, 'z-20'))}>
         {col.label}
       </SortHead>
     );

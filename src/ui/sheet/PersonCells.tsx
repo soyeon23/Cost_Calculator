@@ -1,14 +1,14 @@
 /** 인원·참여율 표의 사람 칸 (수정 묶음 3, D61): 이름 · 직급 · 입사일 · 연봉 · 퇴사일, 맨 아래 '+ 사람 추가' 행 */
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Person } from '../../domain/types';
-import { annualLock, COLUMN_LABEL, rowErrors, tidy, toPersons, toRow, type Column } from '../people/model';
+import { annualLock, COLUMN_LABEL, rowErrors, tidy, toPersons, toRow, type FieldColumn } from '../people/model';
 import { thisMonth } from '../calculator/model';
 import { navStore } from '../nav';
 import { cx, inputCls } from '../util';
 import { moveByKey, SCROLL_MARGIN, type Move } from './RateCell';
 
-const PLACEHOLDER: Record<Exclude<Column, 'name'>, string> = { position: '', hireDate: 'YYYY-MM-DD', annual: '연봉 미입력', resignDate: '재직 중' };
-const WIDTH: Record<Exclude<Column, 'name'>, string> = { position: 'w-28', hireDate: 'w-28', annual: 'w-28', resignDate: 'w-28' };
+const PLACEHOLDER: Record<Exclude<FieldColumn, 'name'>, string> = { position: '', hireDate: 'YYYY-MM-DD', annual: '연봉 미입력', resignDate: '재직 중' };
+const WIDTH: Record<Exclude<FieldColumn, 'name'>, string> = { position: 'w-28', hireDate: 'w-28', annual: 'w-28', resignDate: 'w-28' };
 
 export function NameCell(props: { person: Person; duplicate: boolean; onMove: Move; onContextMenu: (e: MouseEvent<HTMLElement>) => void }) {
   const { person: p } = props;
@@ -32,7 +32,7 @@ export function NameCell(props: { person: Person; duplicate: boolean; onMove: Mo
 /** 직급·입사일·연봉·퇴사일. 칸을 벗어나면 반영, 읽을 수 없으면 반영하지 않고 칸 아래에 이유 */
 export function PersonCell(props: {
   person: Person;
-  col: Exclude<Column, 'name'>;
+  col: Exclude<FieldColumn, 'name'>;
   /** 연봉을 가린 채 '연봉 미입력' 인원만 볼 때: 이미 들어 있는 금액은 보이지 않음 */
   hideAnnual?: boolean;
   onSave: (next: Person, label: string) => void;

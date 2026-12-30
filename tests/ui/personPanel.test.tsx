@@ -53,6 +53,19 @@ describe('휴직 유형별 입력', () => {
   });
 });
 
+it("'연구 인력' 체크: 기본 켬, 끄고 저장하면 끔, 다시 켜면 값이 없어짐 (D102)", () => {
+  const toggle = () => {
+    render(<PersonPanel personId="p" />);
+    const box = screen.getByLabelText(/^연구 인력/) as HTMLInputElement;
+    const was = box.checked;
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    cleanup();
+    return [was, appStore.getState().dataset.persons[0]!.researcher];
+  };
+  expect([toggle(), toggle()]).toEqual([[true, false], [false, undefined]]);
+});
+
 describe('날짜 입력 형식 (fix-batch-3)', () => {
   const fill = (label: string, value: string) => {
     const el = screen.getByLabelText(label);

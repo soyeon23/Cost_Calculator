@@ -4,7 +4,7 @@ import { endDateOf, startDateOf } from '../../domain/yearMonth';
 import { assumedProjectId, assumedScenarios } from '../../engine/assumptions';
 import type { PairRate } from '../../engine/pairRate';
 import { autoSpan, type YearCell } from '../../engine/yearRates';
-import { COLUMN_LABEL, type Column } from '../people/model';
+import { COLUMN_LABEL, type FieldColumn } from '../people/model';
 import { parseRate } from '../calculator/model';
 
 /** [열 설정]으로 켜고 끄는 열 (기본 꺼짐). fund = 지급구분(현금/현물, 표시용) */
@@ -25,7 +25,7 @@ export interface RateColumn {
   span?: { start: string; end: string };
   state: ProjectState;
 }
-export type SheetCol = { kind: Column; key: string; label: string } | { kind: 'fund'; key: 'fund'; label: string } | RateColumn;
+export type SheetCol = { kind: FieldColumn; key: string; label: string } | { kind: 'fund'; key: 'fund'; label: string } | RateColumn;
 
 export const projectName = (p: Pick<Project, 'name' | 'code'>) => p.name || p.code || '(과제명 없음)';
 
@@ -49,7 +49,7 @@ export interface ColumnOptions {
 /** 표의 열을 왼쪽부터: 이름 · (직급) · (입사일) · 연봉 · (퇴사일) · (지급구분) · 과제마다 한 열 */
 export function visibleColumns(d: Pick<Dataset, 'projects'>, o: ColumnOptions): SheetCol[] {
   const shown = new Set(o.shown);
-  const field = (kind: Column): SheetCol => ({ kind, key: kind, label: COLUMN_LABEL[kind] });
+  const field = (kind: FieldColumn): SheetCol => ({ kind, key: kind, label: COLUMN_LABEL[kind] });
   return [
     field('name'),
     ...(['position', 'hireDate'] as const).filter((c) => shown.has(c)).map(field),

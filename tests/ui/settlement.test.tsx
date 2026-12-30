@@ -126,12 +126,12 @@ describe('급여 정산 기능 끔 (기본)', () => {
     expect((screen.getByLabelText('1차년도 협약 인건비 현금') as HTMLInputElement).value).toBe('1,000,000');
   });
 
-  it('인력 상세: 연봉이 없어도 빨간 안내가 아님', async () => {
+  it('인력 상세: 연봉이 없으면 회색 참고, 급여 정산을 켜면 주의(주황, D103)', async () => {
     navStore.setState({ panel: { kind: 'person', id: 'a' } });
     render(<App />);
-    expect(screen.getByText(/연봉 미입력\(참고\) · 추가 가능 인건비는/).className).not.toContain('red');
+    expect(screen.getByText(/연봉 미입력\(참고\) · 추가 가능 인건비는/).className).toContain('slate');
     await settlement(true);
-    expect(screen.getByText(/연봉 미입력 · 금액은 계산하지 않고/).className).toContain('red');
+    expect(screen.getByText(/연봉 미입력 · 금액은 계산하지 않고/).className).toContain('orange');
   });
 
   it('껐다 켜도 데이터는 그대로', async () => {

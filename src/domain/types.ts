@@ -75,6 +75,8 @@ export interface Person {
   hireDateEstimated?: boolean;
   /** 연구책임자 가능 (신규 과제 검토의 책임자 후보 맨 위에 보임, D81) */
   piCapable?: true;
+  /** 연구 인력 체크를 끈 사람만 false, 없으면 켬 ('연구 인력만 보기'에서 빠짐, D102). 계산·검토에는 영향 없음 */
+  researcher?: false;
   /** 급여 이력. 각 월에는 그 월 이전(같은 달 포함)에 시작된 가장 최근 이력 적용 */
   salaryHistory: SalaryRecord[];
   leaves: Leave[];
@@ -366,7 +368,7 @@ export interface CapacityScenario {
 
 /** 앱 전체 데이터 (백업 JSON 단위) */
 export interface Dataset {
-  version: 9;
+  version: 10;
   company: CompanySettings;
   persons: Person[];
   projects: Project[];

@@ -471,6 +471,8 @@ try {
     await tick('확인 필요한 사람만');
     await shot('heatmap-check');
     await tick('확인 필요한 사람만');
+    await click('검증 목록');
+    await shot('issues', true);
     // 줄 끝 메뉴 → 삭제 확인 창, 여러 명 선택 (D83). 창은 취소해서 데이터는 그대로
     await click('참여율 현황');
     await sleep(300);

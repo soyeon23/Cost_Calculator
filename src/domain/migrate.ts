@@ -35,11 +35,14 @@
  * - 검토안의 사람별 최대 참여율(maxRates)을 지움. 새 '배정 참여율'(fixedRates)은 상한이 아니라 고정값이라 옮기지 않음.
  *   지운 값이 있던 검토안에는 capsRemoved를 남겨, 처음 열 때 한 번 안내하게 함
  *
+ * version 9 → 10 (D102)
+ * - 선택 항목 추가만(사람의 '연구 인력' 체크 researcher): 버전 번호만 올림. 값이 없으면 켬이라 기존 인원은 전원 켬. 이유는 5 → 6과 같음
+ *
  * 형식이 예상과 다르면 손대지 않고 넘겨, 이후 스키마 검증이 오류로 보고하게 한다.
  */
 import defaultPreset from '../rules/presets/default.json';
 
-export const CURRENT_DATASET_VERSION = 9;
+export const CURRENT_DATASET_VERSION = 10;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -147,7 +150,9 @@ function v8to9(d: Obj): Obj {
   return { ...d, version: 9, capacityScenarios };
 }
 
-const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5, 5: v5to6, 6: v6to7, 7: v7to8, 8: v8to9 };
+const v9to10 = (d: Obj): Obj => ({ ...d, version: 10 });
+
+const STEPS: Record<number, (d: Obj, notes: string[]) => Obj> = { 1: v1to2, 2: v2to3, 3: v3to4, 4: v4to5, 5: v5to6, 6: v6to7, 7: v7to8, 8: v8to9, 9: v9to10 };
 
 export interface MigrationResult {
   value: unknown;

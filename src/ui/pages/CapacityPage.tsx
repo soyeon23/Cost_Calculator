@@ -125,7 +125,7 @@ export function CapacityPage() {
         <p role="note" className="rounded-xl border border-sage-300 bg-sage-100 p-3 text-[13px] text-slate-700">
           {CAPACITY_NOTICE}
         </p>
-        {draft.fixedRates && <p className="text-[13px] text-orange-700">'참여율·인원 검토'에서 직접 넣은 배정 참여율은 이 보기에 반영하지 않음</p>}
+        {draft.fixedRates && <p className="text-[13px] text-slate-600">'참여율·인원 검토'에서 직접 넣은 배정 참여율은 이 보기에 반영하지 않음</p>}
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{pe}</p>
         ) : (
@@ -608,7 +608,7 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
                     <td className="text-right">
                       <Money value={t.available} />
                     </td>
-                    <td className={cx('text-right tabular-nums', t.diff < 0 && 'font-semibold text-red-700')}>{diffText(t.diff)}</td>
+                    <td className={cx('text-right tabular-nums', t.diff < 0 && 'font-semibold text-orange-700')}>{diffText(t.diff)}</td>
                   </tr>
                 ) : null,
               )}
@@ -660,7 +660,7 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
                       className={cx('px-1 text-right whitespace-nowrap tabular-nums', m.usableBp === 0 && 'text-slate-400')}
                       title={m.reason ? `${CAPACITY_REASON_LABEL[m.reason]} · 여유 ${fmtBp(m.headroomBp)}` : `여유 ${fmtBp(m.headroomBp)}`}
                     >
-                      {m.reason && m.reason !== 'noSalary' ? <span className="text-[13px] text-orange-700">{reasonTag(m.reason)}</span> : fmtBp(m.usableBp)}
+                      {m.reason && m.reason !== 'noSalary' ? <span className="text-[13px] text-slate-500">{reasonTag(m.reason)}</span> : fmtBp(m.usableBp)}
                       {m.reason === 'noSalary' && <span className="ml-0.5 text-[13px] text-orange-700">{reasonTag(m.reason)}</span>}
                     </td>
                   ))}
@@ -700,7 +700,7 @@ function Results({ dataset, draft, result: r, options: o }: { dataset: Dataset; 
           <ul className="space-y-0.5 text-sm" aria-label="제외 인원 목록">
             {r.excluded.map((g) => (
               <li key={g.reason}>
-                <span className="text-orange-700">{reasonTag(g.reason)}</span> {g.persons.length}명:{' '}
+                <span className={g.reason === 'noSalary' ? 'text-orange-700' : 'text-slate-500'}>{reasonTag(g.reason)}</span> {g.persons.length}명:{' '}
                 {g.persons.map((p) => `${p.name}(${p.months.length === r.months.length ? '전 기간' : `${p.months.length}개월`})`).join(', ')}
               </li>
             ))}

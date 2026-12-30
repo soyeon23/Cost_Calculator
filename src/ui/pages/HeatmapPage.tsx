@@ -10,8 +10,8 @@ import type { PersonMonthRate } from '../../engine/validate';
 import { useApp, useSettlement } from '../../store';
 import { thisMonth } from '../calculator/model';
 import { InfoTip } from '../components/HintTag';
-import { btn, cx, EXCLUDE_LABEL, getReport, inputCls, type RateTone } from '../util';
-import { monthKey, monthTone, needsCheck, unassignedIds } from './heatmap';
+import { btn, cx, EXCLUDE_LABEL, getReport, inputCls } from '../util';
+import { cellColor, monthKey, monthTone, needsCheck, OVER_CELL, SHADES, unassignedIds } from './heatmap';
 
 const PERSON_MONTH_CODES = new Set<Issue['code']>(['RATE_OVER', 'CONCURRENT_OVER', 'PI_OVER']);
 const fmtRate = (bp: number) => `${bp / 100}`;
@@ -34,15 +34,7 @@ function dataRange(d: Dataset): [YearMonth, YearMonth] | undefined {
   return [ms[0]!, ms.at(-1)!];
 }
 
-/** 상태 색 (D82·D83): 80% 미만은 칠하지 않고 숫자만 연하게, 빨강은 상한 초과에만 */
-const TONE_CELL: Record<RateTone, string> = {
-  normal: 'bg-white text-slate-500',
-  warn: 'bg-orange-200 text-orange-950',
-  full: 'bg-slate-600 font-semibold text-white',
-  over: 'bg-red-600 font-semibold text-white',
-};
 const COUNT_RING = 'ring-2 ring-inset ring-orange-500';
-const EXCLUDED_RING = 'outline-2 -outline-offset-2 outline-dashed outline-slate-500';
 /** 이번 달 왼쪽의 세로선 */
 const NOW_LINE = 'border-l-2 border-l-brand-700';
 
@@ -98,7 +90,7 @@ export function HeatmapPage() {
     return rate && monthTone(dataset, rate, issueMap.get(k) ?? []);
   };
   const unassigned = unassignedIds(dataset);
-  const listed = dataset.persons.filter((p) => !unassigned.has(p.id) && (!onlyCheck || months.some((m) => needsCheck(toneOf(monthKey(p.id, m)), issueMap.get(monthKey(p.id, m)) ?? []))));
+  const listed = dataset.persons.filter((p) => !unassigned.has(p.id) && (!onlyCheck || months.some((m) => needsCheck(issueMap.get(monthKey(p.id, m)) ?? [], exMap.has(monthKey(p.id, m))))));
   // 배정 없는 사람은 확인할 것이 없으므로 '확인 필요한 사람만'에서는 늘 뺌
   const rows = showUnassigned && !onlyCheck ? [...listed, ...dataset.persons.filter((p) => unassigned.has(p.id))] : listed;
 
@@ -125,32 +117,29 @@ export function HeatmapPage() {
             배정 없는 {unassigned.size}명 {showUnassigned ? '숨기기' : '보기'}
           </button>
         )}
-        <span className="ml-auto inline-flex items-center gap-1 text-[13px] text-slate-600">
-          칸 = 그 달 참여율 합계(%)
+        <div role="group" aria-label="범례" className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
+          <span>칸 = 그 달 참여율 합계(%)</span>
+          <span className="flex items-center gap-1">
+            0
+            <span className="flex">
+              {SHADES.map((c) => (
+                <span key={c} className={cx('inline-block h-4 w-4 border border-l-0 border-slate-300 first:border-l', c)} />
+              ))}
+            </span>
+            100%
+          </span>
+          <Legend cls={OVER_CELL}>초과</Legend>
+          <Legend cls={cx('bg-white', COUNT_RING)}>과제 수 초과</Legend>
+          <Legend cls="hatch bg-sage-100">퇴사 후 · 휴직 등 제외</Legend>
           <InfoTip
             label="히트맵 보는 방법"
-            hint={`외부 참여 과제 포함 · 칸에 마우스를 올리면 과제별 참여율과 사유\n확인 필요 = 80% 이상, 초과, 과제 수 경고가 있는 달이 있는 사람 (고른 연도 안에서)\n기간: ${range[0]} ~ ${range[1]} (배정·외부 과제·과제 기간의 첫 달 ~ 마지막 달)`}
+            hint={`외부 참여 과제 포함 · 칸에 마우스를 올리면 과제별 참여율과 사유\n빗금 = 퇴사 후, 휴직, 입사 전, 과제 기간 밖이라 금액에 넣지 않는 달. 숫자가 있으면 배정이 남아 있음\n확인 필요 = 초과, 과제 수 초과, 배정이 남은 빗금 달이 있는 사람 (고른 연도 안에서)\n굵은 달 이름과 초록 세로선 = 이번 달\n기간: ${range[0]} ~ ${range[1]} (배정·외부 과제·과제 기간의 첫 달 ~ 마지막 달)`}
           />
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600" aria-label="범례">
-        <Legend cls={TONE_CELL.warn}>80% 이상</Legend>
-        <Legend cls={TONE_CELL.full}>정확히 100%</Legend>
-        <Legend cls={TONE_CELL.over}>초과</Legend>
-        <Legend cls={cx('bg-white', COUNT_RING)}>과제 수 경고</Legend>
-        <Legend cls={cx('bg-white', EXCLUDED_RING)}>계상 제외 달</Legend>
-        <Legend cls="hatch bg-sage-100">퇴사 후 · 휴직</Legend>
-        {months.includes(now) && (
-          <span className="flex items-center gap-1">
-            <span className="inline-block h-4 w-0.5 bg-brand-700" />
-            이번 달
-          </span>
-        )}
+        </div>
       </div>
 
       <div className="max-w-full overflow-x-auto rounded-md border border-slate-200 bg-white" data-testid="heatmap">
-        <table className="border-separate border-spacing-0 text-[13px]">
+        <table className="w-full border-separate border-spacing-0 text-[13px]">
           <thead>
             <tr className="bg-sage-50 text-slate-600">
               <th rowSpan={2} className="sticky left-0 z-20 min-w-28 border-r border-slate-300 bg-sage-50 px-3 py-1 text-left">
@@ -211,12 +200,11 @@ export function HeatmapPage() {
                       onFocus={(e) => show(e.currentTarget)}
                       onBlur={() => setHover(null)}
                       className={cx(
-                        'h-7 min-w-11 border-t border-t-slate-200 px-1 text-right tabular-nums',
-                        tone ? TONE_CELL[tone] : !blocked && 'bg-white',
-                        blocked && 'hatch',
+                        'h-7 min-w-11 border-t border-t-slate-200 px-1 text-center tabular-nums',
+                        rate && tone ? cellColor(dataset, rate, tone) : !blocked && 'bg-white',
+                        (blocked || ex) && 'hatch',
                         blocked && !rate && 'bg-sage-100',
                         warn && COUNT_RING,
-                        ex && tone !== 'over' && EXCLUDED_RING,
                         line(m),
                       )}
                     >

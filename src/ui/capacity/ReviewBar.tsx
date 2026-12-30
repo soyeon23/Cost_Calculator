@@ -139,7 +139,7 @@ export function ReviewBar({ result, tail, open, folded, saveLabel, message, erro
           {plan?.amended && (
             // 신청 계획과 섞이지 않게 한 줄을 따로 (D92)
             <p className="flex w-full flex-wrap items-center gap-x-2" data-testid="bar-amended">
-              <span className="font-semibold text-orange-800">{AMEND_PLAN}</span>
+              <span className="font-semibold text-slate-700">{AMEND_PLAN}</span>
               <FundChip kind="cash" /> <Flash testId="bar-amended-cash" text={fmtWon(plan.amended.cash)} className="font-semibold" />
               <span className="text-slate-400">·</span>
               <FundChip kind="inKind" /> <Flash testId="bar-amended-inKind" text={fmtWon(plan.amended.inKind)} className="font-semibold" />

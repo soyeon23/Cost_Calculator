@@ -17,6 +17,7 @@ import { fmtBp } from '../ui/capacity/model';
 import { AMEND_PLAN, AMEND_TAG, amendParts,ANNOUNCE_LABEL, afterLeftText, assumedText, canCashText, fixedErrorText, FIXED_ERROR_TEXT, fundLines, fundLineText, fundNote, fundWhy, headcount, judgeText, KIND_LABEL, LATER_TITLE, laterText, LIMIT_LAST_LABEL, limitText, MARGIN_TITLE, maxCostHint, RESERVE_LABEL, METHOD_LABEL, MIN_RATE_LABEL, MORE_LABEL, moreBasis, ORDER_LABEL, pickRate, picksText, PLAN_NOTICE, proposalText, reserveText, REVIEW_NOTICE, sortReview, SPECIALIST_CAUTION, staffingText, tallyText, targetTexts, verdictText, YEAR_COST_TITLE, yearCostNote } from '../ui/capacity/review';
 import { fullRange } from '../ui/calculator/tags';
 import { employmentOf } from '../ui/cards/employment';
+import { COLUMN_LABEL, isResearcher } from '../ui/people/model';
 import { assumedColumns, fundKindText, OPTIONAL_COLUMNS, visibleColumns, type OptionalColumn, type RateColumn, type SheetCol } from '../ui/sheet/model';
 import { DEFAULT_SORT, type SheetSort } from '../ui/sheet/order';
 import { dropParts, sheetOrder, stateTags } from '../ui/sheet/screen';
@@ -76,6 +77,8 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   const status = computeRateStatus(d, o.date);
   const gains = computeAmendGain(real, o.date);
   const dropping = [...status.values()].some((s) => s.presence === 'active' && s.drop);
+  // '연구 인력' 체크를 끈 사람이 있을 때만 O/X 열 (다시 붙여넣을 수 있음, D102)
+  const marked = real.persons.some((p) => !isResearcher(p));
   const external = all || [...status.values()].some((s) => s.externalBp > 0);
   const checked = getReport(d);
   const issues = checked.ok ? checked.report.issues : [];
@@ -87,7 +90,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   const byId = new Map(d.persons.map((p) => [p.id, p]));
 
   const lead = info.map((c) => c.label);
-  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', ...(all || dropping ? [DROP_LABEL] : []), ...(all || gains.size > 0 ? [GAIN_LABEL] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '3책5공', '상태', '비고'];
+  const tail = [...(external ? ['외부 과제(%)'] : []), '합계(%)', '잔여(%)', ...(all || dropping ? [DROP_LABEL] : []), ...(all || gains.size > 0 ? [GAIN_LABEL] : []), ...(amount ? ['연간 추가 가능 인건비'] : []), '3책5공', '상태', ...(marked ? [COLUMN_LABEL.researcher] : []), '비고'];
   const at = (label: string) => (lead.includes(label) ? lead.indexOf(label) : lead.length + cols.length * 2 + tail.indexOf(label));
   const width = lead.length + cols.length * 2 + tail.length;
 
@@ -128,6 +131,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
       ...(amount ? [absent ? null : (s.amount ?? '연봉 미입력')] : []),
       limitText(s),
       stateTags(p.id, employmentOf(real, p, { start: month, end: month }), s, issues, under).join(' · '),
+      ...(marked ? [isResearcher(p) ? 'O' : 'X'] : []),
       noteOf(s, byYear),
     ]);
   }
@@ -139,7 +143,7 @@ export function rateStatusSheet(real: Dataset, o: ExportOptions): SheetData {
   if (salary) total[at('연봉')] = `연봉 있음 ${sum.withSalary}명`;
   if (amount) total[at('연간 추가 가능 인건비')] = sum.amount;
   total[at('비고')] = [
-    `잔여 ${headcount(sum.remainingBp)}${sum.later.people > 0 ? `(앞으로 ${sum.later.people}명이 줄어 ${headcount(sum.later.remainingBp)})` : ''}`,
+    `잔여 ${headcount(sum.remainingBp)}${sum.later.people > 0 ? `(가장 빠듯할 때 ${headcount(sum.later.remainingBp)})` : ''}`,
     ...(sum.left > 0 ? [`입사 전·퇴사·휴직 ${sum.left}명 제외`] : []),
     ...(sum.noSalary > 0 ? [`연봉 없는 ${sum.noSalary}명의 잔여 ${fmtBp(sum.noSalaryBp)}는 금액에서 제외`] : []),
     ...(sum.limited.people > 0 ? [`동시수행 상한 ${sum.limited.people}명의 잔여 ${fmtBp(sum.limited.remainingBp)} 포함`] : []),

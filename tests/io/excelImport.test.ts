@@ -73,6 +73,23 @@ describe('양식 파일', () => {
   });
 });
 
+describe("인력 시트의 '연구 인력' 열 (D102)", () => {
+  const cell = (at: string, v: string) => (wb: XLSX.WorkBook) => {
+    wb.Sheets['인력']![at] = { t: 's', v };
+  };
+  it('X만 끔, O·빈칸은 켬. 다른 글자는 오류', () => {
+    const r = run(base(), (wb) => ['F3', 'F4'].forEach((at, i) => cell(at, i === 0 ? 'X' : 'O')(wb)));
+    expect(r.ok && r.dataset.persons.map((p) => p.researcher)).toEqual([false, undefined, undefined]);
+    expect(errorsOf(base(), cell('F3', '아마도'))).toMatchObject([{ sheet: '인력', row: 3, col: '연구 인력' }]);
+  });
+  it('열이 없는 이전 양식도 전원 켬으로 읽음', () => {
+    const r = run(base(), (wb) => {
+      for (const at of ['F1', 'F2']) delete wb.Sheets['인력']![at];
+    });
+    expect(r.ok && r.dataset.persons.map((p) => p.researcher)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
 describe('정상 가져오기', () => {
   const r = run(base());
   if (!r.ok) throw new Error(JSON.stringify(r.errors, null, 1));

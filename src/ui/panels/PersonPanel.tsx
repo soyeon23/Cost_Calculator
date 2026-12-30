@@ -25,6 +25,7 @@ import { computeRateStatus } from '../../engine/rateStatus';
 import { LimitCount, LimitTip } from '../components/LimitCount';
 import { confirmLead } from '../confirmLead';
 import { navStore, scrollToElement, useNav } from '../nav';
+import { isResearcher, setResearcher } from '../people/model';
 import { projectName } from '../sheet/model';
 import { RemovePeopleDialog } from '../people/PeopleDialogs';
 import { basisDate } from '../sheet/RateSheetPage';
@@ -244,7 +245,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           )}
         </span>
         {k === 'bonus' && (
-          <span className="col-start-2 text-[13px] text-orange-800" data-testid="bonus-note">
+          <span className="col-start-2 text-[13px] text-slate-600" data-testid="bonus-note">
             연구수당·연구개발능률성과급은 넣지 마세요 (고시 제65조③)
           </span>
         )}
@@ -298,6 +299,10 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           <Field label="퇴사일 (선택)" hint="퇴사월까지 계상 · YYYY-MM이면 말일">
             <DateTextInput ariaLabel="퇴사일" placeholder="재직 중" value={p.resignDate ?? ''} onChange={(v) => setP({ ...p, resignDate: v || undefined })} />
           </Field>
+          <label className="col-span-2 flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={isResearcher(p)} onChange={(e) => setP(setResearcher(p, e.target.checked))} />
+            연구 인력 <span className="text-[13px] text-slate-500">(끄면 참여율 현황의 '연구 인력만 보기'에서 빠짐)</span>
+          </label>
           <label className="col-span-2 flex items-center gap-1.5 text-sm">
             <input
               type="checkbox"
@@ -369,7 +374,7 @@ function PersonForm(props: { person: Person; externals: ExternalParticipation[];
           (!settlement ? (
             <p className="text-sm text-slate-500">연봉 미입력(참고) · 추가 가능 인건비는 연봉을 넣으면 계산</p>
           ) : assignments.some((a) => a.personId === p.id) ? (
-            <p className="text-sm text-red-700">연봉 미입력 · 금액은 계산하지 않고 참여율만 점검</p>
+            <p className="text-sm text-orange-700">연봉 미입력 · 금액은 계산하지 않고 참여율만 점검</p>
           ) : (
             <p className="text-sm text-slate-500">연봉 미입력(참고) · 과제 배정이 없어 계산할 금액이 없음</p>
           ))}
