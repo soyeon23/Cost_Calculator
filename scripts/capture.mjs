@@ -468,9 +468,8 @@ try {
     await click('상세 결과');
     await click('월별 히트맵');
     await shot('heatmap');
-    await tick('확인 필요한 사람만');
-    await shot('heatmap-check');
-    await tick('확인 필요한 사람만');
+    await ev(`(() => { const s = document.querySelector('select[aria-label="기간"]'); if (!s) return; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ''); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await shot('heatmap-all');
     await click('검증 목록');
     await shot('issues', true);
     // 줄 끝 메뉴 → 삭제 확인 창, 여러 명 선택 (D83). 창은 취소해서 데이터는 그대로
