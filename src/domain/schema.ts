@@ -298,7 +298,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
     plan: z
       .object({
         method: z.enum(['min', 'target', 'max'], { error: '배정 방식은 최소·목표 금액·최대 중 하나' }),
-        order: z.enum(['salary', 'even'], { error: '올리는 순서는 연봉 높은 순·고르게 나눠서 중 하나(없으면 여유 큰 순)' }).optional(),
+        order: z.enum(['salary', 'even', 'few'], { error: '올리는 순서는 연봉 높은 순·고르게 나눠서·인원 가장 적게 중 하나(없으면 여유 큰 순)' }).optional(),
         noExtra: z.literal(true).optional(),
         raisePI: z.literal(true).optional(),
         piRate: percent.optional(),

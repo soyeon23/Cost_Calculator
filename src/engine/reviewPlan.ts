@@ -9,6 +9,7 @@
  * - '고르게 나눠서'(order = even, D84): 필요 인력을 채운 뒤 대상자 모두를 같은 폭으로 올림. 최대에 닿은 사람은 빼고 나머지를 계속.
  *   모두 0.01%를 더 올리면 목표를 넘을 때 멈춤. 같은 참여율을 지키려고 끝자리 주고받기는 하지 않아 잔액이 조금 남을 수 있음.
  *   동시수행 상한에 닿게 되는 사람은 다른 사람을 모두 올린 뒤
+ * - '인원 가장 적게'(order = few, D110): 최대로 넣었을 때의 금액이 큰 사람부터 최대까지. '3책5공이 꽉 차는 사람은 나중에'보다 우선
  * - 최대로 배정: 조건에 맞는 사람마다 '이번 배정 최대'까지
  * - 책임자는 사용자가 고른 사람만. '책임자도 올리기'를 켰을 때만 올림
  * - 회사 예비 여유 = 배정 후 '쓸 수 있는 잔여'(동시수행 상한에 닿는 사람의 잔여는 뺌)가 이 값 아래로 내려가지 않게.
@@ -61,7 +62,8 @@ export interface PlanTarget {
 
 export interface PlanOptions {
   method: 'min' | 'target' | 'max';
-  order: 'room' | 'salary' | 'even';
+  /** few = 인원 가장 적게: 최대로 넣었을 때의 금액이 큰 순 (D110) */
+  order: 'room' | 'salary' | 'even' | 'few';
   staffing?: ReviewStaffing;
   /** 참여연구원의 최소 참여율(과제의 최소와 필요 인력 'n% 이상' 중 큰 값). 자동 배정은 0% 또는 이 값 이상 (D99) */
   minBp: number;
@@ -122,10 +124,13 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   const wanted = new Set(o.method === 'target' ? o.targets.map((t) => t.kind) : []);
   const paid = (p: PlanPerson) => p.segs.some((x) => x.perBp !== undefined && x.perBp > 0n);
   // 순서: 동시수행 상한에 닿게 되는 사람은 뒤로 → 목표에 쓸 수 있는 사람 먼저 → 우선순위. 같으면 등록 순
-  const last = (p: PlanPerson) => Number(o.limitLast && p.segs.some((x) => x.active && x.wouldLimit));
+  const last = (p: PlanPerson) => Number(o.limitLast && o.order !== 'few' && p.segs.some((x) => x.active && x.wouldLimit));
   const useful = (p: PlanPerson) => Number(wanted.size === 0 || (wanted.has(p.fund) && paid(p)));
-  const byOrder = (a: PlanPerson, b: PlanPerson) => last(a) - last(b) || useful(b) - useful(a) || (o.method === 'target' && o.order === 'salary' ? b.annual - a.annual : 0) || b.assignBp - a.assignBp;
-  const pool = all.filter((p) => p.canMember && p.fixedBp === undefined && p.id !== o.lead?.id).sort((a, b) => Number(!!b.include) - Number(!!a.include) || byOrder(a, b));
+  /** 최대로 넣었을 때의 금액 */
+  const most = (p: PlanPerson) => p.segs.reduce((n, x) => n + segAmount(x, x.assignBp, o.rounding), 0);
+  const few = o.method === 'target' && o.order === 'few' ? fewest() : undefined;
+  const byOrder = (a: PlanPerson, b: PlanPerson) => last(a) - last(b) || useful(b) - useful(a) || (few ? Number(few.has(b.id)) - Number(few.has(a.id)) || most(b) - most(a) : 0) || (o.method === 'target' && o.order === 'salary' ? b.annual - a.annual : 0) || b.assignBp - a.assignBp;
+  const pool =all.filter((p) => p.canMember && p.fixedBp === undefined && p.id !== o.lead?.id).sort((a, b) => Number(!!b.include) - Number(!!a.include) || byOrder(a, b));
   const lead = o.lead && all.find((p) => p.id === o.lead!.id);
   if (lead && !o.start) fillAll(lead, o.lead!.bp);
   /** 올릴 책임자: '책임자도 올리기'를 켰고 직접 넣은 값이 없을 때만 */
@@ -183,6 +188,23 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
     extra: Math.max(0, fixed.length + pool.filter((p) => rates.has(p.id)).length - met - required),
     targets: done.sort((a, b) => a.seg - b.seg || Number(a.kind === 'inKind') - Number(b.kind === 'inKind')),
   };
+
+  /** 인원 가장 적게: 목표마다 금액이 큰 사람부터 최대로 넣어 채우는 데 꼭 필요한 사람. 필요 인력 자리를 이들로 먼저 채워야 현금·현물 목표가 함께 있을 때도 가장 적음 (D110) */
+  function fewest(): Set<string> {
+    const ids = new Set<string>();
+    const settled = (p: PlanPerson) => (p.id === o.lead?.id && !(o.raiseLead && p.fixedBp === undefined) ? o.lead.bp : p.id === o.lead?.id ? undefined : p.fixedBp);
+    for (const t of o.targets) {
+      const own = all.filter((p) => p.fund === t.kind);
+      const won = (p: PlanPerson) => segAmount(seg(p, t.seg), settled(p) ?? seg(p, t.seg).assignBp, o.rounding);
+      let left = t.amount - own.filter((p) => p.id === o.lead?.id || p.fixedBp !== undefined).reduce((n, p) => n + won(p), 0);
+      for (const p of own.filter((x) => x.canMember && x.fixedBp === undefined && x.id !== o.lead?.id).sort((a, b) => won(b) - won(a))) {
+        if (left <= 0) break;
+        ids.add(p.id);
+        left -= won(p);
+      }
+    }
+    return ids;
+  }
 
   function reach({ seg: i, kind, amount: goal }: PlanTarget): { got: number; done: boolean; over: boolean } {
     const won = (p: PlanPerson, bp: number) => segAmount(seg(p, i), bp, o.rounding);

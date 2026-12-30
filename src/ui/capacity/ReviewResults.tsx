@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react';
 import type { CapacityScenario } from '../../domain/types';
 import { monthRange, ymOf } from '../../domain/yearMonth';
+import type { Fewest } from '../../engine/fewest';
 import type { ReviewPlan, ReviewResult } from '../../engine/projectReview';
 import { ExportButton } from '../components/ExportDialog';
 import { FundChip, FundWords } from '../components/Fund';
@@ -13,9 +14,9 @@ import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secre
 import { cx, fmtWon } from '../util';
 import { fmtBp } from './model';
 import { ReviewPeople, type PeopleProps } from './ReviewPeople';
-import { APPLY_PLAN, autoWhy, FIXED_ERROR_TEXT, fixedErrorText, goalLines, headcount, headline, maxCostHint, METHOD_LABEL, MORE_LABEL, namesText, ORDER_LABEL, reserveText, SPECIALIST_CAUTION, tallyText } from './review';
+import { APPLY_PLAN, autoWhy, FIXED_ERROR_TEXT, fixedErrorText, goalLines, headcount, headline, KIND_LABEL, maxCostHint, METHOD_LABEL, MORE_LABEL, namesText, ORDER_LABEL, pickRate, reserveText, SPECIALIST_CAUTION, tallyText } from './review';
 
-export function Results(props: PeopleProps & { onToCash: (personIds: readonly string[]) => void }) {
+export function Results(props: PeopleProps & { onToCash: (personIds: readonly string[]) => void; fewest: Fewest | undefined; onFewest: () => void }) {
   const { scenario, result: r } = props;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const direct = r.persons.some((p) => (scenario.fixedRates?.[p.personId] ?? 0) > 0);
@@ -69,6 +70,7 @@ export function Results(props: PeopleProps & { onToCash: (personIds: readonly st
             )}
           </dl>
         )}
+        {props.fewest && <FewestLine picks={props.fewest.picks} result={r} nameOf={nameOf} onApply={props.onFewest} />}
         {plan?.toCash && <ToCash toCash={plan.toCash} nameOf={nameOf} onApply={() => props.onToCash(plan.toCash!.personIds)} />}
         {r.fixedErrors && (
           <p role="alert" data-testid="fixed-errors" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -148,6 +150,47 @@ function Watch({ label, testId, tally, nameOf }: { label: string; testId: string
     <HintText hint={`배정 후 ${label}: ${tally.ids.map(nameOf).join(', ')}`} testId={testId} className="font-semibold text-orange-700 underline decoration-dotted underline-offset-2">
       {label} {tallyText(tally)}
     </HintText>
+  );
+}
+
+const FEWEST_SHOWN = 5;
+const FEWEST_HINT = '한 사람이 채울 수 있는 금액이 큰 사람부터 최대로 넣어 계산\n지금의 지급구분·필요 인력·1인 상한·3책5공을 지키고, 뺀 사람은 넣지 않음\n직접 넣은 참여율과 [+ 넣기]는 빼고 계산';
+
+/** 목표 금액을 채우는 최소 인원과 각자의 참여율 (D110). 지금 배정이 더 많으면 바꾸는 버튼 */
+function FewestLine({ picks, result: r, nameOf, onApply }: { picks: Fewest['picks']; result: ReviewResult; nameOf: (id: string) => string; onApply: () => void }) {
+  const fundOf = new Map(r.persons.map((p) => [p.personId, p.fund]));
+  const kinds = (['cash', 'inKind'] as const).map((k) => [k, picks.filter((x) => fundOf.get(x.personId) === k).length] as const).filter(([, n]) => n > 0);
+  const text = (list: Fewest['picks']) => list.map((x) => `${nameOf(x.personId)} ${pickRate(x)}`).join(' · ');
+  const rest = picks.length - FEWEST_SHOWN;
+  const best = r.plan !== undefined && !r.plan.targets.some((t) => t.short || t.over) && r.proposal?.length === picks.length;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums" data-testid="fewest">
+      <span>
+        목표를 채우는 최소 인원 <span className="font-semibold text-slate-900">{picks.length}명</span>
+        {kinds.length > 1 && <span className="text-[13px] text-slate-600"> ({kinds.map(([k, n]) => `${KIND_LABEL[k]} ${n}명`).join(' · ')})</span>}
+      </span>
+      <InfoTip label="최소 인원 설명" hint={FEWEST_HINT} />
+      {best ? (
+        <span className="text-[13px] text-slate-600">지금 배정이 최소 인원</span>
+      ) : (
+        <>
+          <span className="text-[13px] text-slate-700">
+            {text(picks.slice(0, FEWEST_SHOWN))}
+            {rest > 0 && (
+              <>
+                {' '}
+                <HintText hint={text(picks.slice(FEWEST_SHOWN))} className="underline decoration-dotted underline-offset-2">
+                  외 {rest}명
+                </HintText>
+              </>
+            )}
+          </span>
+          <button type="button" className="h-7 rounded-md border border-brand-600 bg-white px-3 text-sm font-semibold whitespace-nowrap text-brand-800 hover:bg-brand-100" onClick={onApply}>
+            최소 인원으로 바꾸기
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

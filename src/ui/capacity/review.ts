@@ -176,7 +176,7 @@ export function leadCandidates(persons: readonly ReviewPerson[], minRate: number
 // ───────── 배정 방식과 결과 (D81) ─────────
 export const METHOD_LABEL = { min: '최소로 배정', target: '목표 금액에 맞춰 배정', max: '최대로 배정' } as const;
 export const METHOD_HINT = { min: '필요 인력 조건만 맞춤', target: '입력한 현금·현물 금액이 될 때까지 참여율을 올림', max: '1인 상한까지 최대한 넣음' } as const;
-export const ORDER_LABEL = { room: '여유 큰 순', salary: '연봉 높은 순(적은 인원)', even: '고르게 나눠서' } as const;
+export const ORDER_LABEL = { room: '여유 큰 순', salary: '연봉 높은 순', even: '고르게 나눠서', few: '인원 가장 적게' } as const;
 export const PLAN_NOTICE = '참여율은 실제 업무 비중으로 정해야 함(고시 제65조②) — 배정 결과는 계획 검토용';
 /** '최대 인건비'의 뜻 (D84) */
 export const maxCostHint = (months: number) => `남은 참여율을 전부 이 과제에 넣었을 때 · 사업기간 ${months}개월 합계`;

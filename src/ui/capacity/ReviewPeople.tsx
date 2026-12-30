@@ -8,13 +8,13 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CapacityScenario, ReviewPick } from '../../domain/types';
 import type { FundKind } from '../../engine/fundKind';
+import { directMinRate } from '../../engine/minRate';
 import type { ReviewPerson, ReviewResult } from '../../engine/projectReview';
 import { resolvePreset } from '../../rules';
 import { useApp } from '../../store';
 import { FUND_TONE, FundChip, fundSelectCls } from '../components/Fund';
 import { HintText, InfoTip } from '../components/HintTag';
 import { LimitCount, LimitTip } from '../components/LimitCount';
-import { PercentInput } from '../components/inputs';
 import { Secret, SecretGroup, SecretScope } from '../components/Secret';
 import { navStore } from '../nav';
 import { btn, cx, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
@@ -26,11 +26,12 @@ import {
   type ReviewGroup,
 } from './review';
 
-/** 방금 넣거나 뺀 일. no = 몇 번째인지(같은 사람을 다시 넣어도 다시 강조). toCash = 한꺼번에 현금으로 바꾼 사람들 */
+/** 방금 넣거나 뺀 일. no = 몇 번째인지(같은 사람을 다시 넣어도 다시 강조). toCash = 한꺼번에 현금으로 바꾼 사람들, fewest = 최소 인원으로 바꿈(명) */
 export interface IncludeChange {
   no: number;
   personId?: string;
   toCash?: readonly string[];
+  fewest?: number;
   on: boolean;
   before: ReviewPick[] | undefined;
 }
@@ -52,7 +53,7 @@ const PANE = 'flex min-w-0 flex-col overflow-hidden rounded-xl border bg-white';
 const TD = 'px-2 py-1 align-top';
 const TH = 'sticky top-0 z-[1] bg-sage-50 px-2 py-1.5 font-medium whitespace-nowrap';
 const FILTERS = [['all', '전체'], ['cash', '현금'], ['inKind', '현물']] as const;
-const RATE_TIP = '직접 넣으면 그 값 그대로 고정하고 나머지 사람만 배정 방식대로 배정\n비우면 자동 · 0이면 이 과제에 넣지 않음';
+const RATE_TIP = '숫자를 지우고 새로 넣으면 그 값으로 고정하고, 나머지 사람만 배정 방식대로 다시 배정\n모두 지우고 칸을 벗어나면 다시 자동 · 0이면 이 과제에 넣지 않음';
 const openPerson = (id: string) => navStore.getState().openPanel({ kind: 'person', id, section: 'salary' });
 /** 참여율 칸인지 (이름 찾기 칸은 아님) */
 const isRateInput = (el: EventTarget | null) => el instanceof HTMLInputElement && el.type !== 'search';
@@ -120,7 +121,7 @@ export function ReviewPeople(props: PeopleProps) {
     <div role="status" data-testid="include-change" className="flex items-start gap-2 border-b border-brand-200 bg-brand-50 px-3 py-2 text-[13px] text-brand-900 tabular-nums">
       <p className="min-w-0 flex-1 break-keep">
         <span className="font-semibold">
-          {change.toCash ? `${change.toCash.length}명 현금으로 바꿈` : `${nameOf(change.personId!)} ${change.on ? `넣음${actorPick ? ` (${pickRate(actorPick)})` : ''}` : '뺌'}`}
+          {change.fewest ? `최소 인원 ${change.fewest}명으로 바꿈` : change.toCash ? `${change.toCash.length}명 현금으로 바꿈` :`${nameOf(change.personId!)} ${change.on ? `넣음${actorPick ? ` (${pickRate(actorPick)})` : ''}` : '뺌'}`}
         </span>
         {change.before && r.proposal && ` · ${changesText(changes)}`}
       </p>
@@ -540,11 +541,51 @@ function FundPick({ person: p, onFund }: RowProps) {
   );
 }
 
-/** auto = 자동으로 정한 값: 자리표시로 또렷하게 보임 */
+/**
+ * 배정 참여율 입력칸 (D110). 자동으로 정한 값(auto)도 진짜 글자라 한 자리씩 지우고 고칠 수 있음.
+ * 넣는 대로 다시 배정하되, 지우는 중에 거치는 값(글자가 줄어드는 동안, 0, 최소 참여율 미만)은 칸을 벗어나거나 Enter를 누를 때 반영: 고치는 동안 오류가 뜨거나 다른 사람 배정이 사라지지 않게
+ */
+function RateInput({ value, auto, min, onChange, ...props }: { value: number | undefined; auto: string | undefined; min: number; onChange: (v: number | undefined) => void; ariaLabel: string; invalid: boolean }) {
+  /** 입력 중인 글자. value = 그때 반영한 값. 되돌리기 등으로 값이 바뀌면 글자는 버림 */
+  const [typing, setTyping] = useState<{ text: string; value: number | undefined }>();
+  const live = typing && typing.value === value ? typing : undefined;
+  const shown = live ? live.text : value !== undefined ? String(value) : (auto ?? '');
+  const read = (t: string) => {
+    const n = Math.floor(Math.round(Number(t) * 1e6) / 1e4) / 100; // 소수 둘째 자리까지
+    return t === '' || !Number.isFinite(n) ? undefined : Math.min(1000, n);
+  };
+  const commit = () => {
+    if (!live) return;
+    const n = read(live.text);
+    setTyping(undefined);
+    if (n !== value) onChange(n);
+  };
+  return (
+    <input
+      inputMode="decimal"
+      aria-label={props.ariaLabel}
+      placeholder="자동"
+      aria-invalid={props.invalid || undefined}
+      className={cx(inputCls, 'h-7 w-16 py-0 text-right font-bold text-brand-800 tabular-nums', props.invalid && 'border-red-500!')}
+      value={shown}
+      onChange={(e) => {
+        const text = e.target.value.replace(/[^\d.]/g, '');
+        const n = read(text);
+        const now = n !== undefined && n > 0 && n >= min && text.length >= shown.length;
+        setTyping({ text, value: now ? n : value });
+        if (now && n !== value) onChange(n);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+    />
+  );
+}
+
+/** auto = 자동으로 정한 값 */
 function DirectRate({ person: p, scenario, isLead, onFixed, error, auto }: RowProps & { error: NonNullable<ReviewResult['fixedErrors']>[number] | undefined; auto?: string | undefined }) {
   return (
     <>
-      <PercentInput ariaLabel={`${p.name} 배정 참여율`} className={cx('h-7 w-16 py-0 font-bold text-brand-800', auto !== undefined && 'placeholder:text-brand-800 placeholder:opacity-100')} placeholder={auto ?? '자동'} max={1000} invalid={error !== undefined} value={scenario.fixedRates?.[p.personId]} onChange={(v) => onFixed(p.personId, v)} /> %
+      <RateInput ariaLabel={`${p.name} 배정 참여율`} auto={auto} min={directMinRate(scenario, isLead ? 'PI' : 'member')} invalid={error !== undefined} value={scenario.fixedRates?.[p.personId]} onChange={(v) => onFixed(p.personId, v)} /> %
       {error && (
         <span className="block text-[13px] whitespace-normal text-red-700" data-testid={`fixed-error-${p.personId}`}>
           {error.kind === 'under' ? (

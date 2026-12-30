@@ -136,8 +136,8 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
             </label>
           )}
           <Field label="올리는 순서">
-            <select aria-label="올리는 순서" className={inputCls} value={plan.order ?? 'room'} onChange={(e) => setPlan({ order: e.target.value === 'room' ? undefined : (e.target.value as 'salary' | 'even') })}>
-              {(['room', 'salary', 'even'] as const).map((k) => (
+            <select aria-label="올리는 순서" className={inputCls} value={plan.order ?? 'room'} onChange={(e) => setPlan({ order: e.target.value === 'room' ? undefined : (e.target.value as 'salary' | 'even' | 'few') })}>
+              {(['room', 'few', 'salary', 'even'] as const).map((k) => (
                 <option key={k} value={k}>
                   {ORDER_LABEL[k]}
                 </option>

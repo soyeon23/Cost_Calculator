@@ -13,7 +13,10 @@ import { navStore } from '../../src/ui/nav';
 import { ReviewPage } from '../../src/ui/pages/ReviewPage';
 import { appendixData } from '../engine/rateFixture';
 
-const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const type = (label: string, value: string) => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  if (label.endsWith('배정 참여율')) fireEvent.blur(screen.getByLabelText(label)); // 빈칸·0·최소 미만은 칸을 벗어날 때 반영 (D110)
+};
 const check = (label: string | RegExp) => fireEvent.click(screen.getByLabelText(label));
 const text = (id: string) =>screen.getByTestId(id).textContent;
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));

@@ -32,6 +32,8 @@ const reveal = (label: string) => {
 const type = (label: string, value: string) => {
   reveal(label);
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  // 빈칸·0·최소 미만은 칸을 벗어날 때 반영 (D110)
+  if (label.endsWith('배정 참여율')) fireEvent.blur(screen.getByLabelText(label));
 };
 const text = (id: string) => screen.getByTestId(id).textContent;
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -166,7 +168,7 @@ describe('결과 화면 구성 (D100)', () => {
     reveal('가상B 배정 참여율');
     const cell = screen.getByLabelText('가상B 배정 참여율');
     fireEvent.focus(cell);
-    type('가상B 배정 참여율', '20');
+    fireEvent.change(cell, { target: { value: '20' } });
     expect([group('picked'), group('more'), screen.queryByTestId('pick-B')]).toEqual(['배정된 사람 2명', '더 넣을 수 있는 사람 1명', null]);
     fireEvent.blur(cell);
     expect([group('picked'), group('more'), text('pick-B')]).toEqual(['배정된 사람 3명', '더 넣을 수 있는 사람 0명', '직접20%']);
@@ -239,15 +241,60 @@ describe('결과 화면 구성 (D100)', () => {
     expect([funds(), text('review-verdict'), screen.queryByTestId('include-change')]).toEqual([['cash', 'inKind', 'inKind'], '목표 미달 · 현금 40,000,000원 부족', null]);
   });
 
-  it('참여율 숫자가 곧 입력칸: 자동 값은 자리표시, 넣으면 직접, 비우면 다시 자동 (D109)', () => {
+  it('자동 값도 한 자리씩 지우고 고침: 지우는 중에는 오류도 다시 배정도 없음, 비우고 벗어나면 자동 (D110)', () => {
+    open(data(saved({ plan: { method: 'target', order: 'even' }, minRate: 10 })));
+    const cell = () => screen.getByLabelText('가상A 배정 참여율') as HTMLInputElement;
+    const write = (value: string) => fireEvent.change(cell(), { target: { value } });
+    const others = () => [text('pick-B'), text('pick-C')];
+    act(() => cell().focus());
+    const at27 = others();
+    for (const x of ['27.7', '27.', '27', '2', '']) {
+      write(x);
+      expect([cell().value, others(), screen.queryByTestId('fixed-errors')]).toEqual([x, at27, null]);
+    }
+    // 새 값: '4'(최소 미만)는 아직, '45'부터 반영해 나머지를 다시 나눔
+    write('4');
+    expect([cell().value, others()]).toEqual(['4', at27]);
+    write('45');
+    expect([cell().value, text('pick-A')]).toEqual(['45', '직접45%']);
+    expect(others()).not.toEqual(at27);
+    // 최소 미만에서 끝내면 그때 오류
+    write('4');
+    fireEvent.keyDown(cell(), { key: 'Enter' });
+    expect([cell().value, text('fixed-error-A')]).toEqual(['4', '최소 10%']);
+    write('');
+    expect(cell().value).toBe('');
+    fireEvent.blur(cell());
+    expect([cell().value, others(), screen.queryByTestId('fixed-errors')]).toEqual(['27.77', ['27.77%', '27.77%'], null]);
+    // 고치지 않고 벗어나면 자동 그대로
+    act(() => cell().focus());
+    fireEvent.blur(cell());
+    expect(screen.queryByTestId('by-A')).toBeNull();
+  });
+
+  it('최소 인원: 몇 명이 몇 %인지 보이고, 누르면 그 구성으로, 되돌리기 (D110)', () => {
+    open(data(saved({ targetCash: 100_000_000, plan: { method: 'target', order: 'even' }, fixedRates: { B: 20 } })));
+    expect(text('fewest')).toMatch(/^목표를 채우는 최소 인원 2명.*가상C (100|99\.\d+)% · 가상A 46\.\d+%최소 인원으로 바꾸기$/);
+    const before = ['A', 'B', 'C'].map((id) => text(`pick-${id}`));
+    click('최소 인원으로 바꾸기');
+    expect(text('include-change')).toMatch(/^최소 인원 2명으로 바꿈 · 함께 바뀜: .*가상B 빠짐/);
+    expect([text('pick-C'), screen.queryByRole('button', { name: '최소 인원으로 바꾸기' })]).toEqual([expect.stringMatching(/^(100|99\.\d+)%$/), null]);
+    expect([text('fewest'), (screen.getByLabelText('올리는 순서') as HTMLSelectElement).value]).toEqual([expect.stringContaining('지금 배정이 최소 인원'), 'few']);
+    click('되돌리기');
+    expect(['A', 'B', 'C'].map((id) => text(`pick-${id}`))).toEqual(before);
+    type('현금 목표 금액', '900000000'); // 모두 넣어도 모자라면 없음
+    expect(screen.queryByTestId('fewest')).toBeNull();
+  });
+
+  it('참여율 숫자가 곧 입력칸: 자동 값이 그대로 보이고, 넣으면 직접, 비우면 다시 자동 (D109)', () => {
     open(data(saved({ plan: { method: 'target', order: 'even' } })));
     const cell = () => screen.getByLabelText('가상A 배정 참여율') as HTMLInputElement;
-    expect([cell().value, cell().placeholder, screen.queryByTestId('by-A')]).toEqual(['', '27.77', null]);
+    expect([cell().value, screen.queryByTestId('by-A')]).toEqual(['27.77', null]);
     const before = cell();
     type('가상A 배정 참여율', '30');
     expect([cell().value, text('pick-A'), text('by-A'), cell() === before]).toEqual(['30', '직접30%', '직접 넣음', true]);
     type('가상A 배정 참여율', '');
-    expect([cell().value, cell().placeholder, text('pick-A')]).toEqual(['', '27.77', '27.77%']);
+    expect([cell().value, text('pick-A')]).toEqual(['27.77', '27.77%']);
   });
 
   it('하단 바에서 저장하고 과제 만들기. 직접 넣은 값에 오류가 있으면 만들기만 막음', () => {
@@ -422,11 +469,11 @@ describe('이전 검토안', () => {
   };
   const NOTICE = '이전 버전의 사람별 상한 값은 지원하지 않아 지웠습니다';
 
-  it('처음 열 때 한 번 안내, 1인 상한은 저장한 90% 그대로, 배정 참여율은 비어 있음', () => {
+  it('처음 열 때 한 번 안내, 1인 상한은 저장한 90% 그대로, 배정 참여율은 직접 넣은 값이 아님', () => {
     open(v8());
     expect(text('caps-removed')).toBe(NOTICE);
     expect((screen.getByLabelText('1인 참여율 상한') as HTMLInputElement).value).toBe('90');
-    expect((screen.getByLabelText('가상A 배정 참여율') as HTMLInputElement).value).toBe('');
+    expect([stored()[0]!.fixedRates, text('pick-A')]).toEqual([undefined, expect.not.stringContaining('직접')]);
     expect(stored()[0]).not.toHaveProperty('capsRemoved');
     click('신규 열기');
     expect(screen.queryByTestId('caps-removed')).toBeNull();

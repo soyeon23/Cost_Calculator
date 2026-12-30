@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
 import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
+import { fewestPeople } from '../../engine/fewest';
 import type { FundKind } from '../../engine/fundKind';
 import { scenarioMinRate } from '../../engine/minRate';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
@@ -103,6 +104,8 @@ function Review() {
   const pe = periodError(draft);
   // 끝자리 조정까지 반영한 금액을 화면 전체가 함께 씀 (D98)
   const { result, tail } = useMemo((): { result?: ReviewResult; tail?: TailState } => (pe ? {} : reviewWithTail(dataset, scenario, computeReview(basis, scenario, today))), [dataset, basis, scenario, pe, today]);
+  /** 목표를 채우는 최소 인원 (D110) */
+  const fewest = useMemo(() => (pe ? undefined : fewestPeople(basis, scenario, today)), [basis, scenario, pe, today]);
 
   const edit = (fn: (s: CapacityScenario) => CapacityScenario) => {
     setErrors([]);
@@ -158,6 +161,15 @@ function Review() {
     edit((s) => ({ ...s, funds: { ...s.funds, ...Object.fromEntries(ids.map((id) => [id, 'cash' as const])) } }));
     changeNo.current += 1;
     setChange({ no: changeNo.current, toCash: ids, on: true, before: result?.proposal, draft, kept: keptBefore, dataset });
+  };
+  /** [최소 인원으로 바꾸기] (D110): 직접 넣은 값과 [+ 넣기]를 지우고 '인원 가장 적게'로. 같은 자리에서 되돌림 */
+  const setFewest = () => {
+    if (!fewest) return;
+    const keptBefore = [...kept.current];
+    kept.current.clear();
+    edit(() => fewest.scenario);
+    changeNo.current += 1;
+    setChange({ no: changeNo.current, fewest: fewest.picks.length, on: true, before: result?.proposal, draft, kept: keptBefore, dataset });
   };
   const undoIncluded = () => {
     if (!change) return;
@@ -260,7 +272,7 @@ function Review() {
         {!result ? (
           <StartSteps note={draft.start || draft.end ? nameErrorText(pe!) : undefined} />
         ) : (
-          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} onToCash={setToCash} change={change?.dataset === dataset ? change : undefined} onUndo={undoIncluded} />
+          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} onToCash={setToCash} fewest={fewest} onFewest={setFewest} change={change?.dataset === dataset ? change : undefined} onUndo={undoIncluded} />
         )}
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}

@@ -287,8 +287,8 @@ export interface ReviewPick {
 export interface ReviewPlanInput {
   /** 최소로 배정 / 목표 금액에 맞춰 배정 / 최대로 배정 */
   method: 'min' | 'target' | 'max';
-  /** 목표를 채우는 순서. 없으면 여유 큰 순, salary = 연봉 높은 순, even = 고르게 나눠서 (D84) */
-  order?: 'salary' | 'even';
+  /** 목표를 채우는 순서. 없으면 여유 큰 순, salary = 연봉 높은 순, even = 고르게 나눠서 (D84), few = 인원 가장 적게 (D110) */
+  order?: 'salary' | 'even' | 'few';
   /** 목표 맞추기에서 '인원 추가 허용'을 끔: 필요 인력으로 넣은 인원만으로 채움. 없으면 허용 */
   noExtra?: true;
   /** 책임자도 올리기 (기본 꺼짐) */
