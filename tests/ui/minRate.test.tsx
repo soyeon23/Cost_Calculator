@@ -53,11 +53,11 @@ afterEach(async () => {
 
 describe('신규 과제 검토', () => {
   // 화면을 여러 번 그리는 느린 테스트라, 여러 묶음을 동시에 돌리면 기본 5초를 넘을 수 있음
-  it('기본값 10%와 안내, 직접 넣은 5%는 오류 + 이유, ②가 크면 그 값, 만든 과제에 저장되고 과제 정보에서 보임', { timeout: 20_000 }, () => {
+  it('기본값 10%와 안내, 직접 넣은 5%는 오류 + 이유, ③이 크면 그 값, 만든 과제에 저장되고 과제 정보에서 보임', { timeout: 20_000 }, () => {
     start(dataset({ persons: [person({ id: 'a', name: '가상A' })] }));
     click('신규 과제 검토');
     expect(value(MIN)).toBe('10');
-    expect(screen.getByText('공고에서 정한 과제별 최소 참여율')).toBeTruthy();
+    expect(tip(screen.getByRole('button', { name: '최소 참여율 설명' }))).toContain('공고에서 정한 과제별 최소 참여율');
     expect(screen.getByTestId('min-rate-note').textContent).toBe('이 과제의 최소 참여율 10% (공고 기준, ① 과제 정보에서 변경)');
     type('과제명', '신규');
     type('사업기간 시작', '2027-01-01');

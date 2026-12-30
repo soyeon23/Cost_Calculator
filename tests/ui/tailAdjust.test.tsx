@@ -110,9 +110,12 @@ describe('급여 정산 기능을 끈 상태', () => {
     expect(screen.getByTestId('amount-B').textContent).toContain('19,221,000원');
   });
 
-  it('금액 줄: 남은 금액이 없으면 맞출 금액 없음, 목표가 없으면 줄이 없음', () => {
+  it('금액 줄은 맞출 끝자리가 있을 때만: 남은 금액이 없거나, 크게 모자라거나, 목표가 없으면 줄이 없음 (D109)', () => {
     start(data({ targetCash: 55_200_000 }));
-    expect(screen.getByTestId('bar-tail').textContent).toContain('맞출 금액 없음');
+    expect(screen.queryByTestId('bar-tail')).toBeNull();
+    cleanup();
+    start(data({ targetCash: 5_000_000_000 }));
+    expect([screen.queryByTestId('bar-tail'), screen.getByTestId('review-verdict').textContent!.startsWith('목표 미달')]).toEqual([null, true]);
     cleanup();
     start(data({ plan: { method: 'max' } }));
     expect(screen.queryByTestId('bar-tail')).toBeNull();

@@ -86,7 +86,7 @@ export const MIN_RATE_RULE = '한 사람의 참여율은 0%(불참) 또는 최�
 export function minRateText(s: MinRates, role: Role = 'member'): string {
   if (!s.minRate) return '';
   const min = scenarioMinRate(s, role);
-  return min > s.minRate ? `최소 참여율 ${min}% (② 필요 인력 기준, 이 과제의 최소 ${s.minRate}%보다 커서 우선)` : `이 과제의 최소 참여율 ${s.minRate}% (공고 기준, ① 과제 정보에서 변경)`;
+  return min > s.minRate ? `최소 참여율 ${min}% (③ 필요 인력 기준, 이 과제의 최소 ${s.minRate}%보다 커서 우선)` : `이 과제의 최소 참여율 ${s.minRate}% (공고 기준, ① 과제 정보에서 변경)`;
 }
 
 /** 인원 환산: 36000bp → '약 3.6명분' (소수 첫째 자리 반올림). 반올림하면 0이 되는 값은 '0.1명분 미만' */
@@ -102,7 +102,7 @@ export const AMEND_WHEN = '협약변경 시';
 /** '더 넣을 수 있음'의 기준: 공고일을 넣지 않았으면 오늘 (D92·D100) */
 export const moreBasis = (s: Pick<CapacityScenario, 'announceDate'>) => (s.announceDate ? '공고일 기준' : '오늘 기준');
 /** '더 넣을 수 있음' 열 머리의 설명: 큰 숫자와 그 아래 협약변경 줄 (D95·D100) */
-export const USABLE_HINT = `큰 숫자 = 신청할 때 이 과제에 넣을 수 있는 최대 참여율(1인 상한 − ${NOW_LABEL})\n'${AMEND_WHEN}' 줄 = ${LATER_TITLE}부터 협약변경으로 늘릴 수 있는 최대(1인 상한까지)`;
+export const USABLE_HINT = `큰 숫자 = 신청할 때 이 과제에 넣을 수 있는 최대 참여율(1인 상한 − ${NOW_LABEL})\n${LATER_TITLE}부터 '${AMEND_WHEN}' 늘릴 수 있는 최대는 이름 앞 ▸를 펼치면 보임`;
 export const laterName = (x: LaterProject) => (x.reduced ? `${x.name} 참여율 감소` : x.name);
 export const laterText = (p: Pick<ReviewPerson, 'later'>) => p.later.map((x) => `${x.from}~ ${LATER_MAX} ${fmtBp(x.bp)} (${x.projects.map(laterName).join('·')})`).join('\n');
 export type LimitCounts = Pick<ReviewPerson, 'concurrent' | 'maxConcurrent' | 'pi' | 'maxPI'>;
@@ -198,7 +198,7 @@ export const maxHint = (p: Pick<ReviewPerson, 'assignBp' | 'maxWhy' | 'byYear'>,
 // ───────── 신청 기준일과 협약변경 (D92) ─────────
 export const ANNOUNCE_LABEL = '공고일 (신청 기준일)';
 export const ANNOUNCE_HINT = '이 날짜에 진행 중인 과제를 기준으로 신청 가능한 참여율을 계산합니다';
-export const announceEmpty = (today: string) => `공고일을 넣으면 그 날짜 기준으로 계산 (지금은 오늘 ${today} 기준)`;
+export const announceEmpty = (today: string) => `비우면 오늘(${today}) 기준`;
 export const APPLY_PLAN = '신청 계획';
 export const AMEND_PLAN = '협약변경 반영';
 export const AMEND_TAG = '협약변경 필요';
@@ -299,7 +299,7 @@ export function verdictText(v: NonNullable<ReviewResult['verdict']>): string {
 }
 
 // ───────── 한 문장 답과 목표 (D100) ─────────
-/** 결과 맨 위 한 문장: '목표 달성 · 3명으로 524,572,777원'. 직접 배정 오류일 때는 오류 안내가 대신하므로 없음 */
+/** 결과 맨 위 한 문장: '목표 달성 · 3명 배정'. 직접 배정 오류일 때는 오류 안내가 대신하므로 없음 */
 export function headline(r: Pick<ReviewResult, 'verdict' | 'proposal' | 'plan' | 'fixedErrors'>): { text: string; ok: boolean } | undefined {
   if (r.fixedErrors) return undefined;
   if (r.verdict && !r.verdict.ok) return { ok: false, text: r.verdict.lead ? verdictText(r.verdict) : `필요 인력 ${verdictText(r.verdict)}` };
@@ -314,7 +314,8 @@ export function headline(r: Pick<ReviewResult, 'verdict' | 'proposal' | 'plan' |
   });
   if (miss.length > 0) return { ok: false, text: `${miss.some((x) => x.short) ? '목표 미달' : '목표 초과'} · ${miss.map((x) => x.text).join(' · ')}` };
   if (!plan || count === 0) return { ok: false, text: '배정된 사람 없음' };
-  const made = plan.noSalary === count ? `${count}명 배정 (연봉 미입력이라 금액 없음)` : `${count}명으로 ${fmtNum(plan.cash + plan.inKind)}원`;
+  // 합계 금액은 하단 바에만 (같은 숫자를 여러 번 보이지 않게, D109)
+  const made = plan.noSalary === count ? `${count}명 배정 (연봉 미입력이라 금액 없음)` : `${count}명 배정`;
   return { ok: true, text: goals.length > 0 ? `목표 달성 · ${made}` : r.verdict ? `필요 인력 충족 · ${made}` : made };
 }
 
@@ -383,14 +384,14 @@ export function autoWhy(r: Pick<ReviewResult, 'persons' | 'proposal' | 'plan'>, 
   if (!plan || plan.method !== 'target') return undefined;
   const kinds = new Set(plan.targets.map((t) => t.kind));
   const picked = new Set(r.proposal?.map((x) => x.personId));
-  if (kinds.size === 0) return '목표 금액이 없어 자동 배정하지 않음 · ③에서 현금·현물 목표 금액을 넣으면 나머지 사람의 참여율을 계산';
+  if (kinds.size === 0) return '목표 금액이 없어 자동 배정하지 않음 · ②에서 현금·현물 목표 금액을 넣으면 나머지 사람의 참여율을 계산';
   if (kinds.size > 1) return undefined;
   const [kind] = [...kinds] as [ReviewPerson['fund']];
   const other = kind === 'cash' ? 'inKind' : 'cash';
   const left = r.persons.filter((p) => !p.reason && p.fund === other && !picked.has(p.personId)).length;
   const auto = r.persons.some((p) => p.fund === kind && picked.has(p.personId) && p.personId !== s.piPersonId && s.fixedRates?.[p.personId] === undefined);
   if (left === 0 || (auto && !plan.targets.some((t) => t.short))) return undefined;
-  return `목표가 ${KIND_LABEL[kind]}뿐이라 지급구분이 ${KIND_LABEL[other]}인 ${left}명은 자동 배정하지 않음 · ③에 ${KIND_LABEL[other]} 목표를 넣거나 지급구분을 ${TO_KIND[kind]} 바꾸면 계산`;
+  return `목표가 ${KIND_LABEL[kind]}뿐이라 지급구분이 ${KIND_LABEL[other]}인 ${left}명은 자동 배정하지 않음 · ②에 ${KIND_LABEL[other]} 목표를 넣거나 지급구분을 ${TO_KIND[kind]} 바꾸면 계산`;
 }
 
 /** 표의 묶음 (D100): 배정된 사람(제안이 없는 동안에도 직접 넣거나 [+ 배정]한 사람 포함) / 더 넣을 수 있는 사람 / 제외 */

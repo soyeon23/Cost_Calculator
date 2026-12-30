@@ -88,6 +88,9 @@ function Review() {
     () => new Map((dataset.capacityScenarios ?? []).map((s) => [s.id, s.assumed ? { problems: assumptionProblems(dataset, s as AssumedScenario, today) } : { result: computeReview(withAssumptions(dataset, s.id), s, today) }])),
     [dataset, today],
   );
+  /** 저장한 검토안의 선택 상자. 하나를 열면 닫음 */
+  const picker = useRef<HTMLDetailsElement>(null);
+  const recheck = [...states.values()].filter((x) => (x.problems?.length ?? 0) > 0).length;
   const personName = (id: string) => dataset.persons.find((p) => p.id === id)?.name;
 
   const need = useMemo(() => readStaffing(form), [form]);
@@ -111,6 +114,7 @@ function Review() {
     const { scenario: s, notice: removed } = takeCapsNotice(stored);
     if (removed) appStore.getState().upsertScenario(s);
     setNotice(removed);
+    if (picker.current) picker.current.open = false;
     kept.current.clear();
     setDraft(s);
     setForm(staffingForm(s.staffing));
@@ -148,6 +152,13 @@ function Review() {
     changeNo.current += 1;
     setChange({ no: changeNo.current, personId: id, on, before: result?.proposal, draft, kept: keptBefore, dataset });
   };
+  /** 현금이 모자랄 때 [n명 현금으로 바꾸기] (D109). 넣기·빼기와 같은 자리에서 되돌림 */
+  const setToCash = (ids: readonly string[]) => {
+    const keptBefore = [...kept.current];
+    edit((s) => ({ ...s, funds: { ...s.funds, ...Object.fromEntries(ids.map((id) => [id, 'cash' as const])) } }));
+    changeNo.current += 1;
+    setChange({ no: changeNo.current, toCash: ids, on: true, before: result?.proposal, draft, kept: keptBefore, dataset });
+  };
   const undoIncluded = () => {
     if (!change) return;
     kept.current = new Set(change.kept);
@@ -175,22 +186,25 @@ function Review() {
     <div className={cx('grid grid-cols-1 gap-4', folded ? 'min-[1100px]:grid-cols-[56px_minmax(0,1fr)]' : 'min-[1100px]:grid-cols-[340px_minmax(0,1fr)]')}>
       {folded && <FoldedInput onOpen={() => setFolded(false)} />}
       <section aria-label="검토 입력" className="min-w-0 space-y-3" hidden={folded}>
-        <div className="flex justify-end">
+        <div className="flex justify-between">
+          <button type="button" className={btn.link} onClick={() => open(newDraft(newId('cs'), appStore.getState().settings))}>
+            + 새 검토안
+          </button>
           <button type="button" aria-expanded className={btn.link} onClick={() => setFolded(true)}>
             « 입력 접기
           </button>
         </div>
-        <div className="rounded-xl border border-sage-200 bg-white p-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">저장한 검토안</h2>
-            <button type="button" className={btn.link} onClick={() => open(newDraft(newId('cs'), appStore.getState().settings))}>
-              + 새 검토안
-            </button>
-          </div>
+        {/* 저장한 검토안은 선택 상자 하나로 접어 두고, 누르면 목록이 열림 (D109) */}
+        <details ref={picker} data-testid="saved-reviews" className="rounded-xl border border-sage-200 bg-white">
+          <summary className="cursor-pointer px-3 py-2 text-sm">
+            <span className="font-semibold">{saved.find((s) => s.id === draft.id)?.name ?? '새 검토안 (저장 전)'}</span>
+            <span className="ml-2 text-[13px] whitespace-nowrap text-slate-500">저장한 검토안 {saved.length}개</span>
+            {recheck > 0 && <span className="block text-[13px] text-orange-700">가정으로 포함한 검토안 {recheck}개 다시 확인 필요</span>}
+          </summary>
           {saved.length === 0 ? (
-            <p className="mt-1 text-[13px] text-slate-500">없음 · 저장하면 다시 열 수 있음</p>
+            <p className="border-t border-sage-200 px-3 py-2 text-[13px] text-slate-500">없음 · 저장하면 다시 열 수 있음</p>
           ) : (
-            <ul className="mt-1 divide-y divide-sage-100" aria-label="저장한 검토안 목록">
+            <ul className="max-h-80 divide-y divide-sage-100 overflow-auto border-t border-sage-200 px-3 py-1" aria-label="저장한 검토안 목록">
               {saved.map((s) => (
                 <li key={s.id} className={cx('py-1 text-sm', s.id === draft.id && 'font-semibold')}>
                   <div className="flex items-center gap-2">
@@ -224,7 +238,7 @@ function Review() {
               ))}
             </ul>
           )}
-        </div>
+        </details>
         <ReviewForm dataset={dataset} draft={draft} result={result} staffing={need.staffing} edit={edit} form={form} setForm={(f) => { setForm(f); setMsg(undefined); setErrors([]); setChange(undefined); }} />
         {/* 저장을 눌렀으면 같은 오류가 하단 바에 다른 오류와 함께 나옴 */}
         {errors.length === 0 && <ErrorList errors={need.errors} />}
@@ -244,9 +258,9 @@ function Review() {
           </p>
         )}
         {!result ? (
-          <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
+          <StartSteps note={draft.start || draft.end ? nameErrorText(pe!) : undefined} />
         ) : (
-          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} change={change?.dataset === dataset ? change : undefined} onUndo={undoIncluded} />
+          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} onToCash={setToCash} change={change?.dataset === dataset ? change : undefined} onUndo={undoIncluded} />
         )}
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}
@@ -299,7 +313,33 @@ function Review() {
   );
 }
 
-const STEP_TITLES = ['과제 정보', '필요 인력 (선택)', '배정 방식과 목표 금액', `${MARGIN_TITLE} (선택)`] as const;
+const STEP_TITLES = ['과제 정보', '배정 방식과 목표 금액', '필요 인력 (선택)', `${MARGIN_TITLE} (선택)`] as const;
+
+/** 사업기간을 넣기 전의 결과 자리: 시작 순서 (D109) */
+function StartSteps({ note }: { note: string | undefined }) {
+  const steps = [
+    ['사업기간 넣기', '① 과제 정보 · 공고일을 넣으면 그 날짜 기준으로 계산'],
+    ['현금·현물 목표 금액 넣기', '② 배정 방식과 목표 금액 · 금액에 맞춰 사람과 참여율을 자동으로 제안'],
+    ['결과를 보고 조정', '사람을 넣거나 빼고 참여율을 고친 뒤 [이 구성으로 과제 만들기]'],
+  ] as const;
+  return (
+    <div className="space-y-3 rounded-xl border border-sage-200 bg-white p-6" data-testid="review-start">
+      <h2 className="font-semibold">신규 과제 검토 순서</h2>
+      <ol className="space-y-3">
+        {steps.map(([title, text], i) => (
+          <li key={title} className="flex gap-3">
+            <StepNumber n={i + 1} />
+            <span>
+              <span className="block text-sm font-medium">{title}</span>
+              <span className="block text-[13px] text-slate-600">{text}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {note && <p className="text-sm text-orange-700">{note}</p>}
+    </div>
+  );
+}
 
 /** 접은 입력 (D95): 단계 번호만 보이는 얇은 막대. 1100px 미만에서는 표 위에 가로로 */
 function FoldedInput({ onOpen }: { onOpen: () => void }) {
@@ -309,7 +349,7 @@ function FoldedInput({ onOpen }: { onOpen: () => void }) {
         입력 <span className="whitespace-nowrap">펼치기 »</span>
       </button>
       {STEP_TITLES.map((title, i) => (
-        <button key={title} type="button" title={title} aria-label={`${i + 1}단계 ${title} 펼치기`} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand-700 text-[13px] font-semibold text-white hover:bg-brand-800" onClick={onOpen}>
+        <button key={title} type="button" title={title} aria-label={`${i + 1}단계 ${title} 펼치기`} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-[13px] font-semibold text-brand-900 hover:bg-brand-200" onClick={onOpen}>
           {i + 1}
         </button>
       ))}
@@ -385,7 +425,7 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
         <input type="checkbox" checked={draft.countsTowardLimit} onChange={(e) => edit((s) => ({ ...s, countsTowardLimit: e.target.checked }))} />
         3책5공 산입
       </label>
-      <Field label={MIN_RATE_LABEL} hint={MIN_RATE_HINT}>
+      <Field label={MIN_RATE_LABEL}>
         <span className="flex items-center gap-1 text-sm">
           <PercentInput
             ariaLabel={MIN_RATE_LABEL}
@@ -398,11 +438,11 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
               })
             }
           />
-          % <InfoTip label="최소 참여율 설명" hint={`${MIN_RATE_RULE}\n② 필요 인력의 'n% 이상'이 더 크면 그 값이 우선\n과제를 만들면 이 값이 과제 정보에 저장됨`} />
+          % <InfoTip label="최소 참여율 설명" hint={`${MIN_RATE_HINT}\n${MIN_RATE_RULE}\n③ 필요 인력의 'n% 이상'이 더 크면 그 값이 우선\n과제를 만들면 이 값이 과제 정보에 저장됨`} />
         </span>
       </Field>
-      <div className="space-y-0.5">
-      <Field label={ANNOUNCE_LABEL} hint={ANNOUNCE_HINT}>
+      <Field label={ANNOUNCE_LABEL}>
+        <span className="flex flex-wrap items-center gap-1.5">
         <DateTextInput
           ariaLabel="공고일"
           placeholder="YYYY-MM-DD"
@@ -415,17 +455,21 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
             })
           }
         />
+        <InfoTip label="공고일 설명" hint={`${ANNOUNCE_HINT}\n${dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "공고일 6개월 전 이후 입사자를 '현금 가능'으로 표시"}`} />
+        {!draft.announceDate && (
+          <span className="text-xs text-slate-600" data-testid="announce-empty">
+            {announceEmpty(todayDate())}
+          </span>
+        )}
+        </span>
       </Field>
-      {!draft.announceDate && (
-        <p className="text-xs text-orange-700" data-testid="announce-empty">
-          {announceEmpty(todayDate())}
-        </p>
-      )}
-      <p className="text-xs text-slate-500">{dataset.company.specialistRegistered ? '전문연구사업자 신고: 공고일이 없어도 전원 현금 가능' : "공고일 6개월 전 이후 입사자를 '현금 가능'으로 표시"}</p>
-      </div>
       </Step>
 
       <Step n={2} title={STEP_TITLES[1]}>
+        <PlanFields draft={draft} edit={edit} withLead={lead} staffed={staffing !== undefined} />
+      </Step>
+
+      <Step n={3} title={STEP_TITLES[2]}>
       <fieldset className="space-y-1.5 text-sm">
         <legend className="sr-only">필요 인력 (선택)</legend>
         <div className="flex gap-4">
@@ -507,10 +551,6 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
       </details>
       </Step>
 
-      <Step n={3} title={STEP_TITLES[2]}>
-        <PlanFields draft={draft} edit={edit} withLead={lead} staffed={staffing !== undefined} />
-      </Step>
-
       <details className="rounded-xl border border-sage-200 bg-white p-3">
         <summary className="cursor-pointer text-sm">
           <StepTitle n={4} title={STEP_TITLES[3]} /> <span className="block pl-7 text-[13px] text-slate-600 tabular-nums" data-testid="margin-summary">{marginText(draft.margin)}</span>
@@ -523,9 +563,11 @@ function ReviewForm({ dataset, draft, result, staffing, edit, form, setForm }: R
   );
 }
 
+const StepNumber = ({ n }: { n: number }) => <span className="mr-1.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-900">{n}</span>;
+
 const StepTitle = ({ n, title }: { n: number; title: string }) => (
   <span className="font-semibold">
-    <span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-xs text-white">{n}</span>
+    <StepNumber n={n} />
     {title}
   </span>
 );

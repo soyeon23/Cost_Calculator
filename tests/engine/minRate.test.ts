@@ -30,7 +30,7 @@ describe('최소 참여율 값', () => {
   });
   it('안내 문구', () => {
     expect(minRateText({ minRate: 10 })).toBe('이 과제의 최소 참여율 10% (공고 기준, ① 과제 정보에서 변경)');
-    expect(minRateText({ minRate: 10, staffing: member(1, 20) })).toBe('최소 참여율 20% (② 필요 인력 기준, 이 과제의 최소 10%보다 커서 우선)');
+    expect(minRateText({ minRate: 10, staffing: member(1, 20) })).toBe('최소 참여율 20% (③ 필요 인력 기준, 이 과제의 최소 10%보다 커서 우선)');
     expect(minRateText({ staffing: member(1, 20) })).toBe('');
   });
 });

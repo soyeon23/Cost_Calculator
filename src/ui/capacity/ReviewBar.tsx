@@ -12,7 +12,7 @@ import { ErrorList } from '../components/inputs';
 import { btn, cx, fmtWon } from '../util';
 import { AmendTag, FundSummary, YearCostTable } from './ReviewPlanFields';
 import { TAIL_HINT, TAIL_TITLE, TailRow } from './TailPicker';
-import { AMEND_PLAN, APPLY_PLAN, FIXED_ERROR_TEXT, fundLines, KIND_LABEL, YEAR_COST_TITLE } from './review';
+import { AMEND_PLAN, APPLY_PLAN, FIXED_ERROR_TEXT, fundLines, headline, KIND_LABEL, YEAR_COST_TITLE } from './review';
 
 /** 값이 바뀌면 잠깐 강조. 처음 보일 때는 강조하지 않음 */
 function Flash({ text, testId, className }: { text: string; testId: string; className?: string }) {
@@ -45,7 +45,10 @@ interface Props {
 
 export function ReviewBar({ result, tail, open, folded, saveLabel, message, errors, onToggle, onTail, onSave, onCreate }: Props) {
   const plan = result?.plan;
-  const shorts = tail?.tails.filter((t) => t.short > 0) ?? [];
+  // 끝자리 조정은 맞출 금액이 있을 때만. 크게 모자라면 인원이나 참여율을 먼저 고칠 일이라 보이지 않음 (D109)
+  const shorts = tail?.tails.filter((t) => t.short > 0 && (t.small || tail.chosen[t.kind])) ?? [];
+  /** 목표를 채웠으면 '과제 만들기'가 다음 할 일 */
+  const ready = result !== undefined && headline(result)?.ok === true;
   const shown = open && plan !== undefined;
   useEffect(() => {
     if (!shown) return;
@@ -92,7 +95,7 @@ export function ReviewBar({ result, tail, open, folded, saveLabel, message, erro
                     {x.over && <span className="rounded-full bg-orange-50 px-1.5 text-[13px] text-orange-800">목표 초과</span>}
                   </span>
                 ))}
-                <InfoTip label="남은 금액 설명" hint="목표 − 배정 금액. 아래에서 끝자리 조정 인원을 고르면 남은 금액이 그 사람에게 더해져 0원이 됩니다" />
+                <InfoTip label="남은 금액 설명" hint={`목표 − 배정 금액${shorts.length > 0 ? '. 아래에서 끝자리 조정 인원을 고르면 남은 금액이 그 사람에게 더해져 0원이 됩니다' : ''}`} />
               </>
             )}
           </p>
@@ -111,7 +114,7 @@ export function ReviewBar({ result, tail, open, folded, saveLabel, message, erro
             <button type="button" className={cx(btn.base, btn.secondary, 'whitespace-nowrap')} onClick={onSave}>
               {saveLabel}
             </button>
-            <button type="button" className={cx(btn.base, btn.primary, 'whitespace-nowrap')} disabled={!result || result.fixedErrors !== undefined} title={result?.fixedErrors ? FIXED_ERROR_TEXT : undefined} onClick={onCreate}>
+            <button type="button" className={cx(btn.base, ready ? btn.primary : btn.secondary, 'whitespace-nowrap')} disabled={!result || result.fixedErrors !== undefined} title={result?.fixedErrors ? FIXED_ERROR_TEXT : undefined} onClick={onCreate}>
               이 구성으로 과제 만들기
             </button>
           </span>
@@ -125,12 +128,11 @@ export function ReviewBar({ result, tail, open, folded, saveLabel, message, erro
               )}
             </div>
           )}
-          {result && tail && tail.tails.length > 0 && (
+          {result && tail && shorts.length > 0 && (
             <div className="order-1 flex w-full flex-wrap items-center gap-x-4 gap-y-1 border-t border-sage-200 pt-2" data-testid="bar-tail">
               <span className="inline-flex items-center gap-1 font-semibold text-brand-900">
                 {TAIL_TITLE} <InfoTip label="끝자리 조정 설명" hint={`${TAIL_HINT}\n고르면 바로 위 금액에 반영되고, 과제를 만들 때도 같은 금액`} />
               </span>
-              {shorts.length === 0 && <span className="text-slate-600">맞출 금액 없음</span>}
               {shorts.map((t) => (
                 <TailRow key={t.kind} compact state={tail} tail={t} people={result.persons} onChange={(id) => onTail(t.kind, id)} />
               ))}

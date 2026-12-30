@@ -1,5 +1,5 @@
 /**
- * 신규 과제 검토의 결과 (D100): 한 문장 답 → 목표 / 회사 여유 / 주의 인원 → 사람 목록(ReviewPeople.tsx, D108).
+ * 신규 과제 검토의 결과 (D100·D109): 두 줄 요약(한 문장 답 / 목표 │ 회사 여유 │ 주의 인원) → 모자라면 해결 버튼 → 사람 목록(ReviewPeople.tsx, D108) → 접힌 참고.
  * 계산은 모두 엔진 값(engine/projectReview.ts), 문구는 review.ts. 배정 금액 합계와 남은 금액, 저장·과제 만들기는 하단 바(ReviewBar)에 있다.
  */
 import type { ReactNode } from 'react';
@@ -8,14 +8,14 @@ import { monthRange, ymOf } from '../../domain/yearMonth';
 import type { ReviewPlan, ReviewResult } from '../../engine/projectReview';
 import { ExportButton } from '../components/ExportDialog';
 import { FundChip, FundWords } from '../components/Fund';
-import { InfoTip } from '../components/HintTag';
+import { HintText, InfoTip } from '../components/HintTag';
 import { PERSON_AMOUNT_NOTE, RevealAllButton, Secret } from '../components/Secret';
 import { cx, fmtWon } from '../util';
 import { fmtBp } from './model';
 import { ReviewPeople, type PeopleProps } from './ReviewPeople';
 import { APPLY_PLAN, autoWhy, FIXED_ERROR_TEXT, fixedErrorText, goalLines, headcount, headline, maxCostHint, METHOD_LABEL, MORE_LABEL, namesText, ORDER_LABEL, reserveText, SPECIALIST_CAUTION, tallyText } from './review';
 
-export function Results(props: PeopleProps) {
+export function Results(props: PeopleProps & { onToCash: (personIds: readonly string[]) => void }) {
   const { scenario, result: r } = props;
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const direct = r.persons.some((p) => (scenario.fixedRates?.[p.personId] ?? 0) > 0);
@@ -28,25 +28,52 @@ export function Results(props: PeopleProps) {
     : [];
   return (
     <>
-      <div className="space-y-3 rounded-xl border border-sage-200 bg-white p-4" data-testid="review-answer">
+      <div className="space-y-1.5 rounded-xl border border-sage-200 bg-white px-4 py-2.5" data-testid="review-answer">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {answer && (
+            <p data-testid="review-verdict" className={cx('text-lg font-bold tabular-nums', answer.ok ? 'text-brand-800' : 'text-orange-700')}>
+              {answer.text}
+            </p>
+          )}
+          {answer && plan && (
+            <p className="text-[13px] text-slate-500">
+              {plan.amended && `${APPLY_PLAN} · `}
+              {METHOD_LABEL[plan.method]}
+              {plan.method === 'target' && plan.targets.length > 0 && ` · ${ORDER_LABEL[scenario.plan?.order ?? 'room']}`}
+            </p>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <ExportButton />
+            <span className="flex items-center gap-1.5">
+              <RevealAllButton />
+              <InfoTip label="연봉 가리기 설명" hint={PERSON_AMOUNT_NOTE} />
+            </span>
+          </div>
+        </div>
+        {plan && (
+          <dl className="flex flex-wrap items-start gap-x-3 gap-y-1 text-sm tabular-nums" aria-label="결과 요약">
+            <Item label="목표" testId="plan-targets">
+              {goals.length === 0 ? <span className="text-slate-600">목표 금액 없음</span> : goals.map((g) => <Goal key={g.kind} {...g} />)}
+            </Item>
+            <Item label="여유" testId="after-left" hint={spareHint(plan.after)} shown>
+              <Spare after={plan.after} />
+            </Item>
+            {(plan.after.busy.people > 0 || plan.after.full.people > 0) && (
+              <Item label="주의 인원" testId="review-watch">
+                <span aria-hidden className="text-orange-700">
+                  ⚠
+                </span>
+                <Watch label="참여율 95% 이상" testId="after-busy" tally={plan.after.busy} nameOf={nameOf} />
+                <Watch label="동시수행 상한" testId="after-full" tally={plan.after.full} nameOf={nameOf} />
+              </Item>
+            )}
+          </dl>
+        )}
+        {plan?.toCash && <ToCash toCash={plan.toCash} nameOf={nameOf} onApply={() => props.onToCash(plan.toCash!.personIds)} />}
         {r.fixedErrors && (
           <p role="alert" data-testid="fixed-errors" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
             <span className="font-semibold">{FIXED_ERROR_TEXT}</span> {r.fixedErrors.map((e) => `${nameOf(e.personId)} ${fmtBp(e.rateBp)} (${fixedErrorText(e)})`).join(', ')} · 고치면 다시 배정함
           </p>
-        )}
-        {answer && (
-          <div>
-            <p data-testid="review-verdict" className={cx('text-xl font-bold tabular-nums', answer.ok ? 'text-brand-800' : 'text-orange-700')}>
-              {answer.text}
-            </p>
-            {plan && (
-              <p className="text-[13px] text-slate-500">
-                {plan.amended && `${APPLY_PLAN} · `}
-                {METHOD_LABEL[plan.method]}
-                {plan.method === 'target' && plan.targets.length > 0 && ` · ${ORDER_LABEL[scenario.plan?.order ?? 'room']}`}
-              </p>
-            )}
-          </div>
         )}
         {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && !scenario.includeIds && (
           <p data-testid="review-no-target" className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
@@ -58,119 +85,96 @@ export function Results(props: PeopleProps) {
             {why}
           </p>
         )}
-        {plan && (
-          <dl className="grid grid-cols-1 gap-2 text-sm md:grid-cols-3" aria-label="결과 요약">
-            <Box label="목표" testId="plan-targets">
-              {goals.length === 0 ? <span className="text-slate-600">목표 금액 없음</span> : goals.map((g) => <Goal key={g.kind} {...g} />)}
-            </Box>
-            <Box label="회사 여유 (배정 전 → 후)" testId="after-left" hint="사업기간에 재직하는 전원의 남은 참여율 합 · 300% = 3명분">
-              <Spare after={plan.after} />
-            </Box>
-            <Box label="주의 인원 (배정 후)" testId="review-watch">
-              <Watch label="참여율 95% 이상" testId="after-busy" tally={plan.after.busy} nameOf={nameOf} />
-              <Watch label="동시수행 상한" testId="after-full" tally={plan.after.full} nameOf={nameOf} />
-            </Box>
-          </dl>
-        )}
-        {plan?.toCash && <ToCash toCash={plan.toCash} nameOf={nameOf} />}
         {notes.length > 0 && (
           <p className="text-[13px] text-slate-600 tabular-nums" data-testid="plan-notes">
             {notes.join(' · ')}
           </p>
         )}
-        {r.persons.some((p) => p.specialist) && (
-          <p className="text-[13px] text-orange-700" data-testid="review-specialist">
-            {SPECIALIST_CAUTION}
-          </p>
-        )}
-        <Limits scenario={scenario} result={r} />
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <ExportButton />
-        <span className="flex items-center gap-1.5">
-          <RevealAllButton />
-          <InfoTip label="연봉 가리기 설명" hint={PERSON_AMOUNT_NOTE} />
-        </span>
-      </div>
       <ReviewPeople {...props} />
+      <Limits scenario={scenario} result={r} />
     </>
   );
 }
 
-function Box({ label, testId, hint, children }: { label: string; testId: string; hint?: string; children: ReactNode }) {
+/** 요약 둘째 줄의 한 항목. 이름은 낭독기에만(shown이면 보임), 두 번째부터 왼쪽에 세로줄 */
+function Item({ label, testId, hint, shown, children }: { label: string; testId: string; hint?: string; shown?: boolean; children: ReactNode }) {
   return (
-    <div className="rounded-lg bg-sage-50 p-3">
-      <dt className="mb-1 flex items-center gap-1 text-[13px] text-slate-600">
-        {label} {hint && <InfoTip label={`${label} 설명`} hint={hint} />}
-      </dt>
-      <dd className="space-y-1.5 tabular-nums" data-testid={testId}>
+    <div className="flex flex-wrap items-center gap-x-1.5 border-sage-300 not-first:border-l not-first:pl-3">
+      <dt className={shown ? 'text-slate-600' : 'sr-only'}>{label}</dt>
+      <dd className="flex flex-wrap items-center gap-x-2" data-testid={testId}>
         {children}
       </dd>
+      {hint && <InfoTip label={`${label} 설명`} hint={hint} />}
     </div>
   );
 }
 
 function Goal({ kind, target, percent, ok, why }: ReturnType<typeof goalLines>[number]) {
   return (
-    <div data-testid={`goal-${kind}`}>
-      <div className="flex items-center gap-2">
-        <FundChip kind={kind} /> <span className={cx('text-base font-semibold', !ok && 'text-orange-700')}>{percent}%</span> <span className="ml-auto text-[13px] text-slate-600">목표 {fmtWon(target)}</span>
-      </div>
-      <span aria-hidden className="mt-0.5 block h-1.5 overflow-hidden rounded-full bg-sage-200">
-        <span className={cx('block h-full rounded-full', ok ? 'bg-brand-600' : 'bg-orange-500')} style={{ width: `${Math.min(100, percent)}%` }} />
-      </span>
-      {why.map((x) => (
-        <p key={x} className="mt-0.5 text-[13px] text-slate-600">
-          {x}
-        </p>
-      ))}
-    </div>
+    <span className="flex flex-wrap items-center gap-x-1.5" data-testid={`goal-${kind}`}>
+      <FundChip kind={kind} /> <span className={cx('font-semibold', !ok && 'text-orange-700')}>{percent}%</span> <span className="text-[13px] text-slate-600">목표 {fmtWon(target)}</span>
+      {why.length > 0 && <span className="text-[13px] text-slate-600"> ({why.join(' · ')})</span>}
+    </span>
   );
 }
 
+/** 여유의 (?): 참여율로 본 값과 3책5공으로 못 쓰는 몫 */
+const spareHint = (after: ReviewPlan['after']) =>
+  [
+    '사업기간에 재직하는 전원의 남은 참여율 합 (배정 전 → 후) · 300% = 3명분',
+    `참여율로는 ${fmtBp(after.beforeBp)} → ${fmtBp(after.leftBp)}`,
+    after.blockedBp > 0 ? `그중 ${fmtBp(after.blockedBp)}는 3책5공 상한이라 새 과제에 못 씀` : '',
+    after.reserveShortBp > 0 ? '' : reserveText(after),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
 function Spare({ after }: { after: ReviewPlan['after'] }) {
-  const reserve = reserveText(after);
   return (
     <>
-      <p className="text-base font-semibold">
-        {fmtBp(after.beforeBp)} → {fmtBp(after.leftBp)}
-      </p>
-      <p className="text-[13px] text-slate-600">
-        {headcount(after.beforeBp)} → {headcount(after.leftBp)}
-      </p>
-      {after.blockedBp > 0 && <p className="text-[13px] text-slate-600">그중 {fmtBp(after.blockedBp)}는 3책5공 상한이라 새 과제에 못 씀</p>}
-      {reserve && <p className={cx('text-[13px]', after.reserveShortBp > 0 ? 'text-orange-700' : 'text-slate-600')}>{reserve}</p>}
+      <span className="font-semibold">
+        {headcount(after.beforeBp).replace('명분', '')} → {headcount(after.leftBp)}
+      </span>
+      {after.reserveShortBp > 0 && <span className="text-[13px] text-orange-700">{reserveText(after)}</span>}
     </>
   );
 }
 
 function Watch({ label, testId, tally, nameOf }: { label: string; testId: string; tally: ReviewPlan['after']['busy']; nameOf: (id: string) => string }) {
+  if (tally.people === 0) return null;
   return (
-    <p className="text-[13px] text-slate-600">
-      {label}{' '}
-      <span className={cx('font-semibold', tally.people > 0 ? 'text-orange-700' : 'text-slate-700')} data-testid={testId}>
-        {tallyText(tally)}
+    <HintText hint={`배정 후 ${label}: ${tally.ids.map(nameOf).join(', ')}`} testId={testId} className="font-semibold text-orange-700 underline decoration-dotted underline-offset-2">
+      {label} {tallyText(tally)}
+    </HintText>
+  );
+}
+
+/** 현금이 모자랄 때의 해결 방법 (D109): 누르면 그 사람들의 지급구분을 한꺼번에 바꿈. 되돌리기는 배정된 사람 칸에 */
+function ToCash({ toCash, nameOf, onApply }: { toCash: NonNullable<ReviewPlan['toCash']>; nameOf: (id: string) => string; onApply: () => void }) {
+  const names = toCash.personIds.map(nameOf);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-700 tabular-nums" data-testid="plan-to-cash">
+      <button type="button" className="h-7 rounded-md border border-brand-600 bg-white px-3 text-sm font-semibold whitespace-nowrap text-brand-800 hover:bg-brand-100" onClick={onApply}>
+        {names.length}명 현금으로 바꾸기
+      </button>
+      <span>
+        <HintText hint={`현물에서 현금으로 바꿀 사람: ${names.join(', ')}`} className="underline decoration-dotted underline-offset-2">
+          {namesText(toCash.personIds, nameOf)}
+        </HintText>{' '}
+        · 현금 {names.length === 1 ? <Secret kind="personAmount" text={fmtWon(toCash.gain)} label={`${names[0]!} 현금 전환 금액`} /> : fmtWon(toCash.gain)} 더 채움 ·{' '}
+        {toCash.short > 0 ? `그래도 ${fmtWon(toCash.short)} 부족` : '부족 해소'}
+        {toCash.inKindLoss > 0 && ` · 현물 배정은 ${fmtWon(toCash.inKindLoss)} 줄어듦`}
       </span>
-      {tally.people > 0 && <span className="block">{namesText(tally.ids, nameOf)}</span>}
-    </p>
+    </div>
   );
 }
 
-function ToCash({ toCash, nameOf }: { toCash: NonNullable<ReviewPlan['toCash']>; nameOf: (id: string) => string }) {
-  return (
-    <p className="text-[13px] text-slate-600" data-testid="plan-to-cash">
-      참고: {toCash.personIds.map(nameOf).join(', ')} {toCash.personIds.length}명을 현물에서 현금으로 바꾸면 현금{' '}
-      {toCash.personIds.length === 1 ? <Secret kind="personAmount" text={fmtWon(toCash.gain)} label={`${nameOf(toCash.personIds[0]!)} 현금 전환 금액`} /> : fmtWon(toCash.gain)} 더 채움 ·{' '}
-      {toCash.short > 0 ? `그래도 ${fmtWon(toCash.short)} 부족` : '부족 해소'}
-      {toCash.inKindLoss > 0 && ` · 현물 배정은 ${fmtWon(toCash.inKindLoss)} 줄어듦`}
-    </p>
-  );
-}
-
-/** 이번 배정 결과가 아니라 '전부 넣으면 어디까지'인 숫자라 접어 둠 */
+/** 이번 배정 결과가 아니라 '전부 넣으면 어디까지'인 숫자와 공고 확인 안내라 목록 아래에 접어 둠 */
 function Limits({ scenario, result: r }: { scenario: CapacityScenario; result: ReviewResult }) {
   const s = r.summary;
+  const specialist = r.persons.some((p) => p.specialist);
   const item = (label: ReactNode, testId: string, value: string) => (
     <div className="flex justify-between gap-3">
       <dt className="text-slate-600">{label}</dt>
@@ -181,7 +185,12 @@ function Limits({ scenario, result: r }: { scenario: CapacityScenario; result: R
   );
   return (
     <details className="text-sm" data-testid="review-limits">
-      <summary className="w-fit cursor-pointer text-[13px] text-brand-700 hover:underline">남은 참여율을 전부 넣으면 최대 얼마까지? (참고)</summary>
+      <summary className="w-fit cursor-pointer text-[13px] text-brand-700 hover:underline">참고 · 남은 참여율을 전부 넣으면 최대 얼마까지?{specialist && ' · 공고에서 확인할 점'}</summary>
+      {specialist && (
+        <p className="mt-1 text-[13px] text-orange-700" data-testid="review-specialist">
+          {SPECIALIST_CAUTION}
+        </p>
+      )}
       <dl className="mt-1 grid max-w-2xl grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2" aria-label="최대 인건비">
         {item(`${MORE_LABEL} 합 (제외한 사람 빼고)`, 'review-usable', `${fmtBp(s.usableBp)} (${headcount(s.usableBp)})`)}
         {item(scenario.staffing?.kind === 'roles' ? '최소 참여율을 만족하는 인원' : '참여할 수 있는 인원', 'review-people', `${s.people}명`)}

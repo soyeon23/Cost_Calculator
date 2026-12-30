@@ -116,7 +116,7 @@ export function Secret(props: { text: string; label: string; kind?: SecretKind; 
 }
 
 /** 한 사람의 금액 여러 개를 눈 버튼 하나로 함께 보고 가림 (연차별 금액, D86) */
-export function SecretGroup({ label, children }: { label: string; children: (money: (text: string) => ReactNode, eye: ReactNode) => ReactNode }) {
+export function SecretGroup({ label, children }: { label: string; children: (money: (text: string) => ReactNode, eye: ReactNode, shown: boolean) => ReactNode }) {
   const { shown, toggle } = useReveal('personAmount');
   const money = (text: string) =>
     shown ? (
@@ -127,7 +127,7 @@ export function SecretGroup({ label, children }: { label: string; children: (mon
         <span aria-hidden>{MASK}</span>
       </>
     );
-  return <>{children(money, <EyeButton shown={shown} label={label} onClick={toggle} />)}</>;
+  return <>{children(money, <EyeButton shown={shown} label={label} onClick={toggle} />, shown)}</>;
 }
 
 /**

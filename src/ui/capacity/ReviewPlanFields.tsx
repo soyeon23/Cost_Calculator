@@ -62,7 +62,8 @@ export function PlanFields({ draft, edit, withLead, staffed }: { draft: Capacity
               <input type="radio" name="plan-method" aria-describedby={`plan-method-${m}`} checked={plan.method === m} onChange={() => setPlan({ method: m })} />
               {METHOD_LABEL[m]}
             </label>
-            <p id={`plan-method-${m}`} className="pl-5 text-[13px] text-slate-500">
+            {/* 고른 방식의 설명만 보임. 나머지는 낭독기에만 (D109) */}
+            <p id={`plan-method-${m}`} className={plan.method === m ? 'pl-5 text-[13px] text-slate-500' : 'sr-only'}>
               {METHOD_HINT[m]}
             </p>
           </div>
