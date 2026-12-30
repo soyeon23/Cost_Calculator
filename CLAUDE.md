@@ -445,6 +445,7 @@ interface ExternalParticipation {
 - 과제별 최소 참여율(D99): 무작위 배정에서 모든 연차가 0% 또는 최소 이상, 9.99% 오류·0%와 10% 통과, 'n% 이상' 20%면 20% 우선, 총 필요 참여율 합 유지, 부족 원인, 과제에 저장, 상태 '최소 미만(공고 10%)'과 빈 과제는 표시 없음, 설정 기본값 (`tests/engine/minRate.test.ts`, `tests/ui/minRate.test.tsx`)
 - 끝자리 조정 인원(D96): 21,000원 부족 → 가상A 마지막 연차에 더해 합계 = 목표, 조정 안 함, 현금·현물 각각, 연차별 목표, 크게 모자라면 기본은 조정 안 함, 급여 정산을 끈 상태, 과제 정보에 표시 (`tests/engine/fundAdjust.test.ts`, `tests/ui/tailAdjust.test.tsx`)
 - 연구 인력 체크(D102): 기존 인원 전원 켬, 끈 사람은 백업·붙여넣기·엑셀 양식·내보내기에서 유지, 여러 명 한꺼번에 (`tests/io/migrate.test.ts`, `tests/io/excelImport.test.ts`, `tests/io/rateExcel.test.ts`, `tests/ui/sheetPaste.test.ts`, `tests/ui/personPanel.test.tsx`, `tests/ui/rateSheet.test.tsx`)
+- 설명 말풍선(D107): 누른 뒤 벗어남·스크롤·다른 곳 누름·다른 창에 다녀옴에서 닫힘, 키보드 포커스는 유지 (`tests/ui/hintText.test.tsx`)
 - 월별 히트맵(D106): 단계 경계(50·80·95·100%, 상한이 낮은 경우), 초과 위험이 맨 위, 가장 빠듯한 때, 지난 초과는 판정에서 제외, 숫자를 쓰는 달, 거르기, 퇴사 후 배정은 고칠 것 (`tests/ui/heatmap.test.tsx`)
 - 검증 목록 묶기(D103): 이어지는 달은 한 줄·떨어진 달은 따로, 묶어도 빠지는 건수 없음, 오류·심각한 사유 순 (`tests/ui/issueGroups.test.tsx`)
 - 앞으로 줄어드는 잔여(D101): 지금 100% + 2027-03부터 80% → '100% → 3월부터 20%', 늘기만 하면 표시 없음, 최저·상한 초과, 퇴사 뒤 제외, 무작위로 어느 날이든 그날을 기준일로 계산한 값과 같음, 카드·금액·엑셀, 연구 인력만 보기 (`tests/engine/rateStatus.test.ts`, `tests/ui/rateSheet.test.tsx`, `tests/io/rateExcel.test.ts`), 보이는 사람 수와 가로 넘침은 실제 브라우저에서 잼 (`scripts/capture.mjs --sheet`)

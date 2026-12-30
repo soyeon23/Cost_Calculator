@@ -18,11 +18,21 @@ export function HintText({ hint, label, className, testId, skipTab, onClick, chi
   };
   const close = () => setAt(undefined);
   const shown = at !== undefined;
-  // 스크롤하면 이름표를 따라감 (Tab으로 옮길 때 화면이 스크롤되어도 이유가 사라지지 않게)
+  /** 마우스·손가락으로 눌러서 온 포커스인지. 이때는 포커스가 남아 있어도 설명을 붙잡아 두지 않음 (D107) */
+  const pressed = useRef(false);
+  const byKeyboard = () => document.activeElement === ref.current && !pressed.current;
   useEffect(() => {
     if (!shown) return;
-    window.addEventListener('scroll', open, true);
-    return () => window.removeEventListener('scroll', open, true);
+    // 스크롤: 키보드로 연 설명만 따라감 (Tab으로 옮길 때 화면이 스크롤되어도 이유가 사라지지 않게). 마우스로 연 것은 닫음
+    const onScroll = () => (byKeyboard() ? open() : close());
+    // 손가락으로 연 설명은 벗어나는 동작이 없으므로 다른 곳을 누르면 닫음
+    const onDown = (e: Event) => !ref.current?.contains(e.target as Node) && close();
+    window.addEventListener('scroll', onScroll, true);
+    document.addEventListener('pointerdown', onDown, true);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('pointerdown', onDown, true);
+    };
   }, [shown]);
   return (
     <>
@@ -35,9 +45,14 @@ export function HintText({ hint, label, className, testId, skipTab, onClick, chi
         aria-describedby={at ? id : undefined}
         className={cx('cursor-help', className)}
         onMouseEnter={open}
-        onMouseLeave={() => document.activeElement !== ref.current && close()}
-        onFocus={open}
-        onBlur={close}
+        onMouseDown={() => (pressed.current = true)}
+        onMouseLeave={() => !byKeyboard() && close()}
+        onFocus={() => !pressed.current && open()}
+        onBlur={() => {
+          // 다른 창에 다녀오면 브라우저가 포커스를 되돌려 줌: 그때 설명이 다시 열리지 않게 누른 표시를 남김
+          if (document.hasFocus()) pressed.current = false;
+          close();
+        }}
         // 이름표는 펼치는 줄 안에 있으므로 누름이 줄까지 가지 않게
         onClick={(e) => {
           e.stopPropagation();
