@@ -1,6 +1,7 @@
 /**
  * 신규 과제 검토의 배정 방식 (D81). 순수 함수. 사람마다 넣을 수 있는 참여율은 projectReview.ts가 구해서 넘긴다.
  * - 직접 넣은 배정 참여율(fixedBp, D84): 어느 방식에서든 그 값으로 고정. 최소 참여율 이상이면 필요 인원으로 셈. 나머지 사람만 아래 방식대로
+ * - [+ 배정]으로 넣은 사람(include, D104): 필요 인원으로 먼저 세고, 최소 참여율(정하지 않았으면 10%)부터 시작. 목표에 쓸 수 있으면 방식대로 더 올림
  * - 최소로 배정: 필요 인력만큼 최소 참여율로
  * - 목표 금액에 맞춰 배정: 필요 인력을 최소 참여율로 채운 뒤, 지급구분이 맞는 사람을 우선순위대로 0.01%씩 올림.
  *   그래도 모자라면 조건에 맞는 사람을 더 넣음. 결과는 목표 이하이고 누구도 0.01%를 더 올릴 수 없음.
@@ -47,6 +48,8 @@ export interface PlanPerson {
   assignBp: number;
   /** 직접 넣은 배정 참여율. 이번 배정 최대 이하인지는 projectReview.ts가 먼저 확인. 0 = 넣지 않음 */
   fixedBp?: number;
+  /** [+ 배정]으로 넣은 사람: 최소 참여율부터 시작해 늘 배정에 넣고, 참여율은 배정 방식대로 (D104) */
+  include?: boolean;
   segs: PlanSeg[];
 }
 
@@ -73,6 +76,8 @@ export interface PlanOptions {
   rounding: RoundingRule;
   /** 이미 정한 배정에서 시작해 목표까지 올리기만 함 (협약변경 반영 계획, D92). 필요 인력·직접 배정은 이 안에 들어 있음 */
   start?: ReadonlyMap<string, readonly number[]>;
+  /** '고르게'에서도 [+ 배정]한 사람을 시작 참여율부터 (안에서만 씀) */
+  includeFloor?: boolean;
 }
 
 export interface PlanRun {
@@ -87,6 +92,8 @@ export interface PlanRun {
 }
 
 const TUNE_BP = 100;
+/** 최소 참여율이 없는 검토안에서 [+ 배정]한 사람의 시작 참여율 */
+const INCLUDE_BP = 1000;
 
 /** 참여율 bp의 금액: 연차마다 반올림한 값의 합 (D86) */
 export const segAmount = (x: Pick<PlanSeg, 'parts'>, bp: number, rounding: RoundingRule): number => x.parts.reduce((n, raw) => n + applyRounding(raw * BigInt(bp), rounding), 0);
@@ -118,7 +125,7 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
   const last = (p: PlanPerson) => Number(o.limitLast && p.segs.some((x) => x.active && x.wouldLimit));
   const useful = (p: PlanPerson) => Number(wanted.size === 0 || (wanted.has(p.fund) && paid(p)));
   const byOrder = (a: PlanPerson, b: PlanPerson) => last(a) - last(b) || useful(b) - useful(a) || (o.method === 'target' && o.order === 'salary' ? b.annual - a.annual : 0) || b.assignBp - a.assignBp;
-  const pool = all.filter((p) => p.canMember && p.fixedBp === undefined && p.id !== o.lead?.id).sort(byOrder);
+  const pool = all.filter((p) => p.canMember && p.fixedBp === undefined && p.id !== o.lead?.id).sort((a, b) => Number(!!b.include) - Number(!!a.include) || byOrder(a, b));
   const lead = o.lead && all.find((p) => p.id === o.lead!.id);
   if (lead && !o.start) fillAll(lead, o.lead!.bp);
   /** 올릴 책임자: '책임자도 올리기'를 켰고 직접 넣은 값이 없을 때만 */
@@ -159,11 +166,17 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
     short.member = o.staffing.member.count - met - required;
   }
 
+  // [+ 배정]한 사람. '고르게'인데 최소 참여율이 없으면 다른 사람과 같은 참여율이 되게 0%부터 함께 올림(아래 more)
+  const together = (p: PlanPerson) => o.method === 'target' && o.order === 'even' && minBp === 0 && !o.includeFloor && useful(p) === 1 && wanted.size > 0;
+  if (!o.start) for (const p of pool) if (p.include && !rates.has(p.id) && !together(p)) fillAll(p, Math.min(minBp || INCLUDE_BP, p.assignBp));
+
   // 2. 최대로 배정
   if (o.method === 'max') for (const p of [...pool, ...raised]) fillAll(p, p.assignBp);
 
   // 3. 목표 맞추기: 현금 먼저, 그다음 현물
   const done = o.method === 'target' ? [...o.targets].sort((a, b) => Number(a.kind === 'inKind') - Number(b.kind === 'inKind') || a.seg - b.seg).map((t) => ({ ...t, ...reach(t) })) : [];
+  // 목표가 이미 차 있어 함께 올리지 못한 사람: 시작 참여율로 다시 (넣기를 눌렀는데 빠지지 않게)
+  if (!o.start && pool.some((p) => p.include && together(p) && !rates.has(p.id))) return runPlan(all, { ...o, includeFloor: true });
   return {
     rates,
     short,
@@ -248,7 +261,7 @@ export function runPlan(all: readonly PlanPerson[], o: PlanOptions): PlanRun {
     if (sum() > goal) return { got: sum(), done: true, over: true };
 
     // 그래도 모자라면 조건에 맞는 사람을 더 넣음 (다른 연차에 이미 넣은 사람 먼저)
-    const more = (o.noExtra && o.staffing ? [] : pool).filter((p) => ok(p) && !people.includes(p)).sort((a, b) => Number(rates.has(b.id)) - Number(rates.has(a.id)));
+    const more = (o.noExtra && o.staffing ? pool.filter((p) => p.include) : pool).filter((p) => ok(p) && !people.includes(p)).sort((a, b) => Number(rates.has(b.id)) - Number(rates.has(a.id)));
     // 고르게는 처음부터 모두 넣고 함께 올림. 후순위인 사람은 아래에서 모자랄 때만
     const joined: PlanPerson[] = [];
     if (o.order === 'even') {

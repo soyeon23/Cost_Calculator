@@ -76,7 +76,7 @@ describe('검토 결과', () => {
     expect(heads.slice(0, 8)).toEqual(['이름', '지금 참여율', '더 넣을 수 있음 오늘 기준', '이번 배정', '합계', '금액', '지급구분', '직접 입력']);
     // 세 묶음: 제외는 접힌 채 이유별 인원만 (D100)
     const groups = () => ['picked', 'more', 'out'].map((g) => text(`group-${g}`));
-    expect(groups()).toEqual(['▾ 배정된 사람 4명', '▾ 더 넣을 수 있는 사람 2명', '▸ 제외 2명여유 부족 1명 · 3책5공 1명']);
+    expect(groups()).toEqual(['▾ 배정된 사람 4명', '▾ 더 넣을 수 있는 사람 2명줄을 누르면 배정에 넣음', '▸ 제외 2명여유 부족 1명 · 3책5공 1명']);
     expect(screen.queryByTestId('review-A')).toBeNull();
     openOut();
     const people = screen.getAllByTestId(/^review-[A-H]$/).map((r) => {

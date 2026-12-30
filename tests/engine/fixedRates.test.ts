@@ -25,6 +25,35 @@ const review = (s: CapacityScenario, d = data()) => {
   return { ...r, rate: (id: string) => r.proposal?.find((x) => x.personId === id)?.rate };
 };
 
+describe('[+ 배정]으로 넣은 사람 (D104)', () => {
+  const none = { fixedRates: undefined };
+  it('목표가 차 있어도 최소 참여율부터 들어가고, 목표는 넘지 않게 다시 나눔', () => {
+    const base = scenario({ ...none, targetCash: 10_000_000, minRate: 10 });
+    const before = review(base);
+    const out = ['A', 'B', 'C'].find((id) => before.rate(id) === undefined)!;
+    const after = review({ ...base, includeIds: [out] });
+    expect(after.rate(out)).toBeGreaterThanOrEqual(10);
+    expect(after.plan!.cash).toBeLessThanOrEqual(10_000_000);
+  });
+  it('재원의 목표가 없으면 최소 참여율(없으면 10%)만. 방식이 최소·최대여도 넣음', () => {
+    const s = scenario({ ...none, funds: { A: 'inKind', B: 'cash', C: 'cash' }, includeIds: ['A'] });
+    expect([review(s).rate('A'), review({ ...s, minRate: 15 }).rate('A')]).toEqual([10, 15]);
+    expect(review({ ...s, plan: { method: 'min' } }).proposal!.map((x) => [x.personId, x.rate])).toEqual([['A', 10]]);
+    expect(review({ ...s, plan: { method: 'max' } }).rate('A')).toBe(100);
+  });
+  it('고르게: 넣은 사람도 같은 참여율. 직접 넣은 값이 우선, 없는 사람은 무시', () => {
+    const even = scenario({ ...none, plan: { method: 'target', order: 'even' }, includeIds: ['B', '없는 사람'] });
+    const r = review(even);
+    expect(new Set(['A', 'B', 'C'].map(r.rate))).toEqual(new Set([27.77]));
+    expect(review({ ...even, fixedRates: { B: 0 } }).rate('B')).toBeUndefined();
+    // 직접 넣은 값만으로 목표가 차 있어도 빠지지 않음
+    expect(review({ ...even, fixedRates: { A: 100 } }).rate('B')).toBe(10);
+    // 인원 추가를 끈 채 필요 인원보다 더 넣어도 함께 고르게
+    const three = review({ ...even, plan: { method: 'target', order: 'even', noExtra: true }, staffing: { kind: 'roles', member: { count: 1, minRate: 0 } }, includeIds: ['A', 'B', 'C'] });
+    expect(['A', 'B', 'C'].map(three.rate)).toEqual([27.77, 27.77, 27.77]);
+  });
+});
+
 describe('배정 참여율 직접 입력', () => {
   it('현금 5,000만 · 가상A 30% → 정확히 30% 1,800만, 나머지 3,200만은 B·C로', () => {
     const r = review(scenario());

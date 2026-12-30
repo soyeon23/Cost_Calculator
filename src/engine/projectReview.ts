@@ -539,7 +539,9 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
   const errors = fixedErrorsOf(persons, fixed, (id) => rateToBp(directMinRate(s, roles?.pi && id === s.piPersonId ? 'PI' : 'member')));
   const wrong = errors.length > 0 ? { fixedErrors: errors } : {};
   const direct = [...fixed.values()].some((bp) => bp > 0);
-  if (!staffed && !direct && (method === 'min' || (method === 'target' && targets.length === 0))) return {};
+  /** [+ 배정]으로 넣은 사람 (D104) */
+  const include = new Set((s.includeIds ?? []).filter((id) => listed.has(id)));
+  if (!staffed && !direct && include.size === 0 && (method === 'min' || (method === 'target' && targets.length === 0))) return {};
 
   // 책임자: 고른 사람만
   const leadMin = roles?.pi ? scenarioMinRate(s, 'PI') : 0;
@@ -555,6 +557,7 @@ function propose(d: Dataset, s: CapacityScenario, project: Project, persons: rea
       annual: x.annual,
       assignBp: x.review.assignBp,
       ...(fixed.has(x.review.personId) ? { fixedBp: fixed.get(x.review.personId)! } : {}),
+      ...(include.has(x.review.personId) ? { include: true } : {}),
       segs: byYear ? x.years : [x.whole],
     }));
   const options: PlanOptions = {

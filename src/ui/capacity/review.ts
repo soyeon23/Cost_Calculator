@@ -328,11 +328,48 @@ export function goalLines(plan: ReviewPlan): { kind: ReviewPerson['fund']; targe
   });
 }
 
-/** 표의 묶음 (D100): 배정된 사람(직접 넣은 값에 오류가 있는 사람 포함) / 더 넣을 수 있는 사람 / 제외 */
+// ───────── 배정에 넣기·빼기, 지급구분 바꾸기 (D104) ─────────
+export const TO_KIND: Record<ReviewPerson['fund'], string> = { cash: '현금으로', inKind: '현물로' };
+/** 배정 참여율을 직접 넣음. 없으면 자동 */
+export function withFixed(s: CapacityScenario, id: string, rate: number | undefined): CapacityScenario {
+  const { fixedRates, ...rest } = s;
+  const next = Object.fromEntries(Object.entries(fixedRates ?? {}).filter(([k]) => k !== id));
+  if (rate !== undefined) next[id] = rate;
+  return Object.keys(next).length > 0 ? { ...rest, fixedRates: next } : rest;
+}
+export function withIncluded(s: CapacityScenario, id: string, on: boolean): CapacityScenario {
+  const { includeIds, ...rest } = s;
+  const next = [...(includeIds ?? []).filter((x) => x !== id), ...(on ? [id] : [])];
+  return next.length > 0 ? { ...rest, includeIds: next } : rest;
+}
+/** 그 재원의 목표 금액이 있는지 (연차별 목표면 한 연차라도) */
+export const hasTarget = (s: Pick<CapacityScenario, 'targetByYear' | 'targetCash' | 'targetInKind'>, fund: ReviewPerson['fund']): boolean =>
+  s.targetByYear ? Object.values(s.targetByYear).some((x) => !!x[fund]) : !!(fund === 'cash' ? s.targetCash : s.targetInKind);
+
+/** 목표 금액이 있거나 직접 넣은 사람이 있는데도 자동 배정이 되지 않은 까닭과 할 일 (D104) */
+export function autoWhy(r: Pick<ReviewResult, 'persons' | 'proposal' | 'plan'>, s: Pick<CapacityScenario, 'fixedRates' | 'piPersonId'>): string | undefined {
+  const { plan } = r;
+  if (!plan || plan.method !== 'target') return undefined;
+  const kinds = new Set(plan.targets.map((t) => t.kind));
+  const picked = new Set(r.proposal?.map((x) => x.personId));
+  if (kinds.size === 0) return '목표 금액이 없어 자동 배정하지 않음 · ③에서 현금·현물 목표 금액을 넣으면 나머지 사람의 참여율을 계산';
+  if (kinds.size > 1) return undefined;
+  const [kind] = [...kinds] as [ReviewPerson['fund']];
+  const other = kind === 'cash' ? 'inKind' : 'cash';
+  const left = r.persons.filter((p) => !p.reason && p.fund === other && !picked.has(p.personId)).length;
+  const auto = r.persons.some((p) => p.fund === kind && picked.has(p.personId) && p.personId !== s.piPersonId && s.fixedRates?.[p.personId] === undefined);
+  if (left === 0 || (auto && !plan.targets.some((t) => t.short))) return undefined;
+  return `목표가 ${KIND_LABEL[kind]}뿐이라 지급구분이 ${KIND_LABEL[other]}인 ${left}명은 자동 배정하지 않음 · ③에 ${KIND_LABEL[other]} 목표를 넣거나 지급구분을 ${TO_KIND[kind]} 바꾸면 계산`;
+}
+
+/** 표의 묶음 (D100): 배정된 사람(제안이 없는 동안에도 직접 넣거나 [+ 배정]한 사람 포함) / 더 넣을 수 있는 사람 / 제외 */
 export type ReviewGroup = 'picked' | 'more' | 'out';
 export const GROUP_LABEL: Record<ReviewGroup, string> = { picked: '배정된 사람', more: '더 넣을 수 있는 사람', out: '제외' };
-export const groupOf = (p: ReviewPerson, r: Pick<ReviewResult, 'proposal' | 'fixedErrors'>, s: Pick<CapacityScenario, 'fixedRates'>): ReviewGroup =>
-  r.proposal?.some((x) => x.personId === p.personId) || (r.fixedErrors && (s.fixedRates?.[p.personId] ?? 0) > 0) ? 'picked' : p.reason ? 'out' : 'more';
+export const groupOf = (p: ReviewPerson, r: Pick<ReviewResult, 'proposal' | 'fixedErrors'>, s: Pick<CapacityScenario, 'fixedRates' | 'includeIds'>): ReviewGroup => {
+  const fixed = s.fixedRates?.[p.personId];
+  const wanted = fixed === undefined ? !p.reason && !!s.includeIds?.includes(p.personId) : fixed > 0;
+  return r.proposal?.some((x) => x.personId === p.personId) || (!r.proposal && wanted) ? 'picked' : p.reason ? 'out' : 'more';
+};
 const OUT_LABEL: Record<NonNullable<ReviewPerson['reason']>, string> = { beforeHire: '입사 전', afterResign: '퇴사', leave: '휴직', limit: '3책5공', low: '여유 부족', cap: '여유 부족' };
 /** 제외 묶음의 요약: '3책5공 1명 · 여유 부족 2명' */
 export function outText(list: readonly ReviewPerson[]): string {

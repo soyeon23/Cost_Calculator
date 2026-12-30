@@ -287,6 +287,7 @@ export const capacityScenarioSchema: z.ZodType<CapacityScenario> = z
     piPersonId: id.optional(),
     // 100%를 넘게 넣은 값도 저장됨: 깎지 않고 칸에 오류로 보임 (D84)
     fixedRates: z.record(z.string(), z.number({ error: '숫자여야 합니다' }).min(0, '0 이상이어야 합니다').max(1000, '배정 참여율이 너무 큽니다')).optional(),
+    includeIds: z.array(z.string()).optional(),
     capsRemoved: z.literal(true).optional(),
     tailPersons: z.object({ cash: z.string().optional(), inKind: z.string().optional() }).optional(),
     minRate: percent.optional(),

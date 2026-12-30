@@ -1,9 +1,10 @@
 /**
  * 신규 과제 검토의 결과 (D100): 한 문장 답 → 목표 / 회사 여유 / 주의 인원 → 사람별 표(배정된 사람 · 더 넣을 수 있는 사람 · 제외).
- * 표의 숫자는 세 낱말만 쓴다: 지금 참여율 / 더 넣을 수 있음 / 이번 배정. 연봉·종료 시점·근거는 이름을 누르면 펼쳐진다.
+ * 표의 숫자는 세 낱말만 쓴다: 지금 참여율 / 더 넣을 수 있음 / 이번 배정. 종료 시점·근거는 이름(더 넣을 수 있는 사람은 이름 앞 화살표)을 누르면 펼쳐진다.
+ * 더 넣을 수 있는 사람의 줄이나 [+ 배정]을 누르면 배정된 사람으로 올라간다 (D104).
  * 계산은 모두 엔진 값(engine/projectReview.ts), 문구는 review.ts. 배정 금액 합계와 남은 금액, 저장·과제 만들기는 하단 바(ReviewBar)에 있다.
  */
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import type { CapacityScenario } from '../../domain/types';
 import { monthRange, ymOf } from '../../domain/yearMonth';
 import type { FundKind } from '../../engine/fundKind';
@@ -21,7 +22,7 @@ import { btn, cx, fmtWon, inputCls, RATE_TONE_TEXT, rateTone } from '../util';
 import { fmtBp } from './model';
 import { AmendTag, PersonYears } from './ReviewPlanFields';
 import {
-  AMEND_WHEN, amendParts, APPLY_PLAN, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundWhy, goalLines, GROUP_LABEL, groupOf, headcount, headline, judgeChip, KIND_LABEL, LATER_TITLE, laterText, limitText,
+  AMEND_WHEN, amendParts, APPLY_PLAN, autoWhy, canCashText, FIXED_ERROR_TEXT, fixedErrorText, fundWhy, goalLines, GROUP_LABEL, groupOf, headcount, headline, judgeChip, KIND_LABEL, LATER_TITLE, laterText, limitText,
   maxCostHint, maxHint, METHOD_LABEL, minRateText, MORE_LABEL, moreBasis, namesText, NOW_LABEL, ORDER_LABEL, outText, PICK_LABEL, pickRate, reserveText, salaryText, sortReview, SPECIALIST_CAUTION, tallyText, USABLE_HINT,
   type ReviewGroup,
 } from './review';
@@ -35,12 +36,15 @@ interface ResultsProps {
   result: ReviewResult;
   onFund: (personId: string, fund: FundKind) => void;
   onFixed: (personId: string, rate: number | undefined) => void;
+  /** [+ 배정] / [빼기] (D104) */
+  onInclude: (personId: string, on: boolean) => void;
 }
 
-export function Results({ scenario, result: r, onFund, onFixed }: ResultsProps) {
+export function Results({ scenario, result: r, onFund, onFixed, onInclude }: ResultsProps) {
   const nameOf = (id: string) => r.persons.find((p) => p.personId === id)?.name ?? id;
   const direct = r.persons.some((p) => (scenario.fixedRates?.[p.personId] ?? 0) > 0);
   const answer = headline(r);
+  const why = autoWhy(r, scenario);
   const { plan } = r;
   const goals = plan ? goalLines(plan) : [];
   const notes = plan
@@ -68,9 +72,14 @@ export function Results({ scenario, result: r, onFund, onFixed }: ResultsProps) 
             )}
           </div>
         )}
-        {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && (
+        {scenario.plan?.method === 'target' && !scenario.targetCash && !scenario.targetInKind && !direct && !scenario.includeIds && (
           <p data-testid="review-no-target" className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
             목표 금액을 넣으면 사람별 배정이 채워집니다
+          </p>
+        )}
+        {why && (direct || scenario.includeIds || plan!.targets.length > 0) && (
+          <p data-testid="auto-why" className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+            {why}
           </p>
         )}
         {plan && (
@@ -108,7 +117,7 @@ export function Results({ scenario, result: r, onFund, onFixed }: ResultsProps) 
           <InfoTip label="연봉 가리기 설명" hint={PERSON_AMOUNT_NOTE} />
         </span>
       </div>
-      <PeopleTable scenario={scenario} result={r} onFund={onFund} onFixed={onFixed} />
+      <PeopleTable scenario={scenario} result={r} onFund={onFund} onFixed={onFixed} onInclude={onInclude} />
     </>
   );
 }
@@ -226,7 +235,11 @@ const TH = 'px-2 py-1.5 font-medium whitespace-nowrap';
 const TD = 'px-2 py-2 align-top @max-[860px]:py-1 @max-[860px]:text-left @max-[860px]:before:block @max-[860px]:before:text-xs @max-[860px]:before:font-normal @max-[860px]:before:text-slate-500 @max-[860px]:before:content-[attr(data-label)]';
 const WIDE = '@max-[860px]:col-span-3 @max-[860px]:w-auto';
 
-function PeopleTable({ scenario, result: r, onFund, onFixed }: ResultsProps) {
+/** 묶음마다 다른 모양 (D104): 배정된 사람은 진한 녹색 제목 + 왼쪽 녹색 줄, 나머지는 흰 바탕에 회색 제목 */
+const GROUP_HEAD: Record<ReviewGroup, string> = { picked: 'bg-brand-700 text-white', more: 'border-t-8 border-t-sage-100 bg-slate-100 text-slate-700', out: 'border-t-8 border-t-sage-100 bg-slate-100 text-slate-500' };
+const GROUP_NOTE: Partial<Record<ReviewGroup, string>> = { more: '줄을 누르면 배정에 넣음' };
+
+function PeopleTable({ scenario, result: r, onFund, onFixed, onInclude }: ResultsProps) {
   const presets = useApp((x) => x.dataset.presets);
   const limitBp = resolvePreset(presets, scenario.rulePresetId).maxTotalRate * 100;
   /** 자세히 펼친 사람 */
@@ -286,16 +299,17 @@ function PeopleTable({ scenario, result: r, onFund, onFixed }: ResultsProps) {
             const rows = shut ? list.filter(typed) : g === 'more' && !all && list.length > MORE_ROWS ? list.filter((p, i) => i < MORE_ROWS || typed(p)) : list;
             const rest = shut ? 0 : list.length - rows.length;
             return [
-              <tr key={`group-${g}`} data-testid={`group-${g}`} className="border-t border-sage-200 bg-sage-50/70 @max-[860px]:block">
+              <tr key={`group-${g}`} data-testid={`group-${g}`} className={cx('@max-[860px]:block', GROUP_HEAD[g])}>
                 <th scope="colgroup" colSpan={COLUMNS} className="px-2 py-1.5 text-left font-normal @max-[860px]:block">
-                  <button type="button" aria-expanded={!shut} className="font-semibold text-slate-800 hover:underline" onClick={() => setFolded({ ...folded, [g]: !shut })}>
+                  <button type="button" aria-expanded={!shut} className="font-semibold hover:underline" onClick={() => setFolded({ ...folded, [g]: !shut })}>
                     <span aria-hidden>{shut ? '▸' : '▾'}</span> {GROUP_LABEL[g]} {list.length}명
                   </button>
+                  {!shut && GROUP_NOTE[g] && <span className="ml-2 text-[13px] text-slate-600">{GROUP_NOTE[g]}</span>}
                   {g === 'out' && <span className="ml-2 text-[13px] text-slate-600">{outText(list)}</span>}
                 </th>
               </tr>,
               ...rows.map((p) => (
-                <PersonRow key={p.personId} person={p} scenario={scenario} result={r} limitBp={limitBp} isLead={p.personId === lead} open={opened.has(p.personId)} onFlip={() => flip(p.personId)} onFund={onFund} onFixed={onFixed} />
+                <PersonRow key={p.personId} person={p} scenario={scenario} result={r} limitBp={limitBp} isLead={p.personId === lead} open={opened.has(p.personId)} onFlip={() => flip(p.personId)} group={g} onFund={onFund} onFixed={onFixed} onInclude={onInclude} />
               )),
               ...(rest > 0
                 ? [
@@ -326,7 +340,7 @@ function PeopleTable({ scenario, result: r, onFund, onFixed }: ResultsProps) {
 const CHIP_TONE = { muted: 'bg-slate-100 text-slate-600', orange: 'bg-orange-50 text-orange-800' } as const;
 const openPerson = (id: string) => navStore.getState().openPanel({ kind: 'person', id, section: 'salary' });
 
-function PersonRow(props: Pick<ResultsProps, 'scenario' | 'onFund' | 'onFixed'> & { result: ReviewResult; person: ReviewPerson; limitBp: number; isLead: boolean; open: boolean; onFlip: () => void }) {
+function PersonRow(props: Pick<ResultsProps, 'scenario' | 'onFund' | 'onFixed' | 'onInclude'> & { result: ReviewResult; person: ReviewPerson; group: ReviewGroup; limitBp: number; isLead: boolean; open: boolean; onFlip: () => void }) {
   const { scenario, result: r, person: p, limitBp, isLead, open } = props;
   const id = p.personId;
   const { plan } = r;
@@ -341,16 +355,32 @@ function PersonRow(props: Pick<ResultsProps, 'scenario' | 'onFund' | 'onFixed'> 
   const nowBp = p.maxWhy?.usedBp;
   const totalBp = after?.totalBp ?? nowBp;
   const muted = !pick && 'text-slate-400';
+  const picked = props.group === 'picked';
+  /** 줄이나 [+ 배정]을 눌러 배정에 넣을 수 있음 */
+  const addable = props.group === 'more' && !pick && p.canMember;
+  /** 참여율을 넣던 칸을 벗어나려고 누른 것이면 배정에 넣지 않음 */
+  const leaving = useRef(false);
   return (
     <SecretScope>
-      <tr data-testid={`review-${id}`} className={cx('border-t border-sage-100 @max-[860px]:grid @max-[860px]:grid-cols-12 @max-[860px]:py-1', p.reason && !pick && 'text-slate-500')}>
+      <tr
+        data-testid={`review-${id}`}
+        title={addable ? '누르면 배정에 넣음' : undefined}
+        className={cx('border-t border-sage-100 @max-[860px]:grid @max-[860px]:grid-cols-12 @max-[860px]:py-1', p.reason && !pick && 'text-slate-500', picked && 'border-l-4 border-l-brand-700 bg-brand-50/60', addable && 'cursor-pointer hover:bg-sage-50')}
+        onMouseDown={() => {
+          leaving.current = document.activeElement instanceof HTMLInputElement;
+        }}
+        onClick={(e) => {
+          if (addable && !leaving.current && !(e.target as Element).closest('button, select, input')) props.onInclude(id, true);
+        }}
+      >
         <td className={cx(TD, '@max-[860px]:col-span-3 @max-[860px]:before:hidden')}>
           <button type="button" data-expand aria-expanded={open} aria-label={`${p.name} 자세히 ${open ? '접기' : '펼치기'}`} title="연봉 · 기존 과제 종료 시점 · 연차별 배정" className="font-medium whitespace-nowrap text-slate-900 hover:underline" onClick={props.onFlip}>
-            <span aria-hidden className="mr-1 text-slate-500">
+            <span aria-hidden className={cx('mr-1 text-slate-500', addable && 'rounded px-1 hover:bg-sage-200')}>
               {open ? '▾' : '▸'}
             </span>
-            {p.name}
-          </button>{' '}
+            {!addable && p.name}
+          </button>
+          {addable && <span className="font-medium whitespace-nowrap text-slate-700">{p.name}</span>}{' '}
           {p.position && <span className="text-[13px] break-keep text-slate-500">{p.position}</span>}
           {pick && isLead && (
             <span className="ml-1 inline-block rounded bg-brand-50 px-1 text-xs whitespace-nowrap text-brand-900" data-testid={`lead-${id}`}>
@@ -397,6 +427,16 @@ function PersonRow(props: Pick<ResultsProps, 'scenario' | 'onFund' | 'onFixed'> 
             {fixed !== undefined && !error && plan && <span className="mr-1 rounded bg-slate-200 px-1 text-xs text-slate-700">직접</span>}
             {pick ? <span className={cx('font-bold text-brand-800', !pick.years && 'text-base')}>{pick.years ? <Unbroken text={pickRate(pick)} /> : pickRate(pick)}</span> : fixed === 0 && plan ? '0%' : <span className="text-slate-400">-</span>}
           </span>
+          {addable && (
+            <button type="button" aria-label={`${p.name} 배정에 넣기`} className="mt-0.5 ml-auto block rounded-md border border-brand-600 bg-white px-2 py-0.5 text-[13px] font-medium whitespace-nowrap text-brand-800 hover:bg-brand-50 @max-[860px]:ml-0" onClick={() => props.onInclude(id, true)}>
+              + 배정
+            </button>
+          )}
+          {picked && !isLead && (
+            <button type="button" aria-label={`${p.name} 배정에서 빼기`} className="mt-0.5 ml-auto block text-xs whitespace-nowrap text-slate-600 hover:underline @max-[860px]:ml-0" onClick={() => props.onInclude(id, false)}>
+              빼기
+            </button>
+          )}
           {amended.length > 0 && (
             <span className="block text-[13px]" data-testid={`amend-${id}`}>
               <AmendTag />
@@ -411,7 +451,8 @@ function PersonRow(props: Pick<ResultsProps, 'scenario' | 'onFund' | 'onFixed'> 
         <td data-label="합계" className={cx(TD, WIDE, 'text-right tabular-nums')} data-testid={`total-${id}`}>
           {totalBp === undefined ? <span className="text-slate-400">-</span> : <Total nowBp={nowBp ?? 0} totalBp={totalBp} limitBp={limitBp} />}
         </td>
-        <td data-label="금액" className={cx(TD, WIDE, 'text-right whitespace-nowrap tabular-nums', muted)} data-testid={`amount-${id}`}>
+        <td data-label="금액" className={cx(TD, WIDE, 'text-right whitespace-nowrap tabular-nums')}>
+          <span data-testid={`amount-${id}`} className={cx(picked && 'font-semibold', muted)}>
           {p.salaries.length === 0 ? (
             <button type="button" data-testid={`salary-${id}`} className="text-[13px] text-brand-700 hover:underline" aria-label={`${p.name} 연봉 미입력 · 인력 정보 수정`} onClick={() => openPerson(id)}>
               연봉 미입력
@@ -420,6 +461,19 @@ function PersonRow(props: Pick<ResultsProps, 'scenario' | 'onFund' | 'onFixed'> 
             '-'
           ) : (
             <Secret kind="personAmount" text={fmtWon(after.amount)} label={`${p.name} 이번 배정 금액`} />
+          )}
+          </span>
+          {p.salaries.length > 0 && (
+            // 배정 금액이 있으면 그 눈 버튼이 연봉도 함께 보임 (한 사람은 SecretScope 하나)
+            <span className="block text-xs whitespace-pre-line text-slate-600" data-testid={`annual-${id}`}>
+              <SecretGroup label={`${p.name} 연봉`}>
+                {(money, eye) => (
+                  <>
+                    연봉 {money(salaryText(p))} {!pick && eye}
+                  </>
+                )}
+              </SecretGroup>
+            </span>
           )}
         </td>
         <td data-label="지급구분" className={cx(TD, WIDE)}>

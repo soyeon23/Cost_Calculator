@@ -2,15 +2,17 @@
  * 신규 과제 검토 (개편 4차 G3, D68): 왼쪽 입력, 오른쪽 결과. 입력을 바꾸면 바로 다시 계산하고 실제 과제·배정은 바꾸지 않는다.
  * 저장은 가상 과제(capacityScenarios)를 그대로 쓴다. 급여 정산 기능을 켜면 월별 금액·필요 인상률을 보는 '월별 상세'로 바꿔 볼 수 있다.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CapacityScenario, Dataset } from '../../domain/types';
 import { assumedScenarios, assumptionProblems, withAssumptions, type AssumedScenario } from '../../engine/assumptions';
+import type { FundKind } from '../../engine/fundKind';
 import { scenarioMinRate } from '../../engine/minRate';
 import { computeReview, type ReviewResult } from '../../engine/projectReview';
 import { reviewWithTail, type TailState } from '../../engine/reviewTail';
 import { appStore, useApp, useSettlement } from '../../store';
 import { newDraft, periodError, savedAtOf, scenarioErrors, takeCapsNotice, tidyTargets } from '../capacity/model';
 import { ANNOUNCE_HINT, ANNOUNCE_LABEL, announceEmpty, assumeBlock, assumedText, fundNote, MARGIN_TITLE, marginText, MIN_RATE_HINT, MIN_RATE_LABEL, MIN_RATE_RULE, minRateText, MORE_LABEL, picksText, PLAN_NOTICE, problemText, readStaffing, REVIEW_NOTICE, staffingForm, type StaffingForm } from '../capacity/review';
+import { hasTarget, TO_KIND, withFixed, withIncluded } from '../capacity/review';
 import { ReviewCreateDialog } from '../capacity/ReviewCreateDialog';
 import { ReviewBar } from '../capacity/ReviewBar';
 import { LeadPicker, MarginFields, PlanFields } from '../capacity/ReviewPlanFields';
@@ -64,6 +66,8 @@ function Review() {
   /** 이전 버전의 사람별 상한을 지웠다는 안내. 그 검토안을 처음 열 때 한 번 (D84) */
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
+  /** 지급구분을 바꿀 때 앱이 직접 값으로 남긴 사람. 다시 바꾸면 자동으로 되돌림. 저장하지 않음 (D104) */
+  const kept = useRef(new Set<string>());
   /** 하단 바의 연차별 표를 펼쳤는지. 저장하지 않고 이 화면을 떠나면 접힘 (D89) */
   const [barOpen, setBarOpen] = useState(false);
   /** 왼쪽 입력을 접었는지. 저장하지 않음. 접어도 입력 중인 값과 펼친 칸이 남도록 지우지 않고 숨김 (D95) */
@@ -102,6 +106,7 @@ function Review() {
     const { scenario: s, notice: removed } = takeCapsNotice(stored);
     if (removed) appStore.getState().upsertScenario(s);
     setNotice(removed);
+    kept.current.clear();
     setDraft(s);
     setForm(staffingForm(s.staffing));
     setErrors([]);
@@ -123,13 +128,31 @@ function Review() {
   };
 
   /** 배정 참여율 직접 넣기 (D84). 비우면 자동 배정으로 */
-  const setFixed = (id: string, v: number | undefined) =>
-    edit((s) => {
-      const { fixedRates, ...rest } = s;
-      const next = Object.fromEntries(Object.entries(fixedRates ?? {}).filter(([k]) => k !== id));
-      if (v !== undefined) next[id] = v;
-      return Object.keys(next).length > 0 ? { ...rest, fixedRates: next } : rest;
-    });
+  const setFixed = (id: string, v: number | undefined) => {
+    kept.current.delete(id);
+    edit((s) => withFixed(s, id, v));
+  };
+  /** [+ 배정] / [빼기] (D104). 넣을 때는 지금 자동으로 배정된 사람도 함께 기억해, 한 명을 넣었다고 다른 사람이 빠지지 않게 함. 빼기는 직접 0%와 같아서 자동 배정이 다시 넣지 않음 */
+  const setIncluded = (id: string, on: boolean) => {
+    kept.current.delete(id);
+    const others = on ? (result?.proposal ?? []).filter((x) => x.role !== 'PI' && scenario.fixedRates?.[x.personId] === undefined).map((x) => x.personId) : [];
+    edit((s) => withIncluded(others.reduce((n, x) => withIncluded(n, x, true), withFixed(s, id, on ? undefined : 0)), id, on));
+  };
+  /** 지급구분 바꾸기. 바꾼 재원의 목표가 없거나 다 차서 배정에서 빠지면, 바꾸기 전 참여율을 직접 넣은 값으로 남김 (D104) */
+  const setFund = (id: string, fund: FundKind) => {
+    const wasKept = kept.current.delete(id); // 지난번에 남긴 값이면 풀고 다시 자동으로 계산해 봄
+    const change = (s: CapacityScenario): CapacityScenario => ({ ...(wasKept ? withFixed(s, id, undefined) : s), funds: { ...s.funds, [id]: fund } });
+    edit(change);
+    const next = change(scenario);
+    const now = result?.proposal?.find((x) => x.personId === id);
+    if (!now || next.fixedRates?.[id] !== undefined || next.plan?.method !== 'target') return;
+    const then = computeReview(basis, next, today).proposal?.find((x) => x.personId === id);
+    if (then && (then.rate === now.rate || hasTarget(next, fund))) return;
+    const rate = now.years ? Math.min(...Object.values(now.years)) : now.rate;
+    edit((s) => withFixed(s, id, rate));
+    kept.current.add(id);
+    setMsg(`${personName(id)}: ${TO_KIND[fund]} 바꿈 · 참여율 ${rate}%는 직접 입력으로 유지(비우면 자동)`);
+  };
 
   return (
     // 내용이 짧아도 요약 바가 화면 아래에 닿도록 높이를 채움 (상단 4rem + main 위 여백, 아래 여백은 -mb로 상쇄)
@@ -208,7 +231,7 @@ function Review() {
         {!result ? (
           <p className="rounded-xl border border-sage-200 bg-white p-4 text-sm text-slate-600">{nameErrorText(pe!)}</p>
         ) : (
-          <Results scenario={scenario} result={result} onFund={(id, fund) => edit((s) => ({ ...s, funds: { ...s.funds, [id]: fund } }))} onFixed={setFixed} />
+          <Results scenario={scenario} result={result} onFund={setFund} onFixed={setFixed} onInclude={setIncluded} />
         )}
         <p role="note" data-testid="plan-notice" className="text-[13px] font-medium text-slate-700">
           {PLAN_NOTICE}

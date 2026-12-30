@@ -150,7 +150,7 @@ describe('하단 요약 바 (D89)', () => {
 });
 
 describe('결과 화면 구성 (D100)', () => {
-  const group = (g: string) => screen.queryByTestId(`group-${g}`)?.textContent;
+  const group = (g: string) => screen.queryByTestId(`group-${g}`)?.querySelector('button')?.textContent;
 
   it('참여율을 넣는 동안에는 줄이 다른 묶음으로 옮겨 가지 않고, 칸을 벗어나면 다시 묶음', () => {
     open(data(saved({ fixedRates: { A: 30 } })));
@@ -205,6 +205,84 @@ describe('결과 화면 구성 (D100)', () => {
     open(data(saved({ funds: { A: 'cash', B: 'inKind', C: 'cash' } })));
     const cls = (name: string) => screen.getByLabelText(`${name} 지급구분`).className;
     expect([cls('가상A').includes('blue'), cls('가상B').includes('purple'), cls('가상B').includes('orange')]).toEqual([true, true, false]);
+  });
+});
+
+describe('배정에 넣기·빼기와 지급구분 (D104)', () => {
+  const EVEN: CapacityScenario['plan'] = { method: 'target', order: 'even' };
+  /** 배정된 사람 묶음에 있는 줄 */
+  const picked = () => {
+    const rows = [...screen.getByLabelText('사람별 검토 결과').querySelectorAll<HTMLElement>('tbody > tr')].map((x) => x.dataset.testid);
+    const end = rows.findIndex((x) => x === 'group-more' || x === 'group-out');
+    return rows.slice(rows.indexOf('group-picked') + 1, end < 0 ? undefined : end).flatMap((x) => (x?.startsWith('review-') ? [x.slice(7)] : [])).sort();
+  };
+
+  it('고르게 나눠서: 자동으로 배정한 사람마다 참여율·금액·연봉을 표시. 연봉은 가린 채 시작', () => {
+    open(data(saved({ plan: EVEN })));
+    expect([picked(), text('pick-A'), text('pick-B'), text('pick-C')]).toEqual([['A', 'B', 'C'], '27.77%', '27.77%', '27.77%']);
+    expect([text('annual-A'), document.body.innerHTML.includes('60,000,000')]).toEqual(['연봉 금액 가림●●●●●● ', false]);
+    click('연봉 모두 보기');
+    expect([text('annual-A'), text('amount-A')]).toEqual(['연봉 60,000,000 ', expect.stringMatching(/^16,66\d,\d{3}원$/)]);
+    click('연봉 모두 가리기');
+  });
+
+  it('줄이나 [+ 배정]을 누르면 배정된 사람으로 올라가고 같은 폭으로 다시 나눔. [빼기]로 되돌림, 저장', () => {
+    // 가상B·C만 필요 인원, 더 넣지 않음 → 가상A는 아래 묶음
+    open(data(saved({ plan: { ...EVEN, noExtra: true }, staffing: { kind: 'roles', member: { count: 2, minRate: 10 } }, funds: { A: 'cash', B: 'cash', C: 'cash' } })));
+    const rest = ['A', 'B', 'C'].find((x) => !picked().includes(x))!;
+    expect(picked()).toHaveLength(2);
+    fireEvent.click(screen.getByTestId(`now-${rest}`));
+    // 필요 인원이 2명이어도 이미 배정된 사람이 빠지지 않고 셋이 같은 참여율
+    expect([picked(), new Set(['A', 'B', 'C'].map((x) => text(`pick-${x}`))).size]).toEqual([['A', 'B', 'C'], 1]);
+    click(`가상${rest} 배정에서 빼기`);
+    expect([picked().length, picked().includes(rest), text(`pick-${rest}`)]).toEqual([2, false, '직접0%']);
+    click(`가상${rest} 배정에 넣기`);
+    expect(picked()).toHaveLength(3);
+    click('변경 저장');
+    expect([...stored()[0]!.includeIds!].sort()).toEqual(['A', 'B', 'C']);
+    expect(stored()[0]).not.toHaveProperty('fixedRates');
+    expect(parseBackupValue(appStore.getState().dataset).ok).toBe(true);
+  });
+
+  it('참여율을 넣던 칸을 벗어나려고 다른 줄을 누른 것은 배정이 아님. 이름 옆 화살표는 펼치기만', () => {
+    open(data(saved({ targetCash: undefined, fixedRates: { A: 30 } })));
+    screen.getByLabelText('가상A 배정 참여율').focus();
+    const row = screen.getByTestId('now-B');
+    fireEvent.mouseDown(row);
+    fireEvent.click(row);
+    expect(picked()).toEqual(['A']);
+    act(() => (document.activeElement as HTMLElement).blur());
+    click('가상B 자세히 펼치기');
+    expect(picked()).toEqual(['A']);
+    fireEvent.mouseDown(row);
+    fireEvent.click(row);
+    expect([picked(), text('pick-B')]).toEqual([['A', 'B'], '10%']);
+  });
+
+  it('배정된 사람을 현금 → 현물로 바꿔도 그대로 배정에 남음(참여율 유지). 다시 현금으로 바꾸면 자동', () => {
+    open(data(saved({ plan: EVEN })));
+    fireEvent.change(screen.getByLabelText('가상A 지급구분'), { target: { value: 'inKind' } });
+    expect([picked(), text('pick-A')]).toEqual([['A', 'B', 'C'], '직접27.77%']);
+    expect(text('pick-B')).toBe(text('pick-C')); // 나머지는 현금 목표를 다시 고르게
+    expect(screen.getByText(/가상A: 현물로 바꿈 · 참여율 27\.77%는 직접 입력으로 유지/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('가상A 지급구분'), { target: { value: 'cash' } });
+    expect([text('pick-A'), text('pick-B'), text('pick-C')]).toEqual(['27.77%', '27.77%', '27.77%']);
+  });
+
+  it('바꾼 재원에도 목표가 있으면 자동으로 다시 계산', () => {
+    open(data(saved({ plan: EVEN, targetInKind: 12_000_000 })));
+    fireEvent.change(screen.getByLabelText('가상A 지급구분'), { target: { value: 'inKind' } });
+    expect([picked(), text('pick-A')]).toEqual([['A', 'B', 'C'], '20%']);
+  });
+
+  it('자동 배정이 안 되는 까닭을 알림: 목표 없음, 목표와 지급구분이 다름', () => {
+    open(data(saved({ plan: EVEN, targetCash: undefined, fixedRates: { A: 10 } })));
+    expect(text('auto-why')).toContain('목표 금액이 없어 자동 배정하지 않음');
+    type('현물 목표 금액', '10000000');
+    expect(text('auto-why')).toBe('목표가 현물뿐이라 지급구분이 현금인 2명은 자동 배정하지 않음 · ③에 현금 목표를 넣거나 지급구분을 현물로 바꾸면 계산');
+    type('현물 목표 금액', '');
+    type('현금 목표 금액', '50000000');
+    expect([screen.queryByTestId('auto-why'), picked()]).toEqual([null, ['A', 'B', 'C']]);
   });
 });
 
